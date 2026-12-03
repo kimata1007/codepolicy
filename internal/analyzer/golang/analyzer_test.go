@@ -283,7 +283,7 @@ func flush() {}
 	if len(graph.Edges) == 0 {
 		t.Fatal("control-flow graph has no edges")
 	}
-	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer bool
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer bool
 	for _, function := range graph.Functions {
 		if strings.Contains(function.ID, "#literal:") {
 			hasLiteral = true
@@ -296,6 +296,8 @@ func flush() {}
 				hasReturn = true
 			case "defer":
 				hasDefer = true
+			case "defer.run":
+				hasDeferRun = true
 			}
 		}
 	}
@@ -322,8 +324,8 @@ func flush() {}
 			hasApproximateDefer = true
 		}
 	}
-	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasDeferTarget || !hasDeferReturn || !hasApproximateDefer || len(graph.CallSites) == 0 {
-		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t call-target=%t call-return=%t defer-target=%t defer-return=%t partial-defer=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer, graph.CallSites, graph.Blocks, graph.Edges)
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasDeferRun || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasDeferTarget || !hasDeferReturn || !hasApproximateDefer || len(graph.CallSites) == 0 {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t defer-run=%t literal=%t call-target=%t call-return=%t defer-target=%t defer-return=%t partial-defer=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer, graph.CallSites, graph.Blocks, graph.Edges)
 	}
 }
 
