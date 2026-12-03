@@ -100,10 +100,7 @@ System Model Builder
 System Model (JSON) <--- 公開された入力契約
         |
         v
-OPA <--- Rego Policies
-        |
-        v
-Result Aggregator
+Policy Evaluator (OPA) <--- Rego Policies / Policy Manifest
         |
         v
 CLI / CI / Reports
@@ -116,8 +113,7 @@ CLI / CI / Reports
 | Semantic Extractor | 言語・ライブラリ固有の操作を共通概念に変換 |
 | Classification | 利用者の宣言によってレイヤー、機密性、業務操作などを分類 |
 | System Model Builder | 事実、参照、根拠、解析範囲を統合・検証 |
-| Policy Evaluator | OPA を用いて Rego ポリシーを評価 |
-| Result Aggregator | 違反、不確実性、評価エラーを区別 |
+| Policy Evaluator | Policy Manifest と解析範囲を照合し、OPA で Rego を評価してポリシーごとの判定結果を返す |
 | Reporter | 根拠、経路、解析範囲、終了コードを出力 |
 
 ## 6. System Model
@@ -152,9 +148,11 @@ Semantic Extractor は解決済みシンボルを用いて database.read、datab
 
 Rego v1 を採用し、OPA で System Model を評価する。宣言的なルール、既存の評価基盤、ポリシー自体のテスト機能を利用する。
 
-ポリシーは必要な解析機能・範囲を明示する。結果は PASS、FAIL、UNKNOWN、ERROR を区別する。必要な事実が不足する場合は、違反が見つからなくても PASS としない。確定した違反と未解析範囲が共存する場合は双方を報告する。
+ポリシーは Rego モジュールと Policy Manifest（YAML）から構成する。Rego は制約そのものを記述し、Manifest はポリシー ID、名称、評価クエリ、対応する System Model のバージョン、必要な解析機能・範囲・充足条件を宣言する。Policy Evaluator は Manifest の要求と System Model の coverage を照合する。
 
-違反結果にはポリシー ID、対象、根拠、関連するソース位置、必要に応じて依存・データ伝播経路を含める。評価の詳細な契約はポリシー評価仕様に定義する。
+評価結果はポリシーごとに PASS、FAIL、UNKNOWN、ERROR を区別する。必要な事実が不足する場合は、違反が見つからなくても PASS としない。確定した違反と未解析範囲が共存する場合は FAIL とし、双方を報告する。
+
+違反結果にはポリシー ID、対象、根拠、関連するソース位置、必要に応じて依存・データ伝播経路を含める。評価の詳細な契約は[ポリシー評価仕様](policy-contract.md)に定義する。
 
 ## 9. 非機能要件
 
