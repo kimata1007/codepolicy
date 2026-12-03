@@ -157,10 +157,18 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if dependency.Resolution == "unresolved" {
 			certainty = "unknown"
 		}
-		evidenceID := addEvidence("source.import", "go.analyzer", dependency.File, dependency.Line, 0)
+		var evidenceIDs []string
+		hops := make([]any, 0, len(dependency.Hops))
+		for _, hop := range dependency.Hops {
+			evidenceIDs = append(evidenceIDs, addEvidence("source.import", "go.analyzer", hop.File, hop.Line, 0))
+			hops = append(hops, map[string]any{"from": hop.From, "to": hop.To, "file": hop.File, "line": hop.Line})
+		}
+		if len(evidenceIDs) == 0 {
+			evidenceIDs = append(evidenceIDs, addEvidence("source.import", "go.analyzer", dependency.File, dependency.Line, 0))
+		}
 		addEdge("depends_on", from, to, "extracted", certainty,
-			fmt.Sprintf("%s:%d:%s", dependency.File, dependency.Line, dependency.To), []string{evidenceID},
-			map[string]map[string]any{"go": {"resolution": dependency.Resolution}})
+			fmt.Sprintf("%t:%s:%s:%d:%s", dependency.Direct, strings.Join(dependency.Path, "\x00"), dependency.File, dependency.Line, dependency.To), evidenceIDs,
+			map[string]map[string]any{"go": {"direct": dependency.Direct, "path": dependency.Path, "resolution": dependency.Resolution, "hops": hops}})
 	}
 
 	for _, call := range calls.Calls {

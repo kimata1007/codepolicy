@@ -213,6 +213,44 @@ func Call() {}
 	}
 }
 
+func TestBuildDependencyGraphReportsIndirectExternalDependencies(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app/app.go", `package app
+import "example.com/repo/lib"
+func Use() { lib.Call() }
+`)
+	writeSource(t, root, "lib/lib.go", `package lib
+import "fmt"
+func Call() { fmt.Println("x") }
+`)
+	analysis, err := Analyze(root, []golang.Package{
+		{ImportPath: "example.com/repo/app", Name: "app", Files: []string{"app/app.go"}},
+		{ImportPath: "example.com/repo/lib", Name: "lib", Files: []string{"lib/lib.go"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, dependency := range analysis.Dependencies {
+		if dependency.From != "example.com/repo/app" || dependency.To != "fmt" {
+			continue
+		}
+		found = true
+		if dependency.Direct || dependency.Resolution != "external" {
+			t.Errorf("dependency = %#v, want indirect external edge", dependency)
+		}
+		if len(dependency.Path) != 3 || dependency.Path[1] != "example.com/repo/lib" {
+			t.Errorf("dependency path = %#v, want app -> lib -> fmt", dependency.Path)
+		}
+		if len(dependency.Hops) != 2 || dependency.Hops[1].File != "lib/lib.go" {
+			t.Errorf("dependency hops = %#v, want both source import locations", dependency.Hops)
+		}
+	}
+	if !found {
+		t.Fatalf("dependencies = %#v, want an app -> fmt transitive edge", analysis.Dependencies)
+	}
+}
+
 func writeSource(t *testing.T, root, name, source string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
