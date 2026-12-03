@@ -138,6 +138,36 @@ func TestBuildReportsUnmodeledChannelScheduling(t *testing.T) {
 	t.Fatalf("model diagnostics = %#v, want channel scheduling diagnostic", got.Diagnostics)
 }
 
+func TestBuildReportsIncompleteInterfaceDispatch(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\ntype Worker interface { Work() }\nfunc Serve(worker Worker) { worker.Work() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	if coverageStatusFor(got.Coverage, "control_flow") != "partial" {
+		t.Fatalf("control-flow coverage = %#v, want partial for unresolved interface dispatch", got.Coverage)
+	}
+	for _, diagnostic := range got.Diagnostics {
+		if diagnostic.Code == "control_flow_dispatch_targets_incomplete" {
+			return
+		}
+	}
+	t.Fatalf("model diagnostics = %#v, want incomplete dispatch diagnostic", got.Diagnostics)
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
