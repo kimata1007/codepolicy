@@ -217,7 +217,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if block.File != "" {
 			evidenceIDs = append(evidenceIDs, addEvidence("source.control_flow", "go.cfg", block.File, block.Line, 0))
 		}
-		node := addNodeWithKey("basic_block", block.ID, block.ID, location, map[string]map[string]any{
+		node := addNodeWithKey("language_specific.go_basic_block", block.ID, block.ID, location, map[string]map[string]any{
 			"go": {"function_id": block.Function, "index": block.Index, "kind": block.Kind, "return": block.Return, "actions": block.Actions},
 		}, evidenceIDs...)
 		controlFlowBlocks[block.ID] = node
