@@ -395,6 +395,16 @@ func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Functi
 				}
 				kind := fmt.Sprintf("%T", instruction)
 				kind = strings.TrimPrefix(kind, "*ssa.")
+				switch instruction := instruction.(type) {
+				case *ssa.UnOp:
+					if instruction.Op == token.ARROW {
+						kind = "Receive"
+					}
+				case *ssa.Send:
+					kind = "Send"
+				case *ssa.Select:
+					kind = "Select"
+				}
 				targetID := ""
 				condition := ""
 				if branch, ok := instruction.(*ssa.If); ok {
