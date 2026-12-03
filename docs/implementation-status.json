@@ -35,9 +35,9 @@
     {
       "id": "I06",
       "status": "in_progress",
-      "pull_request": 16,
-      "branch": "codex/i06-dependencies",
-      "stacked_pull_requests": [14, 15, 16]
+      "pull_request": 17,
+      "branch": "codex/i06-vta",
+      "stacked_pull_requests": [14, 15, 16, 17]
     },
     {
       "id": "I07",
