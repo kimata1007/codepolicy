@@ -274,8 +274,8 @@ func flush() {}
 	}
 	callGraph := BuildCallGraph(analysis)
 	graph := BuildControlFlow(analysis, callGraph)
-	if graph.Coverage != "complete" {
-		t.Fatalf("coverage = %q, want complete; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
+	if graph.Coverage != "partial" {
+		t.Fatalf("coverage = %q, want partial while caller continuations remain unmodeled; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
 	}
 	if len(graph.Functions) != 3 {
 		t.Fatalf("functions = %#v, want Run, flush, and one function literal", graph.Functions)
@@ -283,7 +283,7 @@ func flush() {}
 	if len(graph.Edges) == 0 {
 		t.Fatal("control-flow graph has no edges")
 	}
-	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral bool
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasUnmodeledReturn bool
 	for _, function := range graph.Functions {
 		if strings.Contains(function.ID, "#literal:") {
 			hasLiteral = true
@@ -307,10 +307,17 @@ func flush() {}
 			hasLoopExit = true
 		case "branch.true", "branch.false":
 			hasBranch = true
+		case "call.target":
+			hasCallTarget = true
 		}
 	}
-	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral {
-		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, graph.Blocks, graph.Edges)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_call_return_unmodeled" {
+			hasUnmodeledReturn = true
+		}
+	}
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral || !hasCallTarget || !hasUnmodeledReturn || len(graph.CallSites) == 0 {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t call-target=%t partial-return=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasUnmodeledReturn, graph.CallSites, graph.Blocks, graph.Edges)
 	}
 }
 
