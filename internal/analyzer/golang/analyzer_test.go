@@ -453,6 +453,35 @@ func Run() {
 	}
 }
 
+func TestBuildControlFlowDiagnosesDynamicAndExternalCalls(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "time"
+func Run(work func()) {
+	work()
+	time.Sleep(time.Millisecond)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	var hasDynamicDiagnostic, hasExternalDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		switch diagnostic.Code {
+		case "control_flow_dynamic_call_unresolved":
+			hasDynamicDiagnostic = true
+		case "control_flow_external_call_unmodeled":
+			hasExternalDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasDynamicDiagnostic || !hasExternalDiagnostic {
+		t.Fatalf("call coverage=%q dynamic-diagnostic=%t external-diagnostic=%t; call graph=%#v diagnostics=%#v", graph.Coverage, hasDynamicDiagnostic, hasExternalDiagnostic, callGraph.Calls, graph.Diagnostics)
+	}
+}
+
 func TestBuildControlFlowKeepsProtectedCallUnreachableFromDeniedBranch(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
