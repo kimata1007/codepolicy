@@ -22,9 +22,11 @@ import (
 // Analysis is an intermediate, language-specific result for System Model
 // construction. Paths are repository-relative and source literals are omitted.
 type Analysis struct {
-	Packages    []Package
-	Diagnostics []Diagnostic
-	Coverage    Coverage
+	Packages           []Package
+	Dependencies       []Dependency
+	DependencyCoverage string
+	Diagnostics        []Diagnostic
+	Coverage           Coverage
 }
 
 type Package struct {
@@ -219,6 +221,7 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 		}
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
+	result.Dependencies, result.DependencyCoverage = BuildDependencyGraph(result)
 	return result, nil
 }
 
