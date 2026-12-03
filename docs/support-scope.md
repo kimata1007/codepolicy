@@ -32,6 +32,8 @@ The project license is MIT (SPDX identifier `MIT`), as selected by the repositor
 
 The proposed release targets are Linux amd64, Linux arm64, macOS arm64, macOS amd64, and Windows amd64. CI must build and run applicable tests on each supported target or document a justified cross-compilation strategy. TypeScript analysis requires a compatible Node.js LTS runtime unless the analyzer can bundle the compiler API without relying on application-installed Node packages.
 
+The existing Go CI now runs Format, Test, and Build on all five targets. `.gitattributes` preserves LF in Go source files so the formatting check behaves consistently on Windows.
+
 ## Initial performance budget
 
 On a GitHub-hosted 4-core, 16-GiB Linux runner, a cold end-to-end analysis and evaluation of a deterministic fixture repository containing 100,000 source lines across Go and TypeScript should complete within 120 seconds and remain below 4 GiB peak resident memory. The benchmark must include type and call analysis, model validation, and all reference policies. It must exclude dependency downloads and should report per-stage timings separately. This is an initial budget to validate and refine in I24 with a representative repository; it is not evidence of current performance.
