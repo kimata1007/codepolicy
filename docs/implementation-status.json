@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-03",
+  "updated_at": "2026-12-04",
   "source_of_truth": "docs/implementation-plan.md",
   "work_items": [
     {
@@ -35,8 +35,9 @@
     {
       "id": "I06",
       "status": "in_progress",
-      "pull_request": 14,
-      "branch": "codex/i06-callgraph"
+      "pull_request": 16,
+      "branch": "codex/i06-dependencies",
+      "stacked_pull_requests": [14, 15, 16]
     },
     {
       "id": "I07",
