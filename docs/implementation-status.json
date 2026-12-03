@@ -198,7 +198,8 @@
           "pass": "not_run",
           "fail": "not_run",
           "unknown": "not_run",
-          "evidence": "not_run"        }
+          "evidence": "not_run"
+        }
       }
     },
     {
@@ -397,7 +398,8 @@
           "unknown": "not_run",
           "evidence": "not_run"
         }
-      }    },
+      }
+    },
     {
       "id": "DB-06",
       "status": "not_started",
@@ -596,7 +598,8 @@
         }
       }
     },
-    {      "id": "ARCH-07",
+    {
+      "id": "ARCH-07",
       "status": "not_started",
       "cases": {
         "go": {
@@ -795,7 +798,8 @@
     },
     {
       "id": "SEC-09",
-      "status": "not_started",      "cases": {
+      "status": "not_started",
+      "cases": {
         "go": {
           "pass": "not_run",
           "fail": "not_run",
@@ -994,7 +998,8 @@
       "id": "REL-01",
       "status": "not_started",
       "cases": {
-        "go": {          "pass": "not_run",
+        "go": {
+          "pass": "not_run",
           "fail": "not_run",
           "unknown": "not_run",
           "evidence": "not_run"
@@ -1193,7 +1198,8 @@
       "cases": {
         "go": {
           "pass": "not_run",
-          "fail": "not_run",          "unknown": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -1392,7 +1398,8 @@
           "pass": "not_run",
           "fail": "not_run",
           "unknown": "not_run",
-          "evidence": "not_run"        },
+          "evidence": "not_run"
+        },
         "typescript": {
           "pass": "not_run",
           "fail": "not_run",
