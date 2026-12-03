@@ -226,6 +226,31 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			addEdge("contains", functionNode, node, "extracted", "exact", "cfg:"+block.ID, nil, nil)
 		}
 	}
+	for _, function := range controlFlow.Functions {
+		functionNode := controlFlowFunctions[function.ID]
+		if functionNode == "" {
+			continue
+		}
+		node := result.Nodes[functionNode]
+		if node.Attributes == nil {
+			node.Attributes = map[string]map[string]any{}
+		}
+		if node.Attributes["go"] == nil {
+			node.Attributes["go"] = map[string]any{}
+		}
+		node.Attributes["go"]["cfg_entry_block"] = function.EntryBlock
+		node.Attributes["go"]["ssa_entry_block"] = function.SSAEntryBlock
+		node.Attributes["go"]["ssa_exit_blocks"] = function.SSAExitBlocks
+		result.Nodes[functionNode] = node
+		if entry := controlFlowBlocks[function.SSAEntryBlock]; entry != "" {
+			addEdge("control_flow_entry", functionNode, entry, "extracted", "exact", "ssa:"+function.ID, nil, nil)
+		}
+		for _, exitBlock := range function.SSAExitBlocks {
+			if exit := controlFlowBlocks[exitBlock]; exit != "" {
+				addEdge("control_flow_exit", functionNode, exit, "extracted", "exact", "ssa:"+function.ID+":"+exitBlock, nil, nil)
+			}
+		}
+	}
 	for _, edge := range controlFlow.Edges {
 		from, to := controlFlowBlocks[edge.From], controlFlowBlocks[edge.To]
 		if from == "" || to == "" {
