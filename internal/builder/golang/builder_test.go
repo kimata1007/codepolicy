@@ -1,0 +1,96 @@
+package golang
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
+	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
+	"github.com/kimata1007/codepolicy/pkg/model"
+)
+
+func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run() { fmt.Println(\"event\") }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := goanalyzer.BuildCallGraph(analysis)
+	got, err := Build(model.Metadata{}, loaded, analysis, callGraph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	if len(got.Nodes) < 3 || len(got.Evidence) == 0 {
+		t.Fatalf("model nodes/evidence = %d/%d, want source graph and evidence", len(got.Nodes), len(got.Evidence))
+	}
+	if !hasEdge(got.Edges, "depends_on") || !hasEdge(got.Edges, "calls") {
+		t.Fatalf("model edges = %#v, want dependency and call edges", got.Edges)
+	}
+	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
+		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
+	}
+	if coverageStatusFor(got.Coverage, "data_flow") != "unsupported" {
+		t.Fatalf("data-flow coverage = %#v, want explicit unsupported", got.Coverage)
+	}
+	encoded, err := model.CanonicalJSON(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "event") {
+		t.Fatal("model output contains a source string literal")
+	}
+	repeated, err := Build(model.Metadata{}, loaded, analysis, callGraph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeatedJSON, err := model.CanonicalJSON(repeated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != string(repeatedJSON) {
+		t.Fatal("repeated model builds produced different canonical JSON")
+	}
+	if _, err := Build(model.Metadata{SchemaVersion: "0.2"}, loaded, analysis, callGraph); err == nil {
+		t.Fatal("Build() accepted an unsupported schema version")
+	}
+}
+
+func write(t *testing.T, root, name, content string) {
+	t.Helper()
+	filename := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filename, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hasEdge(edges []model.Edge, kind string) bool {
+	for _, edge := range edges {
+		if edge.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func coverageStatusFor(items []model.Coverage, feature string) string {
+	for _, item := range items {
+		if item.Feature == feature && item.Scope == "repository" {
+			return item.Status
+		}
+	}
+	return "missing"
+}
