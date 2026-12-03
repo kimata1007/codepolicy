@@ -36,9 +36,9 @@
     {
       "id": "I06",
       "status": "in_progress",
-      "pull_request": 18,
-      "branch": "codex/i03-go-model-builder",
-      "stacked_pull_requests": [14, 15, 16, 17, 18]
+      "pull_request": 19,
+      "branch": "codex/i06-transitive-deps",
+      "stacked_pull_requests": [14, 15, 16, 17, 18, 19]
     },
     {
       "id": "I07",
