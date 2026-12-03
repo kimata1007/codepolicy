@@ -1,0 +1,1587 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-04",
+  "source_of_truth": "docs/implementation-plan.md",
+  "work_items": [
+    {
+      "id": "I01",
+      "status": "review_waiting",
+      "pull_request": 8
+    },
+    {
+      "id": "I02",
+      "status": "review_waiting",
+      "pull_request": 10,
+      "branch": "codex/i02-system-model"
+    },
+    {
+      "id": "I03",
+      "status": "in_progress",
+      "pull_request": 18,
+      "branch": "codex/i03-go-model-builder",
+      "stacked_pull_requests": [
+        11,
+        18
+      ]
+    },
+    {
+      "id": "I04",
+      "status": "review_waiting",
+      "pull_request": 12,
+      "branch": "codex/i04-repository-loader"
+    },
+    {
+      "id": "I05",
+      "status": "review_waiting",
+      "pull_request": 13,
+      "branch": "codex/i05-go-symbols"
+    },
+    {
+      "id": "I06",
+      "status": "in_progress",
+      "pull_request": 19,
+      "branch": "codex/i06-transitive-deps",
+      "stacked_pull_requests": [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ]
+    },
+    {
+      "id": "I07",
+      "status": "in_progress",
+      "branch": "codex/i07-go-control-flow",
+      "stacked_pull_requests": [
+        19
+      ],
+      "pull_request": 20
+    },
+    {
+      "id": "I08",
+      "status": "not_started"
+    },
+    {
+      "id": "I09",
+      "status": "not_started"
+    },
+    {
+      "id": "I10",
+      "status": "not_started"
+    },
+    {
+      "id": "I11",
+      "status": "not_started"
+    },
+    {
+      "id": "I30",
+      "status": "not_started"
+    },
+    {
+      "id": "I31",
+      "status": "not_started"
+    },
+    {
+      "id": "I32",
+      "status": "not_started"
+    },
+    {
+      "id": "I12",
+      "status": "not_started"
+    },
+    {
+      "id": "I13",
+      "status": "not_started"
+    },
+    {
+      "id": "I14",
+      "status": "not_started"
+    },
+    {
+      "id": "I15",
+      "status": "not_started"
+    },
+    {
+      "id": "I16",
+      "status": "not_started"
+    },
+    {
+      "id": "I17",
+      "status": "not_started"
+    },
+    {
+      "id": "I18",
+      "status": "not_started"
+    },
+    {
+      "id": "I19",
+      "status": "not_started"
+    },
+    {
+      "id": "I27",
+      "status": "not_started"
+    },
+    {
+      "id": "I28",
+      "status": "not_started"
+    },
+    {
+      "id": "I29",
+      "status": "not_started"
+    },
+    {
+      "id": "I20",
+      "status": "not_started"
+    },
+    {
+      "id": "I21",
+      "status": "not_started"
+    },
+    {
+      "id": "I22",
+      "status": "not_started"
+    },
+    {
+      "id": "I23",
+      "status": "not_started"
+    },
+    {
+      "id": "I24",
+      "status": "not_started"
+    },
+    {
+      "id": "I25",
+      "status": "not_started"
+    },
+    {
+      "id": "I26",
+      "status": "not_started"
+    }
+  ],
+  "policies": [
+    {
+      "id": "COM-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "COM-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-09",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DB-10",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "ARCH-09",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-09",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-10",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "SEC-11",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DATA-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-09",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "REL-10",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "API-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "OBS-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "OBS-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "OBS-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "OBS-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "OBS-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "OBS-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-01",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-02",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-03",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-04",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-05",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-06",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-07",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-08",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    },
+    {
+      "id": "DOM-09",
+      "status": "not_started",
+      "cases": {
+        "go": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        },
+        "typescript": {
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
+        }
+      }
+    }
+  ]
+}
