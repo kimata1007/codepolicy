@@ -257,8 +257,11 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		if object := function.Object(); object != nil {
 			if id := ssaDeclaredFunctionID(analysis, object); id != "" {
 				functionIDs[function] = id
-				continue
 			}
+			continue
+		}
+		if function.Parent() == nil {
+			continue
 		}
 		position := fset.Position(function.Pos())
 		if !position.IsValid() {
@@ -314,6 +317,11 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			if common != nil && common.Method != nil {
 				item.Kind = "interface"
 				item.Resolution = "possible"
+				if receiver := target.Signature.Recv(); receiver != nil {
+					item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
+				} else {
+					item.Target = functionName(target)
+				}
 			}
 			if target.Pkg != nil && target.Pkg.Pkg != nil && !isAnalyzedPackage(analysis, target.Pkg.Pkg.Path()) {
 				item.Resolution = "external"
@@ -360,10 +368,23 @@ func ssaFunctionName(function *ssa.Function, ids map[*ssa.Function]string) strin
 	if id := ids[function]; id != "" {
 		return id
 	}
-	if function == nil || function.Pkg == nil || function.Pkg.Pkg == nil {
+	if function == nil {
 		return "unknown"
 	}
-	return function.Pkg.Pkg.Path() + "." + function.Name()
+	if object := function.Object(); object != nil {
+		return qualifiedObjectName(object)
+	}
+	return functionName(function)
+}
+
+func functionName(function *ssa.Function) string {
+	if function == nil {
+		return "unknown"
+	}
+	if function.Pkg != nil && function.Pkg.Pkg != nil {
+		return function.Pkg.Pkg.Path() + "." + function.Name()
+	}
+	return function.Name()
 }
 
 func relativePathForPosition(analysis Analysis, filename string) string {
