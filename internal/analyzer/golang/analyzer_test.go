@@ -91,6 +91,7 @@ func Run(service Service, callback func()) {
     defer helper()
     _ = func() { helper() }
 }
+func Start() { Run(worker{}, func() { helper() }) }
 `)
 	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
 	if err != nil {
