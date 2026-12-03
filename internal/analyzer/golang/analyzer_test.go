@@ -91,6 +91,7 @@ func Run(service Service, callback func()) {
     defer helper()
     _ = func() { helper() }
 }
+func Start() { Run(worker{}, func() { helper() }) }
 `)
 	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
 	if err != nil {
@@ -148,6 +149,53 @@ func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
 		t.Fatal("Analyze() accepted a source path outside the repository root")
+	}
+}
+
+func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app/app.go", `package app
+import (
+	"fmt"
+	"example.com/repo/lib"
+	"example.com/missing"
+)
+func Use() { fmt.Println("x"); lib.Call(); missing.Call() }
+`)
+	writeSource(t, root, "lib/lib.go", `package lib
+func Call() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{
+		{ImportPath: "example.com/repo/app", Name: "app", Files: []string{"app/app.go"}},
+		{ImportPath: "example.com/repo/lib", Name: "lib", Files: []string{"lib/lib.go"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if analysis.DependencyCoverage != "partial" {
+		t.Fatalf("dependency coverage = %q, want partial for an unresolved import", analysis.DependencyCoverage)
+	}
+	want := map[string]string{
+		"fmt":                  "external",
+		"example.com/repo/lib": "internal",
+		"example.com/missing":  "unresolved",
+	}
+	for target, resolution := range want {
+		found := false
+		for _, dependency := range analysis.Dependencies {
+			if dependency.From == "example.com/repo/app" && dependency.To == target {
+				found = true
+				if dependency.Resolution != resolution {
+					t.Errorf("%s resolution = %q, want %q", target, dependency.Resolution, resolution)
+				}
+				if dependency.File != "app/app.go" || dependency.Line == 0 {
+					t.Errorf("%s source evidence = %#v", target, dependency)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("dependency graph is missing %s", target)
+		}
 	}
 }
 
