@@ -14,7 +14,7 @@ import (
 func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
-	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run() { fmt.Println(\"event\") }\n")
+	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run(active bool) { if active { fmt.Println(\"event\") } }\n")
 	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
 	if err != nil {
 		t.Fatal(err)
