@@ -1,0 +1,48 @@
+# Support Scope Decision Record (I01)
+
+Status: proposed for review. This document records a concrete baseline for I01; it does not claim that the listed support is implemented. The implementation plan remains the acceptance source of truth.
+
+## Language and analysis targets
+
+| Target | Proposed v1.0.0 baseline | Analyzer boundary |
+|---|---|---|
+| Go | Go 1.27.4, matching `go.mod` | Resolve packages with `go/packages`; use `go/ast` and `go/types` for syntax and symbols, and `golang.org/x/tools/go/ssa` plus call-graph analysis for interprocedural facts. Do not run the analyzed program or generators. |
+| TypeScript | TypeScript 5.9 and 7.0; Node.js 22 or 24 LTS for the TypeScript compiler API | Resolve a project through its `tsconfig.json` and locally available declarations. Do not run package scripts or fetch dependencies. Missing declarations and unresolved dynamic behavior reduce coverage and may produce UNKNOWN. |
+
+TypeScript is selected as the second language from the candidate named in `implementation-plan.md`. The same System Model facts, Policy Manifest, and Rego modules must be usable for both languages. The supported library and framework patterns still need an explicit catalog and acceptance fixtures under I20–I23.
+
+The Go analyzer will use the Go toolchain declared by `go.mod`; the TypeScript analyzer will use the TypeScript compiler API, not execute application JavaScript. Dependency resolution is offline by default. A user may provide an already-resolved dependency tree, but CodePolicy will not invoke `go generate`, npm lifecycle scripts, or equivalent project commands.
+
+## Policy evaluation
+
+| Item | Proposed baseline |
+|---|---|
+| Policy language | Rego v1 |
+| Evaluator | OPA v1.23.0, pinned in the Go dependency graph and updated through reviewed dependency changes |
+| System Model | JSON schema version `0.1` for the first implementation; changes that break consumers require a schema version change |
+| Evaluation | Evaluate the model in memory through OPA's Go API; disable external and nondeterministic built-ins, enforce a per-policy deadline, and reject malformed or untrusted policy bundles before evaluation |
+
+The evaluator isolation and resource-control implementation is an I15 deliverable. The in-process API alone is not considered a security boundary; I15 must establish and test the resource limits and the policy trust boundary before release.
+
+## Build and distribution targets
+
+The proposed release targets are Linux amd64, Linux arm64, macOS arm64, macOS amd64, and Windows amd64. CI must build and run applicable tests on each supported target or document a justified cross-compilation strategy. TypeScript analysis requires a compatible Node.js LTS runtime unless the analyzer can bundle the compiler API without relying on application-installed Node packages.
+
+## Initial performance budget
+
+On a GitHub-hosted 4-core, 16-GiB Linux runner, a cold end-to-end analysis and evaluation of a deterministic fixture repository containing 100,000 source lines across Go and TypeScript should complete within 120 seconds and remain below 4 GiB peak resident memory. The benchmark must include type and call analysis, model validation, and all reference policies. It must exclude dependency downloads and should report per-stage timings separately. This is an initial budget to validate and refine in I24 with a representative repository; it is not evidence of current performance.
+
+## Decisions still requiring implementation evidence
+
+- Confirm the TypeScript versions and Node.js runtime against the actual TypeScript compiler API and supported package patterns.
+- Confirm the OPA Go API and Rego v1 compatibility at the pinned release.
+- Add the license and dependency notices required for distribution.
+- Validate the platform matrix and benchmark fixture in CI.
+- Publish precise limits for reflection, cgo, dynamic dispatch, external implementations, and cross-language references.
+
+## References
+
+- [Go 1.27.4 release notes](https://go.dev/doc/devel/release#go1.27.4)
+- [OPA releases](https://github.com/open-policy-agent/opa/releases)
+- [TypeScript release information](https://www.typescriptlang.org/)
+- [Node.js release schedule](https://nodejs.org/en/about/previous-releases)
