@@ -518,7 +518,7 @@ func appendContextSensitiveCalls(
 					continue
 				}
 				plan.Calls = append(plan.Calls, deferredCall)
-				if !controlFlowPathExistsAvoiding(result.Edges, context.Entry, runNode, registration) ||
+				if controlFlowPathExistsAvoiding(result.Edges, context.Entry, runNode, registration) ||
 					controlFlowNodeRepeats(result.Edges, registration) {
 					plan.ExactOrder = false
 				}
