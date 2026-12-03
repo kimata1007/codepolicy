@@ -165,6 +165,8 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 	callNodesByLine := make(map[string][]string)
 	callNodeTargets := make(map[string]string)
 	continuations := make(map[string][]string)
+	deferRuns := make(map[string][]string)
+	deferRunContinuations := make(map[string][]string)
 	for _, function := range calls.ssaFunctions {
 		blockRefs[function.ID] = make(map[int]ssaBlockRef, len(function.Blocks))
 		for _, block := range function.Blocks {
@@ -199,6 +201,9 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 					callNodesByLine[lineKey] = append(callNodesByLine[lineKey], id)
 					callNodeTargets[id] = instruction.Target
 				}
+				if instruction.Kind == "RunDefers" {
+					deferRuns[function.ID] = append(deferRuns[function.ID], id)
+				}
 			}
 			blockRefs[function.ID][block.Index] = ref
 			if entries[function.ID] == "" {
@@ -212,6 +217,9 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 					key := callInstructionKey(function.ID, instructions[index].File, instructions[index].Line, instructions[index].Column)
 					continuations[key] = append(continuations[key], to)
 				}
+				if instructions[index].Kind == "RunDefers" {
+					deferRunContinuations[from] = append(deferRunContinuations[from], to)
+				}
 			}
 		}
 		for _, block := range function.Blocks {
@@ -222,6 +230,14 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 				for _, successor := range block.Successors {
 					if to := blockRefs[function.ID][successor].first; to != "" {
 						continuations[key] = append(continuations[key], to)
+					}
+				}
+			}
+			if len(block.Instructions) > 0 && block.Instructions[len(block.Instructions)-1].Kind == "RunDefers" {
+				runID := fmt.Sprintf("%s#ssa:%d:%d", function.ID, block.Index, block.Instructions[len(block.Instructions)-1].Index)
+				for _, successor := range block.Successors {
+					if to := blockRefs[function.ID][successor].first; to != "" {
+						deferRunContinuations[runID] = append(deferRunContinuations[runID], to)
 					}
 				}
 			}
@@ -248,6 +264,7 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 		sort.Strings(function.SSAExitBlocks)
 	}
 	callCounts := make(map[string]map[string]bool)
+	deferredTargets := make(map[string][]string)
 	for _, call := range calls.Calls {
 		key := callInstructionKey(call.Caller, call.File, call.Line, call.Column)
 		callNode := callNodes[key]
@@ -260,6 +277,10 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 			}
 		}
 		if callNode == "" {
+			if call.Kind == "defer" {
+				result.Coverage = "partial"
+				result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_target_unmapped", Path: call.File, Message: "a deferred call could not be associated with an SSA instruction"})
+			}
 			if call.Resolution == "exact" && call.Kind == "direct" && entries[call.Target] != "" {
 				result.Coverage = "partial"
 				result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_ssa_callsite_unmapped", Path: call.File, Message: "an in-repository call could not be associated with an SSA instruction"})
@@ -267,8 +288,12 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 			continue
 		}
 		if call.Kind == "defer" {
-			result.Coverage = "partial"
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_return_unmodeled", Path: call.File, Message: "deferred call target is not linked to the function return path"})
+			if call.Resolution != "exact" || entries[call.Target] == "" {
+				result.Coverage = "partial"
+				result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_target_unresolved", Path: call.File, Message: "a deferred call target is not an exactly resolved in-repository function"})
+				continue
+			}
+			deferredTargets[call.Caller] = append(deferredTargets[call.Caller], entries[call.Target])
 			continue
 		}
 		if call.Kind == "go" {
@@ -293,6 +318,36 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 			for _, next := range continuations[key] {
 				result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: next, Kind: "call.return"})
 			}
+		}
+	}
+	for caller, deferredEntries := range deferredTargets {
+		if len(deferRuns[caller]) == 0 {
+			result.Coverage = "partial"
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_run_unmapped", Message: "deferred calls have no mapped RunDefers instruction"})
+			continue
+		}
+		for _, runID := range deferRuns[caller] {
+			result.Edges = removeControlFlowOutgoingEdges(result.Edges, runID)
+			for _, entry := range deferredEntries {
+				result.Edges = append(result.Edges, ControlFlowEdge{From: runID, To: entry, Kind: "defer.target"})
+			}
+			for _, targetFunction := range calls.ssaFunctions {
+				for _, exit := range returns[targetFunction.ID] {
+					if !containsString(deferredEntries, entries[targetFunction.ID]) {
+						continue
+					}
+					for _, next := range deferRunContinuations[runID] {
+						result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: next, Kind: "defer.return"})
+					}
+					for _, entry := range deferredEntries {
+						if entry != entries[targetFunction.ID] {
+							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: entry, Kind: "defer.return"})
+						}
+					}
+				}
+			}
+			result.Coverage = "partial"
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_execution_approximate", Message: "deferred targets are connected at RunDefers without tracking conditional registration or LIFO stack state"})
 		}
 	}
 	for _, sites := range callCounts {
@@ -357,6 +412,26 @@ func removeControlFlowEdge(edges []ControlFlowEdge, from, kind string) []Control
 		filtered = append(filtered, edge)
 	}
 	return filtered
+}
+
+func removeControlFlowOutgoingEdges(edges []ControlFlowEdge, from string) []ControlFlowEdge {
+	filtered := edges[:0]
+	for _, edge := range edges {
+		if edge.From == from {
+			continue
+		}
+		filtered = append(filtered, edge)
+	}
+	return filtered
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func appendFunctionCFG(result *ControlFlowGraph, pkg Package, id, name string, body *ast.BlockStmt, callBlocks map[string]map[string]bool) {
