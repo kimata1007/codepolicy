@@ -212,7 +212,6 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		}
 		program.CreatePackage(imported, nil, nil, true)
 		createdPackages[imported] = true
-		importedPackages = append(importedPackages, imported.Imports()...)
 	}
 	program.Build()
 	allFunctions := ssautil.AllFunctions(program)
