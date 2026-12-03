@@ -34,14 +34,17 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if len(got.Nodes) < 3 || len(got.Evidence) == 0 {
 		t.Fatalf("model nodes/evidence = %d/%d, want source graph and evidence", len(got.Nodes), len(got.Evidence))
 	}
-	if !hasEdge(got.Edges, "depends_on") || !hasEdge(got.Edges, "calls") {
-		t.Fatalf("model edges = %#v, want dependency and call edges", got.Edges)
+	if !hasEdge(got.Edges, "depends_on") || !hasEdge(got.Edges, "calls") || !hasEdge(got.Edges, "flows_to") {
+		t.Fatalf("model edges = %#v, want dependency, call, and control-flow edges", got.Edges)
 	}
 	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
 		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
 	}
 	if coverageStatusFor(got.Coverage, "data_flow") != "unsupported" {
 		t.Fatalf("data-flow coverage = %#v, want explicit unsupported", got.Coverage)
+	}
+	if coverageStatusFor(got.Coverage, "control_flow") != "complete" {
+		t.Fatalf("control-flow coverage = %#v, want complete", got.Coverage)
 	}
 	encoded, err := model.CanonicalJSON(got)
 	if err != nil {
