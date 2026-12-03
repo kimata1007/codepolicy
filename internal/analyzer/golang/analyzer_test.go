@@ -360,13 +360,11 @@ func second() {}
 	}
 	var firstEntry, secondEntry string
 	for _, edge := range graph.Edges {
-		if edge.From == runDefers && edge.Kind == "defer.target" {
-			switch blocks[edge.To].Function {
-			case functions["first"]:
-				firstEntry = edge.To
-			case functions["second"]:
-				secondEntry = edge.To
-			}
+		if edge.From == runDefers && edge.Kind == "defer.target" && blocks[edge.To].Function == functions["second"] {
+			secondEntry = edge.To
+		}
+		if edge.Kind == "defer.return" && blocks[edge.From].Function == functions["second"] && blocks[edge.To].Function == functions["first"] {
+			firstEntry = edge.To
 		}
 	}
 	if firstEntry == "" || secondEntry == "" {
