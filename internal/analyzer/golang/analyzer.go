@@ -30,16 +30,17 @@ type Analysis struct {
 }
 
 type Package struct {
-	ImportPath   string
-	Name         string
-	Files        []string
-	Declarations []Declaration
-	TypeChecked  bool
-	fileSet      *token.FileSet
-	astFiles     []*ast.File
-	typeInfo     *types.Info
-	typesPackage *types.Package
-	sourcePaths  map[string]string
+	ImportPath        string
+	Name              string
+	Files             []string
+	Declarations      []Declaration
+	TypeChecked       bool
+	fileSet           *token.FileSet
+	astFiles          []*ast.File
+	typeInfo          *types.Info
+	typesPackage      *types.Package
+	sourcePaths       map[string]string
+	unresolvedImports map[string]bool
 }
 
 type Declaration struct {
@@ -131,11 +132,13 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 		if _, exists := packages[importPath]; exists {
 			return Analysis{}, fmt.Errorf("duplicate Go package import path %q", importPath)
 		}
+		unresolvedImports := make(map[string]bool)
 		pkg := &sourcePackage{
 			result:            Package{ImportPath: importPath, Name: loaded.Name, Files: append([]string(nil), loaded.Files...), sourcePaths: make(map[string]string)},
 			fileSet:           fileSet,
-			unresolvedImports: make(map[string]bool),
+			unresolvedImports: unresolvedImports,
 		}
+		pkg.result.unresolvedImports = unresolvedImports
 		for _, source := range loaded.Files {
 			filename, rel, pathErr := sourcePath(root, source)
 			if pathErr != nil {
