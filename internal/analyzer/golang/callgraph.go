@@ -22,6 +22,7 @@ type CallGraph struct {
 	Diagnostics  []Diagnostic
 	Coverage     string
 	ssaFunctions []ssaFunctionFlow
+	dataFlow     DataFlowGraph
 }
 
 type Call struct {
@@ -174,9 +175,10 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 		}
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
-	ssaCalls, diagnostics, coverage, ssaFunctions := buildSSAEdges(analysis)
+	ssaCalls, diagnostics, coverage, ssaFunctions, dataFlow := buildSSAEdges(analysis)
 	result.Calls = mergeCalls(result.Calls, ssaCalls)
 	result.ssaFunctions = ssaFunctions
+	result.dataFlow = dataFlow
 	result.Calls = discardResolvedUnknownCalls(result.Calls)
 	result.Diagnostics = append(result.Diagnostics, diagnostics...)
 	if coverage != "complete" {
@@ -209,7 +211,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 // implementations for interface calls whose receiver types occur in the
 // loaded program. It does not claim to resolve arbitrary reflection or values
 // loaded from outside the repository.
-func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string, flows []ssaFunctionFlow) {
+func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string, flows []ssaFunctionFlow, dataFlow DataFlowGraph) {
 	coverage = "complete"
 	defer func() {
 		if recover() != nil {
@@ -217,14 +219,15 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			calls = nil
 			flows = nil
 			coverage = "partial"
+			dataFlow = DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_build_failed", Message: "SSA data-flow construction failed"}}}
 		}
 	}()
 	if len(analysis.Packages) == 0 {
-		return nil, nil, "complete", nil
+		return nil, nil, "complete", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_no_packages", Message: "no analyzed Go package is available for SSA data-flow analysis"}}}
 	}
 	fset := analysis.Packages[0].fileSet
 	if fset == nil {
-		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial", nil
+		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_missing_fileset", Message: "SSA data-flow analysis requires source position information"}}}
 	}
 	program := ssa.NewProgram(fset, ssa.InstantiateGenerics)
 	functionIDs := make(map[*ssa.Function]string)
@@ -234,7 +237,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	for _, pkg := range analysis.Packages {
 		if !pkg.TypeChecked || pkg.typesPackage == nil || pkg.typeInfo == nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_missing_types", Message: "SSA construction requires complete type information for every package"})
-			return nil, diagnostics, "partial", nil
+			return nil, diagnostics, "partial", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_missing_types", Message: "SSA data-flow analysis requires complete type information"}}}
 		}
 		program.CreatePackage(pkg.typesPackage, pkg.astFiles, pkg.typeInfo, true)
 		createdPackages[pkg.typesPackage] = true
@@ -306,6 +309,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%d", path, position.Line, position.Column)
 	}
 	flows = snapshotSSAFunctions(functionList, functionIDs, fset, analysis)
+	dataFlow = snapshotSSADataFlow(functionList, functionIDs, fset, analysis)
 
 	graph := vta.CallGraph(allFunctions, cha.CallGraph(program))
 	// CHA's function enumeration does not include functions declared only as
@@ -366,7 +370,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			calls = append(calls, item)
 		}
 	}
-	return calls, diagnostics, "complete", flows
+	return calls, diagnostics, "complete", flows, dataFlow
 }
 
 func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Function]string, fset *token.FileSet, analysis Analysis) []ssaFunctionFlow {
