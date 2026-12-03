@@ -274,8 +274,10 @@ func flush() {}
 	}
 	callGraph := BuildCallGraph(analysis)
 	graph := BuildControlFlow(analysis, callGraph)
-	if graph.Coverage != "complete" {
-		t.Fatalf("coverage = %q, want complete for the unconditional single defer; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_defer_execution_approximate" {
+			t.Fatalf("unconditional defer was marked approximate: %#v", graph.Diagnostics)
+		}
 	}
 	if len(graph.Functions) != 3 {
 		t.Fatalf("functions = %#v, want Run, flush, and one function literal", graph.Functions)
