@@ -131,11 +131,12 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Kind = kind
 					}
 					object := calledObject(pkg.typeInfo, call.Fun)
+					if _, ok := object.(*types.Builtin); ok {
+						return true
+					}
 					if object == nil {
 						item.Kind, item.Resolution = "dynamic", "unknown"
 						result.Coverage = "partial"
-					} else if builtin, ok := object.(*types.Builtin); ok {
-						item.Kind, item.Target, item.Resolution = "builtin", "builtin:"+builtin.Name(), "exact"
 					} else if selection, ok := call.Fun.(*ast.SelectorExpr); ok && isInterfaceSelection(pkg.typeInfo, selection) {
 						item.Kind, item.Resolution = "interface", "possible"
 						item.Target = qualifiedObjectName(object)
