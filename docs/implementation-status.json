@@ -53,7 +53,7 @@
     {
       "id": "I07",
       "status": "in_progress",
-      "branch": "codex/i07-call-coverage-diagnostics",
+      "branch": "codex/i07-channel-scheduling",
       "stacked_pull_requests": [
         19,
         20,
@@ -66,9 +66,10 @@
         27,
         28,
         29,
-        30
+        30,
+        31
       ],
-      "pull_request": 30
+      "pull_request": 31
     },
     {
       "id": "I08",
