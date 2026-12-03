@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"sort"
 
+	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
@@ -215,6 +216,26 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	}
 	program.Build()
 	allFunctions := ssautil.AllFunctions(program)
+	functionRoots := make([]*ssa.Function, 0, len(allFunctions))
+	for function := range allFunctions {
+		functionRoots = append(functionRoots, function)
+	}
+	var addAnonymousFunctions func(*ssa.Function)
+	addAnonymousFunctions = func(function *ssa.Function) {
+		if function == nil {
+			return
+		}
+		for _, anonymous := range function.AnonFuncs {
+			if allFunctions[anonymous] {
+				continue
+			}
+			allFunctions[anonymous] = true
+			addAnonymousFunctions(anonymous)
+		}
+	}
+	for _, function := range functionRoots {
+		addAnonymousFunctions(function)
+	}
 	for function := range allFunctions {
 		if function == nil || function.Pkg == nil || (function.Synthetic != "" && !function.Pos().IsValid()) {
 			continue
@@ -248,6 +269,25 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	}
 
 	graph := cha.CallGraph(program)
+	// CHA's function enumeration does not include functions declared only as
+	// function literals. Preserve their direct SSA edges explicitly.
+	for _, function := range functionList {
+		if function.Parent() == nil {
+			continue
+		}
+		callerNode := graph.CreateNode(function)
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				site, ok := instruction.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				if target := site.Common().StaticCallee(); target != nil {
+					callgraph.AddEdge(callerNode, site, graph.CreateNode(target))
+				}
+			}
+		}
+	}
 	for caller, callerNode := range graph.Nodes {
 		callerID := functionIDs[caller]
 		if callerID == "" {
@@ -265,7 +305,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			item := Call{
 				Caller:     callerID,
 				Target:     ssaFunctionName(target, functionIDs),
-				Kind:       "direct",
+				Kind:       ssaCallKind(edge.Site),
 				Resolution: "exact",
 				File:       relativePathForPosition(analysis, position.Filename),
 				Line:       position.Line,
@@ -282,6 +322,17 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		}
 	}
 	return calls, diagnostics, "complete"
+}
+
+func ssaCallKind(site ssa.CallInstruction) string {
+	switch site.(type) {
+	case *ssa.Go:
+		return "go"
+	case *ssa.Defer:
+		return "defer"
+	default:
+		return "direct"
+	}
 }
 
 func ssaDeclaredFunctionID(analysis Analysis, object types.Object) string {
