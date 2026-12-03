@@ -64,27 +64,37 @@ type Coverage struct {
 }
 
 type sourcePackage struct {
-	result      Package
-	files       []*ast.File
-	fileSet     *token.FileSet
-	info        *types.Info
-	checked     bool
-	checking    bool
-	typeErr     bool
-	typePackage *types.Package
+	result            Package
+	files             []*ast.File
+	fileSet           *token.FileSet
+	info              *types.Info
+	checked           bool
+	checking          bool
+	typeErr           bool
+	typePackage       *types.Package
+	unresolvedImports map[string]bool
 }
 
 type packageImporter struct {
 	base     types.Importer
 	packages map[string]*sourcePackage
 	check    func(*sourcePackage) (*types.Package, error)
+	owner    *sourcePackage
 }
 
 func (i packageImporter) Import(importPath string) (*types.Package, error) {
 	if pkg := i.packages[importPath]; pkg != nil {
-		return i.check(pkg)
+		imported, err := i.check(pkg)
+		if err != nil && i.owner != nil {
+			i.owner.unresolvedImports[importPath] = true
+		}
+		return imported, err
 	}
-	return i.base.Import(importPath)
+	imported, err := i.base.Import(importPath)
+	if err != nil && i.owner != nil {
+		i.owner.unresolvedImports[importPath] = true
+	}
+	return imported, err
 }
 
 // Analyze parses the selected files and type-checks in-repository packages.
@@ -122,8 +132,9 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 			return Analysis{}, fmt.Errorf("duplicate Go package import path %q", importPath)
 		}
 		pkg := &sourcePackage{
-			result:  Package{ImportPath: importPath, Name: loaded.Name, Files: append([]string(nil), loaded.Files...), sourcePaths: make(map[string]string)},
-			fileSet: fileSet,
+			result:            Package{ImportPath: importPath, Name: loaded.Name, Files: append([]string(nil), loaded.Files...), sourcePaths: make(map[string]string)},
+			fileSet:           fileSet,
+			unresolvedImports: make(map[string]bool),
 		}
 		for _, source := range loaded.Files {
 			filename, rel, pathErr := sourcePath(root, source)
@@ -151,7 +162,6 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 
 	baseImporter := importer.Default()
 	var checkPackage func(*sourcePackage) (*types.Package, error)
-	localImporter := packageImporter{base: baseImporter, packages: packages}
 	checkPackage = func(pkg *sourcePackage) (*types.Package, error) {
 		if pkg.checked {
 			return pkg.typePackage, nil
@@ -168,9 +178,8 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 			Selections: make(map[*ast.SelectorExpr]*types.Selection),
 			Implicits:  make(map[ast.Node]types.Object),
 		}
-		localImporter.check = checkPackage
 		config := types.Config{
-			Importer: localImporter,
+			Importer: packageImporter{base: baseImporter, packages: packages, check: checkPackage, owner: pkg},
 			Error: func(typeErr error) {
 				pkg.typeErr = true
 				var diagnostic types.Error
@@ -202,7 +211,6 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 		}
 		return typePackage, checkErr
 	}
-	localImporter.check = checkPackage
 	for _, pkg := range packages {
 		checkPackage(pkg)
 	}
