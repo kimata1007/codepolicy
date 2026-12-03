@@ -37,6 +37,9 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if !hasEdge(got.Edges, "depends_on") || !hasEdge(got.Edges, "calls") || !hasEdge(got.Edges, "flows_to") {
 		t.Fatalf("model edges = %#v, want dependency, call, and control-flow edges", got.Edges)
 	}
+	if !hasNodeKind(got.Nodes, "language_specific.go_basic_block") {
+		t.Fatalf("model nodes = %#v, want language-specific Go basic blocks", got.Nodes)
+	}
 	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
 		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
 	}
@@ -83,6 +86,15 @@ func write(t *testing.T, root, name, content string) {
 func hasEdge(edges []model.Edge, kind string) bool {
 	for _, edge := range edges {
 		if edge.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNodeKind(nodes map[string]model.Node, kind string) bool {
+	for _, node := range nodes {
+		if node.Kind == kind {
 			return true
 		}
 	}
