@@ -509,6 +509,29 @@ func Run(input <-chan int, output chan<- int) {
 	}
 }
 
+func TestBuildControlFlowDiagnosesIncompleteInterfaceDispatch(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Worker interface { Work() }
+func Serve(worker Worker) { worker.Work() }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	var hasDispatchDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_dispatch_targets_incomplete" {
+			hasDispatchDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasDispatchDiagnostic {
+		t.Fatalf("interface call coverage=%q diagnostic=%t; calls=%#v diagnostics=%#v", graph.Coverage, hasDispatchDiagnostic, callGraph.Calls, graph.Diagnostics)
+	}
+}
+
 func TestBuildControlFlowKeepsProtectedCallUnreachableFromDeniedBranch(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
