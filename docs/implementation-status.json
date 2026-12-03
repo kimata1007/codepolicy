@@ -75,7 +75,12 @@
     },
     {
       "id": "I08",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i08-ssa-def-use",
+      "stacked_pull_requests": [
+        34
+      ],
+      "pull_request": 34
     },
     {
       "id": "I09",
