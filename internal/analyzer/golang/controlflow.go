@@ -214,6 +214,13 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 						Message: "recover results and their effect on panic propagation are not modeled",
 					})
 				}
+				if instruction.Kind == "Send" || instruction.Kind == "Receive" || instruction.Kind == "Select" {
+					result.Coverage = "partial"
+					result.Diagnostics = append(result.Diagnostics, Diagnostic{
+						Code: "control_flow_channel_scheduling_unmodeled", Path: file,
+						Message: "channel blocking, readiness, and goroutine scheduling are not modeled",
+					})
+				}
 				if instruction.Kind == "Call" || instruction.Kind == "Go" || instruction.Kind == "Defer" {
 					key := callInstructionKey(function.ID, instruction.File, instruction.Line, instruction.Column)
 					callNodes[key] = id
@@ -493,8 +500,6 @@ func appendContextSensitiveCalls(
 					switch {
 					case site.Call.Resolution == "unknown" || site.Call.Kind == "dynamic":
 						appendDiagnostic("control_flow_dynamic_call_unresolved", site.Call.File, "a dynamic call target cannot be resolved to an in-repository function", context.Key+callerNode)
-					case site.Call.Resolution == "external":
-						appendDiagnostic("control_flow_external_call_unmodeled", site.Call.File, "the external callee body is not included in the interprocedural control-flow graph", context.Key+callerNode)
 					case site.Call.Resolution == "possible":
 						appendDiagnostic("control_flow_dispatch_targets_incomplete", site.Call.File, "the call has possible dispatch targets that are not fully modeled", context.Key+callerNode)
 					}
