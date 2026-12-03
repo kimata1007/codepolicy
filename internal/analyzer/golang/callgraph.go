@@ -401,6 +401,10 @@ func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Functi
 				if site, ok := instruction.(ssa.CallInstruction); ok {
 					if target := site.Common().StaticCallee(); target != nil {
 						targetID = ssaFunctionName(target, functionIDs)
+					} else if call, ok := site.(*ssa.Call); ok {
+						if builtin, ok := call.Common().Value.(*ssa.Builtin); ok {
+							targetID = "builtin:" + builtin.Name()
+						}
 					}
 				}
 				item.Instructions = append(item.Instructions, ssaInstructionFlow{BlockIndex: block.Index, Index: index, Kind: kind, Target: targetID, Condition: condition, File: file, Line: position.Line, Column: position.Column})
