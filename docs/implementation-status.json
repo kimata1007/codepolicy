@@ -53,7 +53,7 @@
     {
       "id": "I07",
       "status": "in_progress",
-      "branch": "codex/i07-defer-lifo",
+      "branch": "codex/i07-panic-recovery",
       "stacked_pull_requests": [
         19,
         20,
@@ -64,9 +64,10 @@
         25,
         26,
         27,
-        28
+        28,
+        29
       ],
-      "pull_request": 28
+      "pull_request": 29
     },
     {
       "id": "I08",
