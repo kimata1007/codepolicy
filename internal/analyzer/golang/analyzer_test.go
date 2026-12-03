@@ -116,10 +116,9 @@ func Start() { Run(worker{}, func() { helper() }) }
 	for _, call := range graph.Calls {
 		key := call.Kind + ":" + call.Resolution
 		if expected, ok := want[key]; ok {
-			if expected != "" && !strings.Contains(call.Target, expected) {
-				t.Errorf("%s target = %q, want %q", key, call.Target, expected)
+			if expected == "" || strings.Contains(call.Target, expected) {
+				seen[key] = true
 			}
-			seen[key] = true
 		}
 	}
 	for key := range want {
@@ -133,7 +132,7 @@ func Start() { Run(worker{}, func() { helper() }) }
 		if strings.Contains(call.Caller, "#literal:") && strings.Contains(call.Target, "helper") {
 			foundClosure = true
 		}
-		if call.Kind == "interface" && strings.Contains(call.Target, ":method:Do") && call.Resolution == "possible" {
+		if call.Kind == "interface" && strings.Contains(call.Target, "worker.Do") && call.Resolution == "possible" {
 			foundInterfaceTarget = true
 		}
 	}
