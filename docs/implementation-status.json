@@ -22,7 +22,9 @@
     },
     {
       "id": "I04",
-      "status": "not_started"
+      "status": "review_waiting",
+      "pull_request": 12,
+      "branch": "codex/i04-repository-loader"
     },
     {
       "id": "I05",
