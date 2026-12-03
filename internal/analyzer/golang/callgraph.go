@@ -3,8 +3,10 @@ package golang
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
@@ -16,9 +18,10 @@ import (
 // CallGraph reports calls that have a statically known caller and source site.
 // Dynamic and interface dispatch is retained as unresolved information.
 type CallGraph struct {
-	Calls       []Call
-	Diagnostics []Diagnostic
-	Coverage    string
+	Calls        []Call
+	Diagnostics  []Diagnostic
+	Coverage     string
+	ssaFunctions []ssaFunctionFlow
 }
 
 type Call struct {
@@ -26,6 +29,28 @@ type Call struct {
 	Target     string
 	Kind       string
 	Resolution string
+	File       string
+	Line       int
+	Column     int
+}
+
+type ssaFunctionFlow struct {
+	ID     string
+	Blocks []ssaBlockFlow
+}
+
+type ssaBlockFlow struct {
+	Index        int
+	Branch       bool
+	Successors   []int
+	Instructions []ssaInstructionFlow
+}
+
+type ssaInstructionFlow struct {
+	BlockIndex int
+	Index      int
+	Kind       string
+	Target     string
 	File       string
 	Line       int
 	Column     int
@@ -144,8 +169,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 		}
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
-	ssaCalls, diagnostics, coverage := buildSSAEdges(analysis)
+	ssaCalls, diagnostics, coverage, ssaFunctions := buildSSAEdges(analysis)
 	result.Calls = mergeCalls(result.Calls, ssaCalls)
+	result.ssaFunctions = ssaFunctions
 	result.Calls = discardResolvedUnknownCalls(result.Calls)
 	result.Diagnostics = append(result.Diagnostics, diagnostics...)
 	if coverage != "complete" {
@@ -178,21 +204,22 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 // implementations for interface calls whose receiver types occur in the
 // loaded program. It does not claim to resolve arbitrary reflection or values
 // loaded from outside the repository.
-func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string) {
+func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string, flows []ssaFunctionFlow) {
 	coverage = "complete"
 	defer func() {
 		if recover() != nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_build_failed", Message: "SSA call-graph construction failed"})
 			calls = nil
+			flows = nil
 			coverage = "partial"
 		}
 	}()
 	if len(analysis.Packages) == 0 {
-		return nil, nil, "complete"
+		return nil, nil, "complete", nil
 	}
 	fset := analysis.Packages[0].fileSet
 	if fset == nil {
-		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial"
+		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial", nil
 	}
 	program := ssa.NewProgram(fset, ssa.InstantiateGenerics)
 	functionIDs := make(map[*ssa.Function]string)
@@ -202,7 +229,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	for _, pkg := range analysis.Packages {
 		if !pkg.TypeChecked || pkg.typesPackage == nil || pkg.typeInfo == nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_missing_types", Message: "SSA construction requires complete type information for every package"})
-			return nil, diagnostics, "partial"
+			return nil, diagnostics, "partial", nil
 		}
 		program.CreatePackage(pkg.typesPackage, pkg.astFiles, pkg.typeInfo, true)
 		createdPackages[pkg.typesPackage] = true
@@ -273,6 +300,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		path := relativePathForPosition(analysis, position.Filename)
 		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%d", path, position.Line, position.Column)
 	}
+	flows = snapshotSSAFunctions(functionList, functionIDs, fset, analysis)
 
 	graph := vta.CallGraph(allFunctions, cha.CallGraph(program))
 	// CHA's function enumeration does not include functions declared only as
@@ -333,7 +361,47 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			calls = append(calls, item)
 		}
 	}
-	return calls, diagnostics, "complete"
+	return calls, diagnostics, "complete", flows
+}
+
+func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Function]string, fset *token.FileSet, analysis Analysis) []ssaFunctionFlow {
+	result := make([]ssaFunctionFlow, 0, len(functions))
+	for _, function := range functions {
+		id := functionIDs[function]
+		if id == "" || len(function.Blocks) == 0 {
+			continue
+		}
+		flow := ssaFunctionFlow{ID: id, Blocks: make([]ssaBlockFlow, 0, len(function.Blocks))}
+		for _, block := range function.Blocks {
+			item := ssaBlockFlow{Index: block.Index, Successors: make([]int, 0, len(block.Succs)), Instructions: make([]ssaInstructionFlow, 0, len(block.Instrs))}
+			for _, successor := range block.Succs {
+				item.Successors = append(item.Successors, successor.Index)
+			}
+			if len(block.Instrs) > 0 {
+				_, item.Branch = block.Instrs[len(block.Instrs)-1].(*ssa.If)
+			}
+			for index, instruction := range block.Instrs {
+				position := fset.Position(instruction.Pos())
+				file := ""
+				if position.IsValid() {
+					file = relativePathForPosition(analysis, position.Filename)
+				}
+				kind := fmt.Sprintf("%T", instruction)
+				kind = strings.TrimPrefix(kind, "*ssa.")
+				targetID := ""
+				if site, ok := instruction.(ssa.CallInstruction); ok {
+					if target := site.Common().StaticCallee(); target != nil {
+						targetID = ssaFunctionName(target, functionIDs)
+					}
+				}
+				item.Instructions = append(item.Instructions, ssaInstructionFlow{BlockIndex: block.Index, Index: index, Kind: kind, Target: targetID, File: file, Line: position.Line, Column: position.Column})
+			}
+			flow.Blocks = append(flow.Blocks, item)
+		}
+		result = append(result, flow)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
+	return result
 }
 
 func ssaCallKind(site ssa.CallInstruction) string {
