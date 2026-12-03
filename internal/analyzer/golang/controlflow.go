@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/cfg"
 )
