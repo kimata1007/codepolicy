@@ -15,8 +15,22 @@ concurrency:
 
 jobs:
   go:
-    name: Go checks
-    runs-on: ubuntu-latest
+    name: Go checks (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux amd64
+            os: ubuntu-24.04
+          - platform: Linux arm64
+            os: ubuntu-24.04-arm
+          - platform: macOS arm64
+            os: macos-15
+          - platform: macOS amd64
+            os: macos-15-intel
+          - platform: Windows amd64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       GOTOOLCHAIN: local
