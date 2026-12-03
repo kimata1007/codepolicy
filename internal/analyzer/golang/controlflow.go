@@ -468,7 +468,7 @@ func appendContextSensitiveCalls(
 				if callee == nil || callee.Entry == "" {
 					continue
 				}
-				result.Edges = removeControlFlowEdge(result.Edges, callerNode, "sequence")
+				result.Edges = removeControlFlowOutgoingEdges(result.Edges, callerNode)
 				result.Edges = append(result.Edges, ControlFlowEdge{From: callerNode, To: callee.Entry, Kind: "call.target"})
 				for _, exit := range callee.Exits {
 					for _, next := range site.Continuations {

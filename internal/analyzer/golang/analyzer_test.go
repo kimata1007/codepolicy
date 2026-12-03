@@ -509,6 +509,13 @@ func work() {}
 	if len(contexts) != 2 || targets[0].To == targets[1].To || returns[0].From == returns[1].From {
 		t.Fatalf("call contexts were shared across sites: targets=%#v returns=%#v", targets, returns)
 	}
+	for _, target := range targets {
+		for _, edge := range graph.Edges {
+			if edge.From == target.From && edge.Kind != "call.target" {
+				t.Fatalf("exact call site has a bypass edge: call=%#v edge=%#v", target, edge)
+			}
+		}
+	}
 }
 
 func TestBuildControlFlowKeepsNestedReturnsAtTheirCallContexts(t *testing.T) {
