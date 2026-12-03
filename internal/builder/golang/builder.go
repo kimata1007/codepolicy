@@ -16,6 +16,7 @@ import (
 // Build combines repository, syntax, type, dependency, and call-graph results.
 // Features without an implementation are explicitly marked unsupported.
 func Build(metadata model.Metadata, repository goloader.Result, analysis goanalyzer.Analysis, calls goanalyzer.CallGraph) (model.Model, error) {
+	controlFlow := goanalyzer.BuildControlFlow(analysis, calls)
 	if metadata.SchemaVersion == "" {
 		metadata.SchemaVersion = model.SchemaVersion
 	} else if metadata.SchemaVersion != model.SchemaVersion {
@@ -198,6 +199,41 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			map[string]map[string]any{"go": {"call_kind": call.Kind, "resolution": call.Resolution}})
 	}
 
+	controlFlowFunctions := map[string]string{}
+	for _, function := range controlFlow.Functions {
+		functionNode := symbolIDs[function.ID]
+		if functionNode == "" {
+			location := &model.Location{Path: function.File, StartLine: function.Line}
+			functionNode = addNodeWithKey("function", function.Name, function.ID, location,
+				map[string]map[string]any{"go": {"synthetic": true, "function_id": function.ID}})
+			symbolIDs[function.ID] = functionNode
+		}
+		controlFlowFunctions[function.ID] = functionNode
+	}
+	controlFlowBlocks := map[string]string{}
+	for _, block := range controlFlow.Blocks {
+		location := &model.Location{Path: block.File, StartLine: block.Line}
+		var evidenceIDs []string
+		if block.File != "" {
+			evidenceIDs = append(evidenceIDs, addEvidence("source.control_flow", "go.cfg", block.File, block.Line, 0))
+		}
+		node := addNodeWithKey("basic_block", block.ID, block.ID, location, map[string]map[string]any{
+			"go": {"function_id": block.Function, "index": block.Index, "kind": block.Kind, "return": block.Return, "actions": block.Actions},
+		}, evidenceIDs...)
+		controlFlowBlocks[block.ID] = node
+		if functionNode := controlFlowFunctions[block.Function]; functionNode != "" {
+			addEdge("contains", functionNode, node, "extracted", "exact", "cfg:"+block.ID, nil, nil)
+		}
+	}
+	for _, edge := range controlFlow.Edges {
+		from, to := controlFlowBlocks[edge.From], controlFlowBlocks[edge.To]
+		if from == "" || to == "" {
+			continue
+		}
+		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, nil,
+			map[string]map[string]any{"go": {"control_flow_kind": edge.Kind}})
+	}
+
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
 		item := model.Coverage{Feature: feature, Scope: "repository", Status: status, UnresolvedCount: unresolved}
 		if status != "complete" {
@@ -217,7 +253,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	addCoverage("dependencies", dependencyStatus, "dependencies_incomplete", "one or more Go imports could not be resolved", countUnresolved(analysis.Dependencies))
 	callStatus := coverageStatus(calls.Coverage)
 	addCoverage("call_graph", callStatus, "call_graph_incomplete", "one or more Go call targets could not be resolved", countUnknownCalls(calls.Calls))
-	for _, feature := range []string{"control_flow", "data_flow", "semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	addCoverage("control_flow", coverageStatus(controlFlow.Coverage), "control_flow_incomplete", "one or more Go functions could not be represented completely", countDiagnosticsWithPrefix(controlFlow.Diagnostics, "control_flow"))
+	for _, feature := range []string{"data_flow", "semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
 
@@ -246,6 +283,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
 	}
 	for _, diagnostic := range calls.Diagnostics {
+		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
+	}
+	for _, diagnostic := range controlFlow.Diagnostics {
 		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
 	}
 
@@ -303,6 +343,16 @@ func countDiagnostics(diagnostics []goanalyzer.Diagnostic, code string) int {
 	count := 0
 	for _, diagnostic := range diagnostics {
 		if diagnostic.Code == code {
+			count++
+		}
+	}
+	return count
+}
+
+func countDiagnosticsWithPrefix(diagnostics []goanalyzer.Diagnostic, prefix string) int {
+	count := 0
+	for _, diagnostic := range diagnostics {
+		if strings.HasPrefix(diagnostic.Code, prefix) {
 			count++
 		}
 	}
