@@ -193,12 +193,26 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	program := ssa.NewProgram(fset, ssa.InstantiateGenerics)
 	functionIDs := make(map[*ssa.Function]string)
 	functionList := make([]*ssa.Function, 0)
+	createdPackages := make(map[*types.Package]bool)
+	var importedPackages []*types.Package
 	for _, pkg := range analysis.Packages {
 		if !pkg.TypeChecked || pkg.typesPackage == nil || pkg.typeInfo == nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_missing_types", Message: "SSA construction requires complete type information for every package"})
 			return nil, diagnostics, "partial"
 		}
 		program.CreatePackage(pkg.typesPackage, pkg.astFiles, pkg.typeInfo, true)
+		createdPackages[pkg.typesPackage] = true
+		importedPackages = append(importedPackages, pkg.typesPackage.Imports()...)
+	}
+	for len(importedPackages) > 0 {
+		imported := importedPackages[0]
+		importedPackages = importedPackages[1:]
+		if imported == nil || createdPackages[imported] {
+			continue
+		}
+		program.CreatePackage(imported, nil, nil, true)
+		createdPackages[imported] = true
+		importedPackages = append(importedPackages, imported.Imports()...)
 	}
 	program.Build()
 	allFunctions := ssautil.AllFunctions(program)
