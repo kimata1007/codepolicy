@@ -24,6 +24,10 @@ The Go analyzer will use the Go toolchain declared by `go.mod`; the TypeScript a
 
 The evaluator isolation and resource-control implementation is an I15 deliverable. The in-process API alone is not considered a security boundary; I15 must establish and test the resource limits and the policy trust boundary before release.
 
+## License
+
+The project license is MIT (SPDX identifier `MIT`), as selected by the repository owner. I25 must add the canonical license text and notices for bundled or redistributed dependencies.
+
 ## Build and distribution targets
 
 The proposed release targets are Linux amd64, Linux arm64, macOS arm64, macOS amd64, and Windows amd64. CI must build and run applicable tests on each supported target or document a justified cross-compilation strategy. TypeScript analysis requires a compatible Node.js LTS runtime unless the analyzer can bundle the compiler API without relying on application-installed Node packages.
@@ -36,7 +40,7 @@ On a GitHub-hosted 4-core, 16-GiB Linux runner, a cold end-to-end analysis and e
 
 - Confirm the TypeScript versions and Node.js runtime against the actual TypeScript compiler API and supported package patterns.
 - Confirm the OPA Go API and Rego v1 compatibility at the pinned release.
-- Add the license and dependency notices required for distribution.
+- Add the canonical MIT license text and dependency notices required for distribution.
 - Validate the platform matrix and benchmark fixture in CI.
 - Publish precise limits for reflection, cgo, dynamic dispatch, external implementations, and cross-language references.
 
