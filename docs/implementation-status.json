@@ -10,7 +10,7 @@
     },
     {
       "id": "I02",
-      "status": "in_progress",
+      "status": "review_waiting",
       "pull_request": 10,
       "branch": "codex/i02-system-model"
     },
