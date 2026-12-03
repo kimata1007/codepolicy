@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
+	"golang.org/x/tools/go/callgraph/vta"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
@@ -27,6 +28,7 @@ type Call struct {
 	Resolution string
 	File       string
 	Line       int
+	Column     int
 }
 
 // BuildCallGraph resolves direct calls using the Go type information produced
@@ -96,8 +98,8 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if !ok {
 						return true
 					}
-					position := pkg.fileSet.Position(call.Pos())
-					item := Call{Caller: caller, Kind: "direct", Resolution: "unresolved", File: relativePathFromPackage(pkg, position.Filename), Line: position.Line}
+					position := pkg.fileSet.Position(call.Lparen)
+					item := Call{Caller: caller, Kind: "direct", Resolution: "unresolved", File: relativePathFromPackage(pkg, position.Filename), Line: position.Line, Column: position.Column}
 					if kind := asyncKinds[call]; kind != "" {
 						item.Kind = kind
 					}
@@ -144,6 +146,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 	})
 	ssaCalls, diagnostics, coverage := buildSSAEdges(analysis)
 	result.Calls = mergeCalls(result.Calls, ssaCalls)
+	result.Calls = discardResolvedUnknownCalls(result.Calls)
 	result.Diagnostics = append(result.Diagnostics, diagnostics...)
 	if coverage != "complete" {
 		result.Coverage = "partial"
@@ -271,7 +274,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%s", path, position.Line, function.Name())
 	}
 
-	graph := cha.CallGraph(program)
+	graph := vta.CallGraph(allFunctions, cha.CallGraph(program))
 	// CHA's function enumeration does not include functions declared only as
 	// function literals. Preserve their direct SSA edges explicitly.
 	for _, function := range functionList {
@@ -312,6 +315,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				Resolution: "exact",
 				File:       relativePathForPosition(analysis, position.Filename),
 				Line:       position.Line,
+				Column:     position.Column,
 			}
 			common := edge.Site.Common()
 			if common != nil && common.Method != nil {
@@ -422,7 +426,28 @@ func mergeCalls(existing, added []Call) []Call {
 }
 
 func callKey(call Call) string {
-	return fmt.Sprintf("%s:%d:%s:%s:%s", call.File, call.Line, call.Caller, call.Target, call.Kind)
+	return fmt.Sprintf("%s:%d:%d:%s:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target, call.Kind)
+}
+
+func discardResolvedUnknownCalls(calls []Call) []Call {
+	resolved := make(map[string]bool)
+	for _, call := range calls {
+		if call.Resolution == "exact" || call.Resolution == "possible" || call.Resolution == "external" {
+			resolved[callSiteKey(call)] = true
+		}
+	}
+	filtered := calls[:0]
+	for _, call := range calls {
+		if call.Resolution == "unknown" && resolved[callSiteKey(call)] {
+			continue
+		}
+		filtered = append(filtered, call)
+	}
+	return filtered
+}
+
+func callSiteKey(call Call) string {
+	return fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Caller)
 }
 
 func calledObject(info *types.Info, expression ast.Expr) types.Object {
