@@ -370,7 +370,7 @@ func update() {}
 			continue
 		}
 		for _, edge := range graph.Edges {
-			if edge.From == block.ID && edge.Kind == "branch.true" && blocks[edge.To].Return {
+			if edge.From == block.ID && blocks[edge.To].Return {
 				deniedBranch = edge.To
 			}
 		}
