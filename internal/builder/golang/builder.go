@@ -322,7 +322,7 @@ func countUnknownCalls(calls []goanalyzer.Call) int {
 }
 
 func unique(values []string) []string {
-	if values == nil {
+	if len(values) == 0 {
 		return []string{}
 	}
 	values = append([]string(nil), values...)
