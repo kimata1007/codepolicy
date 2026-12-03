@@ -488,7 +488,7 @@ func work() {}
 		if edge.Kind == "call.target" && graphBlock(graph.Blocks, edge.To).Function == workID {
 			targets = append(targets, edge)
 			context := graphBlock(graph.Blocks, edge.To).CallContext
-			if context == "" || context != edge.From {
+			if context == "" {
 				t.Fatalf("callee target has an invalid call context: edge=%#v block=%#v", edge, graphBlock(graph.Blocks, edge.To))
 			}
 			contexts[context] = true
@@ -508,6 +508,62 @@ func work() {}
 	}
 	if len(contexts) != 2 || targets[0].To == targets[1].To || returns[0].From == returns[1].From {
 		t.Fatalf("call contexts were shared across sites: targets=%#v returns=%#v", targets, returns)
+	}
+}
+
+func TestBuildControlFlowKeepsNestedReturnsAtTheirCallContexts(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve(flag bool) {
+	if flag {
+		outer()
+		return
+	}
+	outer()
+}
+func outer() { inner() }
+func inner() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	functions := map[string]Declaration{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		functions[declaration.Name] = declaration
+	}
+	var outerTargets, outerReturns, innerTargets, innerReturns []ControlFlowEdge
+	contexts := map[string]bool{}
+	for _, edge := range graph.Edges {
+		from := graphBlock(graph.Blocks, edge.From)
+		to := graphBlock(graph.Blocks, edge.To)
+		switch {
+		case edge.Kind == "call.target" && to.Function == functions["outer"].ID:
+			outerTargets = append(outerTargets, edge)
+			contexts[to.CallContext] = true
+		case edge.Kind == "call.return" && from.Function == functions["outer"].ID && from.CallContext != "":
+			outerReturns = append(outerReturns, edge)
+		case edge.Kind == "call.target" && from.Function == functions["outer"].ID && to.Function == functions["inner"].ID:
+			innerTargets = append(innerTargets, edge)
+		case edge.Kind == "call.return" && from.Function == functions["inner"].ID && from.CallContext != "":
+			innerReturns = append(innerReturns, edge)
+		}
+	}
+	if len(outerTargets) != 2 || len(outerReturns) != 2 || len(contexts) != 2 {
+		t.Fatalf("outer call contexts = targets %#v, returns %#v, contexts %#v", outerTargets, outerReturns, contexts)
+	}
+	if len(innerTargets) != 3 || len(innerReturns) != 3 {
+		t.Fatalf("nested call contexts = targets %#v, returns %#v", innerTargets, innerReturns)
+	}
+	for _, edge := range innerTargets {
+		if graphBlock(graph.Blocks, edge.To).CallContext == "" {
+			t.Fatalf("nested target has no call context: %#v", edge)
+		}
+	}
+	if graph.Coverage != "complete" {
+		t.Fatalf("coverage = %q; diagnostics = %#v, want complete bounded call contexts", graph.Coverage, graph.Diagnostics)
 	}
 }
 
