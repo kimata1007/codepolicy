@@ -4,7 +4,7 @@
 
 [システム設計](design.md) に基づき、ソースコードから構築された System Model に対して、利用者が定義した実装上の制約を評価するための契約を定める。
 
-利用者はコードの解析処理を実装するのではなく、モデルに含まれる事実を参照して Rego で制約を記述する。Language Analyzer と Model Builder は事実、根拠、解析範囲を提供し、Policy Evaluator は OPA を用いて判定する。Result Aggregator は評価結果と解析範囲を統合する。
+利用者はコードの解析処理を実装するのではなく、モデルに含まれる事実を参照して Rego で制約を記述する。Language Analyzer と Model Builder は事実、根拠、解析範囲を提供し、Policy Evaluator は OPA を用いて判定する。Policy Evaluator は解析範囲も確認し、ポリシーごとの判定結果を返す。独立した結果集約機構は設けない。
 
 本仕様はアプリケーションコードのポリシー評価に限定する。インフラ構成の取り込み、実行時の認可、機能テストの実行は対象外とする。
 
@@ -18,7 +18,7 @@ System Model は metadata、nodes、edges、facts、evidence、coverage、diagno
 
 ## 3. ポリシーの定義
 
-ポリシーは Rego v1 のモジュールと、その評価に必要なメタデータから構成する。メタデータは制約を記述する独自 DSL ではなく、評価対象の選択、互換性確認、解析範囲の確認に使用する。
+ポリシーは Rego v1 のモジュールと、その評価に必要な Policy Manifest（YAML）から構成する。Manifest を設ける目的は、ポリシーが必要とする解析機能と範囲を評価前に明示し、解析不足による誤った PASS を防ぐことである。メタデータは制約を記述する独自 DSL ではなく、評価対象の選択、互換性確認、解析範囲の確認に使用する。
 
 ### 3.1 メタデータ
 
@@ -26,7 +26,6 @@ System Model は metadata、nodes、edges、facts、evidence、coverage、diagno
 id: ARCH-001
 title: Domain dependency boundary
 query: data.codepolicy.architecture.domain_boundary.result
-severity: error
 model_version: "0.1"
 requires:
   - feature: dependencies
@@ -42,7 +41,6 @@ requires:
 | id | ポリシーを一意に識別する ID |
 | title | 利用者向けの名称 |
 | query | OPA で評価する単一の結果ドキュメント |
-| severity | 違反の重要度（error、warning、info） |
 | model_version | 対応する System Model のバージョン |
 | requires | PASS を判断するために必要な解析機能・範囲・充足条件 |
 
@@ -73,7 +71,7 @@ query は単一のオブジェクトを返す。
 | evidence | 違反では必須 | モデル内の根拠に対応するソース位置・導出経路 |
 | reason | UNKNOWN で必須 | 未分類、未解決、解析機能不足などの理由コード |
 
-根拠はモデルに存在する情報に基づく。存在しない ID やソース位置を返さない。確定した違反には少なくとも一つの根拠を必要とする。判定不能で位置を特定できない場合はその理由を報告する。モデル全体の coverage 不足は Result Aggregator が別途診断として記録する。
+根拠はモデルに存在する情報に基づく。存在しない ID やソース位置を返さない。確定した違反には少なくとも一つの根拠を必要とする。判定不能で位置を特定できない場合はその理由を報告する。モデル全体の coverage 不足は Policy Evaluator が別途診断として記録する。
 
 ## 5. 評価結果
 
@@ -84,7 +82,7 @@ query は単一のオブジェクトを返す。
 | UNKNOWN | 必要な解析情報が不足している、または判定不能項目が存在する |
 | ERROR | 設定、モデル検証、コンパイル、評価、結果検証に失敗した |
 
-評価の優先順位は ERROR > FAIL > UNKNOWN > PASS とする。重要度は状態と分離する。ポリシーを選択しなかった場合は評価対象外として扱い、PASS には数えない。
+評価の優先順位は ERROR > FAIL > UNKNOWN > PASS とする。ポリシーを選択しなかった場合は評価対象外として扱い、PASS には数えない。
 
 ### 5.1 評価手順
 
@@ -207,7 +205,6 @@ uncertain := [u |
 {
   "policy_id": "ARCH-001",
   "status": "FAIL",
-  "severity": "error",
   "violations": [
     {
       "message": "Domain depends on persistence implementation",
@@ -231,7 +228,7 @@ uncertain := [u |
 
 評価結果は CLI から確認でき、機械可読な JSON として取得できる。違反理由、対象、根拠、未解析範囲を出力する。生成済みモデルを再評価できる。
 
-終了コードは 0（許容）、1（設定された重要度以上の違反）、2（エラー）、3（判定不能による検証失敗）とする。複数の状態がある場合は 2 > 1 > 3 > 0 の順に選択する。CI では UNKNOWN を失敗として扱うことを既定とし、明示的な設定で許容する場合もレポートには残す。
+終了コードは 0（許容）、1（違反）、2（エラー）、3（判定不能による検証失敗）とする。複数の状態がある場合は 2 > 1 > 3 > 0 の順に選択する。CI では UNKNOWN を失敗として扱うことを既定とし、明示的な設定で許容する場合もレポートには残す。
 
 ## 9. 安全性と再現性
 
