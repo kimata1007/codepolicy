@@ -16,7 +16,9 @@
     },
     {
       "id": "I03",
-      "status": "not_started"
+      "status": "review_waiting",
+      "pull_request": 11,
+      "branch": "codex/i03-model-builder"
     },
     {
       "id": "I04",
