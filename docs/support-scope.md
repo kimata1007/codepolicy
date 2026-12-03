@@ -26,7 +26,7 @@ The evaluator isolation and resource-control implementation is an I15 deliverabl
 
 ## License
 
-The project license is MIT (SPDX identifier `MIT`), as selected by the repository owner. I25 must add the canonical license text and notices for bundled or redistributed dependencies.
+The project license is MIT (SPDX identifier `MIT`), as selected by the repository owner. The canonical text is in `LICENSE`; I25 must add notices for bundled or redistributed dependencies.
 
 ## Build and distribution targets
 
