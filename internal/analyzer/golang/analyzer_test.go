@@ -283,7 +283,7 @@ func flush() {}
 	if len(graph.Edges) == 0 {
 		t.Fatal("control-flow graph has no edges")
 	}
-	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasUnmodeledReturn bool
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasCallReturn, hasUnmodeledDefer bool
 	for _, function := range graph.Functions {
 		if strings.Contains(function.ID, "#literal:") {
 			hasLiteral = true
@@ -309,15 +309,17 @@ func flush() {}
 			hasBranch = true
 		case "call.target":
 			hasCallTarget = true
+		case "call.return":
+			hasCallReturn = true
 		}
 	}
 	for _, diagnostic := range graph.Diagnostics {
-		if diagnostic.Code == "control_flow_call_return_unmodeled" {
-			hasUnmodeledReturn = true
+		if diagnostic.Code == "control_flow_defer_return_unmodeled" {
+			hasUnmodeledDefer = true
 		}
 	}
-	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral || !hasCallTarget || !hasUnmodeledReturn || len(graph.CallSites) == 0 {
-		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t call-target=%t partial-return=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasUnmodeledReturn, graph.CallSites, graph.Blocks, graph.Edges)
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasUnmodeledDefer || len(graph.CallSites) == 0 {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t call-target=%t call-return=%t partial-defer=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasCallReturn, hasUnmodeledDefer, graph.CallSites, graph.Blocks, graph.Edges)
 	}
 }
 
