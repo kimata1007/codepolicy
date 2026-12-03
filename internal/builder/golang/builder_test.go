@@ -14,7 +14,7 @@ import (
 func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
-	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run(active bool) { if active { fmt.Println(\"event\") } }\n")
+	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run(active bool) { if active { fmt.Println(\"event\") }; helper() }\nfunc helper() {}\n")
 	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +39,9 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	}
 	if !hasNodeKind(got.Nodes, "language_specific.go_basic_block") {
 		t.Fatalf("model nodes = %#v, want language-specific Go basic blocks", got.Nodes)
+	}
+	if !hasFlowKind(got.Edges, "call.target") || !hasFlowKind(got.Edges, "call.return") {
+		t.Fatalf("model flow edges = %#v, want interprocedural call and return edges", got.Edges)
 	}
 	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
 		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
@@ -95,6 +98,18 @@ func hasEdge(edges []model.Edge, kind string) bool {
 func hasNodeKind(nodes map[string]model.Node, kind string) bool {
 	for _, node := range nodes {
 		if node.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFlowKind(edges []model.Edge, kind string) bool {
+	for _, edge := range edges {
+		if edge.Kind != "flows_to" {
+			continue
+		}
+		if value, ok := edge.Attributes["go"]["control_flow_kind"].(string); ok && value == kind {
 			return true
 		}
 	}
