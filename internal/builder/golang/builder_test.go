@@ -14,7 +14,7 @@ import (
 func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
-	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run(active bool) { if active { fmt.Println(\"event\") }; helper() }\nfunc helper() {}\n")
+	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run(active bool) { if active { fmt.Println(\"event\") }; if err := helper(); err != nil { return } }\nfunc helper() error { return nil }\n")
 	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +42,9 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	}
 	if !hasFlowKind(got.Edges, "call.target") || !hasFlowKind(got.Edges, "call.return") {
 		t.Fatalf("model flow edges = %#v, want interprocedural call and return edges", got.Edges)
+	}
+	if !hasFlowCondition(got.Edges, "error_non_nil") {
+		t.Fatalf("model flow edges = %#v, want the non-nil error branch condition", got.Edges)
 	}
 	if !hasEdge(got.Edges, "control_flow_entry") || !hasEdge(got.Edges, "control_flow_exit") {
 		t.Fatalf("model edges = %#v, want explicit function CFG entry and exit references", got.Edges)
@@ -113,6 +116,18 @@ func hasFlowKind(edges []model.Edge, kind string) bool {
 			continue
 		}
 		if value, ok := edge.Attributes["go"]["control_flow_kind"].(string); ok && value == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFlowCondition(edges []model.Edge, condition string) bool {
+	for _, edge := range edges {
+		if edge.Kind != "flows_to" {
+			continue
+		}
+		if value, ok := edge.Attributes["go"]["control_flow_condition"].(string); ok && value == condition {
 			return true
 		}
 	}

@@ -42,6 +42,7 @@ type ssaFunctionFlow struct {
 type ssaBlockFlow struct {
 	Index        int
 	Branch       bool
+	Condition    string
 	Successors   []int
 	Instructions []ssaInstructionFlow
 }
@@ -51,6 +52,7 @@ type ssaInstructionFlow struct {
 	Index      int
 	Kind       string
 	Target     string
+	Condition  string
 	File       string
 	Line       int
 	Column     int
@@ -378,7 +380,10 @@ func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Functi
 				item.Successors = append(item.Successors, successor.Index)
 			}
 			if len(block.Instrs) > 0 {
-				_, item.Branch = block.Instrs[len(block.Instrs)-1].(*ssa.If)
+				if branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If); ok {
+					item.Branch = true
+					item.Condition = ssaBranchCondition(branch.Cond)
+				}
 			}
 			for index, instruction := range block.Instrs {
 				position := fset.Position(instruction.Pos())
@@ -389,12 +394,16 @@ func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Functi
 				kind := fmt.Sprintf("%T", instruction)
 				kind = strings.TrimPrefix(kind, "*ssa.")
 				targetID := ""
+				condition := ""
+				if branch, ok := instruction.(*ssa.If); ok {
+					condition = ssaBranchCondition(branch.Cond)
+				}
 				if site, ok := instruction.(ssa.CallInstruction); ok {
 					if target := site.Common().StaticCallee(); target != nil {
 						targetID = ssaFunctionName(target, functionIDs)
 					}
 				}
-				item.Instructions = append(item.Instructions, ssaInstructionFlow{BlockIndex: block.Index, Index: index, Kind: kind, Target: targetID, File: file, Line: position.Line, Column: position.Column})
+				item.Instructions = append(item.Instructions, ssaInstructionFlow{BlockIndex: block.Index, Index: index, Kind: kind, Target: targetID, Condition: condition, File: file, Line: position.Line, Column: position.Column})
 			}
 			flow.Blocks = append(flow.Blocks, item)
 		}
@@ -402,6 +411,35 @@ func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Functi
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	return result
+}
+
+func ssaBranchCondition(value ssa.Value) string {
+	comparison, ok := value.(*ssa.BinOp)
+	if !ok || (comparison.Op != token.EQL && comparison.Op != token.NEQ) {
+		return ""
+	}
+	if !((isNilSSAValue(comparison.X) && implementsError(comparison.Y.Type())) ||
+		(isNilSSAValue(comparison.Y) && implementsError(comparison.X.Type()))) {
+		return ""
+	}
+	if comparison.Op == token.NEQ {
+		return "error_non_nil"
+	}
+	return "error_nil"
+}
+
+func isNilSSAValue(value ssa.Value) bool {
+	constant, ok := value.(*ssa.Const)
+	return ok && constant.IsNil()
+}
+
+func implementsError(valueType types.Type) bool {
+	errorObject := types.Universe.Lookup("error")
+	if errorObject == nil {
+		return false
+	}
+	errorType, ok := errorObject.Type().Underlying().(*types.Interface)
+	return ok && types.Implements(valueType, errorType)
 }
 
 func ssaCallKind(site ssa.CallInstruction) string {
