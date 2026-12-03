@@ -216,7 +216,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	program.Build()
 	allFunctions := ssautil.AllFunctions(program)
 	for function := range allFunctions {
-		if function == nil || function.Pkg == nil || function.Synthetic != "" {
+		if function == nil || function.Pkg == nil || (function.Synthetic != "" && !function.Pos().IsValid()) {
 			continue
 		}
 		functionList = append(functionList, function)
