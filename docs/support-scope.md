@@ -18,7 +18,7 @@ The Go analyzer will use the Go toolchain declared by `go.mod`; the TypeScript a
 | Item | Proposed baseline |
 |---|---|
 | Policy language | Rego v1 |
-| Evaluator | OPA v1.23.0, pinned in the Go dependency graph and updated through reviewed dependency changes |
+| Evaluator | OPA v1.23.0, pinned in the Go dependency graph and updated through reviewed dependency changes; use OPA's low-level `v1/rego` Go API for local evaluation |
 | System Model | JSON schema version `0.1` for the first implementation; changes that break consumers require a schema version change |
 | Evaluation | Evaluate the model in memory through OPA's Go API; disable external and nondeterministic built-ins, enforce a per-policy deadline, and reject malformed or untrusted policy bundles before evaluation |
 
@@ -48,6 +48,7 @@ On a GitHub-hosted 4-core, 16-GiB Linux runner, a cold end-to-end analysis and e
 
 - [Go 1.27.4 release notes](https://go.dev/doc/devel/release#go1.27.4)
 - [OPA releases](https://github.com/open-policy-agent/opa/releases)
+- [OPA integration guidance for the Go API](https://www.openpolicyagent.org/docs/integration)
 - [TypeScript release information](https://www.typescriptlang.org/)
 - [TypeScript 7.0 API status](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
 - [Node.js release schedule](https://nodejs.org/en/about/previous-releases)
