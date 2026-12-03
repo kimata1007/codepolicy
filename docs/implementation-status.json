@@ -34,7 +34,9 @@
     },
     {
       "id": "I06",
-      "status": "not_started"
+      "status": "in_progress",
+      "pull_request": 14,
+      "branch": "codex/i06-callgraph"
     },
     {
       "id": "I07",
