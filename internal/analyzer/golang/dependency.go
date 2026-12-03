@@ -53,7 +53,9 @@ func BuildDependencyGraph(analysis Analysis) ([]Dependency, string) {
 					Line:       position.Line,
 					Resolution: "unresolved",
 				}
-				if resolved[importPath] {
+				if pkg.unresolvedImports[importPath] {
+					coverage = "partial"
+				} else if resolved[importPath] {
 					dependency.Resolution = "external"
 					if analyzed[importPath] {
 						dependency.Resolution = "internal"
