@@ -235,8 +235,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	}
 
 	graph := cha.CallGraph(program)
-	for callerNode := range graph.Nodes {
-		caller := callerNode.Func
+	for caller, callerNode := range graph.Nodes {
 		callerID := functionIDs[caller]
 		if callerID == "" {
 			continue
