@@ -33,6 +33,11 @@ type Package struct {
 	Files        []string
 	Declarations []Declaration
 	TypeChecked  bool
+	fileSet      *token.FileSet
+	astFiles     []*ast.File
+	typeInfo     *types.Info
+	typesPackage *types.Package
+	sourcePaths  map[string]string
 }
 
 type Declaration struct {
@@ -115,7 +120,7 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 			return Analysis{}, fmt.Errorf("duplicate Go package import path %q", importPath)
 		}
 		pkg := &sourcePackage{
-			result:  Package{ImportPath: importPath, Name: loaded.Name, Files: append([]string(nil), loaded.Files...)},
+			result:  Package{ImportPath: importPath, Name: loaded.Name, Files: append([]string(nil), loaded.Files...), sourcePaths: make(map[string]string)},
 			fileSet: fileSet,
 		}
 		for _, source := range loaded.Files {
@@ -123,6 +128,7 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 			if pathErr != nil {
 				return Analysis{}, pathErr
 			}
+			pkg.result.sourcePaths[filename] = rel
 			parsed, parseErr := parser.ParseFile(fileSet, filename, nil, parser.AllErrors|parser.ParseComments)
 			if parsed == nil {
 				result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "syntax_error", Path: rel, Message: "Go source file could not be parsed"})
@@ -185,6 +191,10 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 			result.Coverage.Types = "partial"
 		}
 		pkg.result.TypeChecked = typePackage != nil && !pkg.typeErr
+		pkg.result.fileSet = fileSet
+		pkg.result.astFiles = pkg.files
+		pkg.result.typeInfo = pkg.info
+		pkg.result.typesPackage = typePackage
 		if typePackage != nil {
 			collectDeclarations(pkg, fileSet, root)
 		}

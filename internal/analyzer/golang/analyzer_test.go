@@ -3,6 +3,7 @@ package golang
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/loader/golang"
@@ -70,6 +71,61 @@ func TestAnalyzeReportsSyntaxErrorsAsPartialCoverage(t *testing.T) {
 	}
 	if len(result.Diagnostics) == 0 || result.Diagnostics[0].Code != "syntax_error" {
 		t.Fatalf("diagnostics = %#v, want syntax_error", result.Diagnostics)
+	}
+}
+
+func TestBuildCallGraphResolvesStaticAndRecordsDynamicCalls(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "fmt"
+type Service interface { Do() }
+func helper() {}
+func Run(service Service, callback func()) {
+    helper()
+    fmt.Println("event")
+    service.Do()
+    callback()
+    go helper()
+    defer helper()
+    _ = func() { helper() }
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildCallGraph(analysis)
+	if len(graph.Calls) != 6 {
+		t.Fatalf("calls = %#v, want 6 calls outside the nested function literal", graph.Calls)
+	}
+	if graph.Coverage != "partial" {
+		t.Fatalf("coverage = %q, want partial for dynamic dispatch", graph.Coverage)
+	}
+	want := map[string]string{
+		"direct:exact":       "helper",
+		"direct:external":    "fmt.Println",
+		"interface:possible": "Do",
+		"dynamic:unknown":    "",
+		"go:exact":           "helper",
+		"defer:exact":        "helper",
+	}
+	seen := map[string]bool{}
+	for _, call := range graph.Calls {
+		key := call.Kind + ":" + call.Resolution
+		if expected, ok := want[key]; ok {
+			if expected != "" && !strings.Contains(call.Target, expected) {
+				t.Errorf("%s target = %q, want %q", key, call.Target, expected)
+			}
+			seen[key] = true
+		}
+	}
+	for key := range want {
+		if !seen[key] {
+			t.Errorf("call graph is missing %s", key)
+		}
+	}
+	if len(graph.Diagnostics) == 0 || graph.Diagnostics[0].Code != "nested_function_unresolved" {
+		t.Fatalf("diagnostics = %#v, want nested_function_unresolved", graph.Diagnostics)
 	}
 }
 
