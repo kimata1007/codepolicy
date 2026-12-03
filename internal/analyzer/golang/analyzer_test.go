@@ -79,6 +79,8 @@ func TestBuildCallGraphResolvesStaticAndRecordsDynamicCalls(t *testing.T) {
 	writeSource(t, root, "app.go", `package app
 import "fmt"
 type Service interface { Do() }
+type worker struct{}
+func (worker) Do() {}
 func helper() {}
 func Run(service Service, callback func()) {
     helper()
@@ -95,8 +97,8 @@ func Run(service Service, callback func()) {
 		t.Fatal(err)
 	}
 	graph := BuildCallGraph(analysis)
-	if len(graph.Calls) != 6 {
-		t.Fatalf("calls = %#v, want 6 calls outside the nested function literal", graph.Calls)
+	if len(graph.Calls) < 7 {
+		t.Fatalf("calls = %#v, want syntax calls plus SSA-resolved targets", graph.Calls)
 	}
 	if graph.Coverage != "partial" {
 		t.Fatalf("coverage = %q, want partial for dynamic dispatch", graph.Coverage)
@@ -124,8 +126,21 @@ func Run(service Service, callback func()) {
 			t.Errorf("call graph is missing %s", key)
 		}
 	}
-	if len(graph.Diagnostics) == 0 || graph.Diagnostics[0].Code != "nested_function_unresolved" {
-		t.Fatalf("diagnostics = %#v, want nested_function_unresolved", graph.Diagnostics)
+	foundClosure := false
+	foundInterfaceTarget := false
+	for _, call := range graph.Calls {
+		if strings.Contains(call.Caller, "#literal:") && strings.Contains(call.Target, "helper") {
+			foundClosure = true
+		}
+		if call.Kind == "interface" && strings.Contains(call.Target, ":method:Do") && call.Resolution == "possible" {
+			foundInterfaceTarget = true
+		}
+	}
+	if !foundClosure {
+		t.Fatalf("call graph omitted closure body calls: %#v", graph.Calls)
+	}
+	if !foundInterfaceTarget {
+		t.Fatalf("call graph omitted CHA interface targets: %#v", graph.Calls)
 	}
 }
 
