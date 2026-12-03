@@ -382,6 +382,8 @@ func ssaInstructionActions(kind string) []string {
 		return []string{"go"}
 	case "Defer":
 		return []string{"defer"}
+	case "RunDefers":
+		return []string{"defer.run"}
 	case "Return":
 		return []string{"return"}
 	case "Panic":
