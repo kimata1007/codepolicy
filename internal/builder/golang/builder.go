@@ -539,7 +539,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			resourceReleaseSitesByAcquisition[acquisition.node] = append(resourceReleaseSitesByAcquisition[acquisition.node], release)
 		}
 		releaseProven := acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") &&
-			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls)
+			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls, dataFlow)
 		for index := range result.Facts {
 			fact := &result.Facts[index]
 			if fact.Subject == release.node && fact.Kind == release.kind {
@@ -562,7 +562,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	for acquisitionNode, releases := range resourceReleaseSitesByAcquisition {
 		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
-		if acquisition == nil || !handleReleaseSitesOnAllReturns(*acquisition, releases, controlFlow, calls.Calls) {
+		if acquisition == nil || !handleReleaseSitesOnAllReturns(*acquisition, releases, controlFlow, calls.Calls, dataFlow) {
 			continue
 		}
 		provenResourceHandles[acquisitionNode] = true
@@ -865,11 +865,11 @@ func setCodepolicyAttribute(fact *model.Fact, key, value string) {
 // handleReleaseOnAllReturns proves that a selected release call or defer
 // registration is reached after acquisition on every modeled exit path in
 // the same function. Cycles and process exits are treated conservatively.
-func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
-	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls)
+func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls, dataFlow)
 }
 
-func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
 	if acquisition.ssaID == "" || len(releases) == 0 {
 		return false
 	}
@@ -912,11 +912,12 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 			return false
 		}
 	}
+	unsafeEdges := errorFailureEdges(acquisition, controlFlow, dataFlow)
 	for _, edge := range controlFlow.Edges {
 		if _, fromOK := blocks[edge.From]; !fromOK {
 			continue
 		}
-		if _, toOK := blocks[edge.To]; !toOK {
+		if _, toOK := blocks[edge.To]; !toOK || unsafeEdges[edge.From+"\x00"+edge.To] {
 			continue
 		}
 		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
@@ -997,6 +998,65 @@ func isNonReturningTarget(target string) bool {
 	return isProcessExitTarget(target) || target == "runtime.Goexit"
 }
 
+// errorFailureEdges returns only the error-return branch guarded by an error
+// value extracted from the specified operation result.
+func errorFailureEdges(operation handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, dataFlow goanalyzer.DataFlowGraph) map[string]bool {
+	unsafe := map[string]bool{}
+	if operation.ssaID == "" {
+		return unsafe
+	}
+	functionID := strings.SplitN(operation.ssaID, "#ssa:", 2)[0]
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	errorValues := map[string]bool{}
+	for _, definition := range dataFlow.Edges {
+		if definition.From != operation.ssaID || definition.Kind != "value.definition" {
+			continue
+		}
+		for _, extract := range dataFlow.Edges {
+			if extract.From != definition.To || extract.Kind != "value.transform" {
+				continue
+			}
+			for _, value := range dataFlow.Values {
+				if value.ID == extract.To && strings.Contains(value.Type, "error") {
+					errorValues[value.ID] = true
+				}
+			}
+		}
+	}
+	for _, edge := range controlFlow.Edges {
+		if edge.Condition != "error_nil" && edge.Condition != "error_non_nil" {
+			continue
+		}
+		block, ok := blocks[edge.From]
+		if !ok || block.Kind != "ssa.If" {
+			continue
+		}
+		conditionValues := map[string]bool{}
+		for _, use := range dataFlow.Edges {
+			if use.To == edge.From && use.Kind == "value.use" {
+				conditionValues[use.From] = true
+			}
+		}
+		guardsError := false
+		for _, transform := range dataFlow.Edges {
+			if transform.Kind == "value.transform" && errorValues[transform.From] && conditionValues[transform.To] {
+				guardsError = true
+			}
+		}
+		isFailureBranch := edge.Condition == "error_non_nil" && edge.Kind == "branch.true" ||
+			edge.Condition == "error_nil" && edge.Kind == "branch.false"
+		if guardsError && isFailureBranch {
+			unsafe[edge.From+"\x00"+edge.To] = true
+		}
+	}
+	return unsafe
+}
+
 func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
 	count := 0
 	for _, operation := range operations {
@@ -1043,51 +1103,7 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 
 	// Exclude only the error-return branch whose tested error value is derived
 	// from this Begin result. That branch has no transaction to finalize.
-	beginErrorValues := map[string]bool{}
-	for _, edge := range dataFlow.Edges {
-		if edge.From != acquisition.ssaID || edge.Kind != "value.definition" {
-			continue
-		}
-		for _, extract := range dataFlow.Edges {
-			if extract.From == edge.To && extract.Kind == "value.transform" {
-				for _, value := range dataFlow.Values {
-					if value.ID == extract.To && strings.Contains(value.Type, "error") {
-						beginErrorValues[value.ID] = true
-					}
-				}
-			}
-		}
-	}
-	unsafeEdges := map[string]bool{}
-	for _, edge := range controlFlow.Edges {
-		if edge.Condition != "error_nil" && edge.Condition != "error_non_nil" {
-			continue
-		}
-		block, ok := blocks[edge.From]
-		if !ok || block.Kind != "ssa.If" {
-			continue
-		}
-		conditionValues := map[string]bool{}
-		for _, use := range dataFlow.Edges {
-			if use.To == edge.From && use.Kind == "value.use" {
-				conditionValues[use.From] = true
-			}
-		}
-		guardsBeginError := false
-		for _, transform := range dataFlow.Edges {
-			if transform.Kind == "value.transform" && beginErrorValues[transform.From] && conditionValues[transform.To] {
-				guardsBeginError = true
-			}
-		}
-		if !guardsBeginError {
-			continue
-		}
-		isFailureBranch := edge.Condition == "error_non_nil" && edge.Kind == "branch.true" ||
-			edge.Condition == "error_nil" && edge.Kind == "branch.false"
-		if isFailureBranch {
-			unsafeEdges[edge.From+"\x00"+edge.To] = true
-		}
-	}
+	unsafeEdges := errorFailureEdges(acquisition, controlFlow, dataFlow)
 
 	adjacency := map[string][]string{}
 	for _, edge := range controlFlow.Edges {

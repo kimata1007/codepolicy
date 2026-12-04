@@ -774,6 +774,16 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 			wantGuarantee: true,
 		},
 		{
+			name:          "successful acquisition error check",
+			source:        `package app; import "os"; func Run(path string) { file, err := os.Open(path); if err != nil { return }; defer file.Close() }`,
+			wantGuarantee: true,
+		},
+		{
+			name:           "success path returns without release",
+			source:         `package app; import "os"; func Run(path string) { file, err := os.Open(path); if err != nil { return }; if path == "" { return }; defer file.Close() }`,
+			wantUnresolved: 2,
+		},
+		{
 			name:           "alternative releases cover both branches",
 			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { _ = file.Close() } else { _ = file.Close() } }`,
 			wantGuarantee:  true,

@@ -109,6 +109,9 @@ control-flow graph proves that every path after acquisition reaches a matching
 release call or defer registration. When alternative release sites cover
 different branches, each release fact carries
 `release_set_guarantee: all_exit_paths` to identify its role in the proven set.
+For tuple-returning acquisitions, a return branch is excluded from the proof
+only when its nil check is data-flow linked to that acquisition's error result.
+Other early returns after successful acquisition remain unresolved.
 Early returns, reachable cycles, process exits, and missing CFG nodes keep the
 pair unresolved. This proves that a release is attempted or registered on
 every modeled path; it does not prove that `Close` succeeds or that panic
