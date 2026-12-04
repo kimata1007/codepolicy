@@ -155,6 +155,9 @@ result := {"violations": [], "unknowns": []}`)
 }
 
 func evaluatorPolicy(module string) manifest.Policy {
+	if !strings.HasPrefix(strings.TrimSpace(module), "package ") {
+		module = "package codepolicy.test\nimport rego.v1\n" + module
+	}
 	return manifest.Policy{
 		Manifest: manifest.Manifest{
 			ID: "DB-01", Title: "Test policy", Query: "data.codepolicy.test.result", ModelVersion: model.SchemaVersion,
