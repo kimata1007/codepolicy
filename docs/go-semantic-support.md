@@ -100,13 +100,16 @@ can be linked when the alias is unique. Ambiguous or unresolved aliases remain
 unlinked. The analyzer does not yet prove release or unlock on every exit
 path, so `resource_state` coverage remains partial even when a handle pair is
 known. For same-function pairs, the analyzer marks
-`release_guarantee: all_exit_paths` only when its SSA control-flow graph proves
-that every path after acquisition reaches the matching release call or defer
-registration. Early returns, reachable cycles, process exits, and missing CFG
-nodes keep the pair unresolved. This proves that a release is attempted or
-registered on every modeled path; it does not prove that `Close` succeeds or
-that panic recovery and runtime behavior are modeled. Cross-function pairs
-remain linked by identity but do not receive this guarantee. `TryLock` and
+`release_guarantee: all_exit_paths` on an acquisition only when its SSA
+control-flow graph proves that every path after acquisition reaches a matching
+release call or defer registration. When alternative release sites cover
+different branches, each release fact carries
+`release_set_guarantee: all_exit_paths` to identify its role in the proven set.
+Early returns, reachable cycles, process exits, and missing CFG nodes keep the
+pair unresolved. This proves that a release is attempted or registered on
+every modeled path; it does not prove that `Close` succeeds or that panic
+recovery and runtime behavior are modeled. Cross-function pairs remain linked
+by identity but do not receive this guarantee. `TryLock` and
 `TryRLock` are not inferred because their acquisition depends on the returned
 boolean.
 
