@@ -369,14 +369,28 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 			break
 		}
 	}
-	if sourcePackage == nil || sourcePackage.typeInfo == nil {
+	if sourcePackage == nil || sourcePackage.typeInfo == nil || sourcePackage.fileSet == nil {
 		return
 	}
 	parameters := make(map[types.Object]string, len(function.Params))
-	for _, parameter := range function.Params {
-		if object := parameter.Object(); object != nil {
-			if id := valueIDs[parameter]; id != "" {
-				parameters[object] = id
+	parameterIndex := 0
+	if syntax.Recv != nil {
+		for _, field := range syntax.Recv.List {
+			for _, name := range field.Names {
+				if parameterIndex < len(function.Params) {
+					parameters[sourcePackage.typeInfo.Defs[name]] = valueIDs[function.Params[parameterIndex]]
+					parameterIndex++
+				}
+			}
+		}
+	}
+	for _, field := range syntax.Type.Params.List {
+		for _, name := range field.Names {
+			if parameterIndex < len(function.Params) {
+				if object := sourcePackage.typeInfo.Defs[name]; object != nil {
+					parameters[object] = valueIDs[function.Params[parameterIndex]]
+				}
+				parameterIndex++
 			}
 		}
 	}
@@ -384,10 +398,16 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 		return
 	}
 	operations := make(map[token.Pos]string)
+	operationsByLine := make(map[int][]string)
 	for _, block := range function.Blocks {
 		for instructionIndex, instruction := range block.Instrs {
-			if _, ok := instruction.(*ssa.Call); ok {
-				operations[instruction.Pos()] = fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, instructionIndex)
+			if _, ok := instruction.(*ssa.Call); !ok {
+				continue
+			}
+			operationID := fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, instructionIndex)
+			operations[instruction.Pos()] = operationID
+			if position := sourcePackage.fileSet.Position(instruction.Pos()); position.IsValid() {
+				operationsByLine[position.Line] = append(operationsByLine[position.Line], operationID)
 			}
 		}
 	}
@@ -401,6 +421,12 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 		}
 		operationID := operations[call.Pos()]
 		if operationID == "" {
+			position := sourcePackage.fileSet.Position(call.Pos())
+			if candidates := operationsByLine[position.Line]; len(candidates) == 1 {
+				operationID = candidates[0]
+			}
+		}
+		if operationID == "" {
 			return true
 		}
 		for _, argument := range call.Args {
@@ -408,8 +434,7 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 			if !ok {
 				continue
 			}
-			parameterID := parameters[sourcePackage.typeInfo.Uses[identifier]]
-			if parameterID != "" {
+			if parameterID := parameters[sourcePackage.typeInfo.Uses[identifier]]; parameterID != "" {
 				graph.Edges = append(graph.Edges, DataFlowEdge{From: parameterID, To: operationID, Kind: "direct_call_argument"})
 			}
 		}
