@@ -35,9 +35,10 @@ type WorkerRequest struct {
 	MemoryLimit uint64          `json:"memory_limit"`
 }
 
-// EvaluateIsolated evaluates one policy in a child process with a hard memory
-// quota. workerPath must name the separately built codepolicy-eval-worker
-// executable; failure to launch or constrain that process returns ERROR.
+// EvaluateIsolated evaluates one policy in a child process with a platform-
+// enforced or monitored memory budget. workerPath must name the separately
+// built codepolicy-eval-worker executable; failure to constrain that process
+// returns ERROR.
 func EvaluateIsolated(ctx context.Context, workerPath string, policy manifest.Policy, system model.Model, limits Limits, memoryLimit uint64) Result {
 	result := Result{
 		PolicyID: policy.Manifest.ID, Status: StatusError,
@@ -144,7 +145,7 @@ workerFinished:
 	return result
 }
 
-// ServeWorker applies the hard memory limit before reading policy or model
+// ServeWorker applies platform memory controls before reading policy or model
 // data, then evaluates one JSON request and writes one JSON response.
 func ServeWorker(input io.Reader, output io.Writer) error {
 	limit, err := WorkerMemoryLimitFromEnv()
@@ -208,7 +209,7 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 }
 
 // WorkerMemoryLimitFromEnv is used by the worker executable to fail closed if
-// the parent did not provide a valid hard memory limit.
+// the parent did not provide a valid memory budget.
 func WorkerMemoryLimitFromEnv() (uint64, error) {
 	value := os.Getenv(workerMemoryLimitEnv)
 	if value == "" {
@@ -221,7 +222,8 @@ func WorkerMemoryLimitFromEnv() (uint64, error) {
 	return limit, nil
 }
 
-// SetWorkerRuntimeMemoryLimit is called by the worker before decoding a request.
+// SetWorkerRuntimeMemoryLimit applies platform memory controls and configures
+// the Go runtime target before the worker decodes a request.
 func SetWorkerRuntimeMemoryLimit(limit uint64) error {
 	if limit < MinWorkerMemoryLimit || limit > MaxWorkerMemoryLimit {
 		return errors.New("invalid worker memory limit")
