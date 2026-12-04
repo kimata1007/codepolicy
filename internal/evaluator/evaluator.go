@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
@@ -16,11 +17,20 @@ import (
 )
 
 const (
-	StatusPass    = "PASS"
-	StatusFail    = "FAIL"
-	StatusUnknown = "UNKNOWN"
-	StatusError   = "ERROR"
+	StatusPass               = "PASS"
+	StatusFail               = "FAIL"
+	StatusUnknown            = "UNKNOWN"
+	StatusError              = "ERROR"
+	DefaultEvaluationTimeout = 5 * time.Second
 )
+
+var unsafeBuiltins = map[string]struct{}{
+	"http.send":          {},
+	"net.lookup_ip_addr": {},
+	"opa.runtime":        {},
+	"time.now_ns":        {},
+	"rand.intn":          {},
+}
 
 type Result struct {
 	PolicyID            string               `json:"policy_id"`
@@ -59,6 +69,11 @@ func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) R
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, DefaultEvaluationTimeout)
+		defer cancel()
+	}
 	if err := system.Validate(); err != nil {
 		result.Error = fmt.Sprintf("validate System Model: %v", err)
 		return result
@@ -69,6 +84,10 @@ func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) R
 	}
 	if strings.TrimSpace(policy.Module) == "" {
 		result.Error = "policy Rego module is empty"
+		return result
+	}
+	if len(policy.Module) > manifest.MaxModuleBytes {
+		result.Error = fmt.Sprintf("policy Rego module exceeds size limit of %d bytes", manifest.MaxModuleBytes)
 		return result
 	}
 	inputBytes, err := model.CanonicalJSON(system)
@@ -85,6 +104,7 @@ func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) R
 		rego.Query(policy.Manifest.Query),
 		rego.Module(policy.Path, policy.Module),
 		rego.Input(input),
+		rego.UnsafeBuiltins(unsafeBuiltins),
 	).PrepareForEval(ctx)
 	if err != nil {
 		result.Error = fmt.Sprintf("prepare Rego policy %q: %v", policy.Manifest.ID, err)
