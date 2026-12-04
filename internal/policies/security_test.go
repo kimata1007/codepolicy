@@ -1,13 +1,18 @@
 package policies
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/kimata1007/codepolicy/internal/cli"
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/kimata1007/codepolicy/pkg/model"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
@@ -150,13 +155,86 @@ func Update(db *sql.DB, ctx context.Context) error {
 					"values":   map[string]string{"security_role": "authorization"},
 				})
 			}
-			result := evaluateArchitectureSource(t, policy, root, declarations)
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				t.Fatalf("SEC-02 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+				t.Fatalf("SEC-02 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
 			}
 			assertSecurityResultEvidence(t, result)
 		})
 	}
+}
+
+func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
+	t.Helper()
+	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "classifications.json")
+	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run(context.Background(), []string{"analyze", "--classifications", configPath, root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
+	}
+	system, err := model.DecodeJSON(stdout.Bytes())
+	if err != nil {
+		t.Fatalf("decode analyzed System Model: %v", err)
+	}
+	return system
+}
+
+func securityFlowDebug(system model.Model) string {
+	type summary struct {
+		AuthorizationCalls []model.Edge `json:"authorization_calls"`
+		Writes             []model.Node `json:"writes"`
+		RelevantNodes      []model.Node `json:"relevant_nodes"`
+		RelevantEdges      []model.Edge `json:"relevant_edges"`
+	}
+	out := summary{}
+	authorizationCallIDs := map[string]bool{}
+	writeCallIDs := map[string]bool{}
+	for _, edge := range system.Edges {
+		if edge.Kind != "calls" {
+			continue
+		}
+		target := system.Nodes[edge.To]
+		if target.Attributes["codepolicy"]["security_role"] == "authorization" {
+			out.AuthorizationCalls = append(out.AuthorizationCalls, edge)
+			if id, ok := edge.Attributes["go"]["ssa_operation_id"].(string); ok {
+				authorizationCallIDs[id] = true
+			}
+		}
+	}
+	for _, fact := range system.Facts {
+		if fact.Kind != "database.write" {
+			continue
+		}
+		operation := system.Nodes[fact.Subject]
+		out.Writes = append(out.Writes, operation)
+		if id, ok := operation.Attributes["codepolicy"]["ssa_operation_id"].(string); ok {
+			writeCallIDs[id] = true
+		}
+	}
+	for _, node := range system.Nodes {
+		kind, _ := node.Attributes["go"]["kind"].(string)
+		if authorizationCallIDs[node.Name] || writeCallIDs[node.Name] || kind == "ssa.BinOp" || kind == "ssa.If" {
+			out.RelevantNodes = append(out.RelevantNodes, node)
+		}
+	}
+	for _, edge := range system.Edges {
+		from, to := system.Nodes[edge.From], system.Nodes[edge.To]
+		fromKind, _ := from.Attributes["go"]["kind"].(string)
+		toKind, _ := to.Attributes["go"]["kind"].(string)
+		if authorizationCallIDs[from.Name] || writeCallIDs[from.Name] || writeCallIDs[to.Name] ||
+			fromKind == "ssa.BinOp" || fromKind == "ssa.If" || toKind == "ssa.BinOp" || toKind == "ssa.If" {
+			out.RelevantEdges = append(out.RelevantEdges, edge)
+		}
+	}
+	encoded, _ := json.Marshal(out)
+	return string(encoded)
 }
 
 func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
