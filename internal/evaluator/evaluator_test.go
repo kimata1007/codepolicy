@@ -11,7 +11,9 @@ import (
 
 func TestEvaluatePassAndFailWithUnknown(t *testing.T) {
 	system := evaluatorModel()
-	policy := evaluatorPolicy(`result := {"violations": [], "unknowns": []}`)
+	policy := evaluatorPolicy(`package codepolicy.test
+import rego.v1
+result := {"violations": [], "unknowns": []}`)
 	if got := Evaluate(context.Background(), policy, system); got.Status != StatusPass {
 		t.Fatalf("Evaluate() status = %s, want PASS: %#v", got.Status, got)
 	}
