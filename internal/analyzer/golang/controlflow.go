@@ -286,14 +286,8 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 			baseSSAEdges = append(baseSSAEdges, edge)
 		}
 	}
-	hasInRepositoryCalls := make(map[string]bool)
-	for _, call := range calls.Calls {
-		if call.Resolution == "exact" && call.Target != "" {
-			hasInRepositoryCalls[call.Caller] = true
-		}
-	}
-	callCounts := make(map[string]map[string]bool)
-	deferredTargets := make(map[string][]string)
+	callSitesByCaller := make(map[string][]ssaContextCallSite)
+	seenCallSites := make(map[string]bool)
 	for _, call := range calls.Calls {
 		key := callInstructionKey(call.Caller, call.File, call.Line, call.Column)
 		callNode := callNodes[key]
@@ -316,129 +310,228 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 			}
 			continue
 		}
-		if call.Kind == "defer" {
-			if call.Resolution != "exact" || entries[call.Target] == "" {
-				result.Coverage = "partial"
-				result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_target_unresolved", Path: call.File, Message: "a deferred call target is not an exactly resolved in-repository function"})
+		siteID := callNode + "\x00" + call.Kind + "\x00" + call.Target + "\x00" + call.Resolution
+		if seenCallSites[siteID] {
+			continue
+		}
+		seenCallSites[siteID] = true
+		callSitesByCaller[call.Caller] = append(callSitesByCaller[call.Caller], ssaContextCallSite{
+			Call: call, BlockID: callNode, Key: key, Continuations: append([]string(nil), continuations[key]...),
+		})
+	}
+	appendContextSensitiveCalls(result, calls, entries, returns, ssaBlocksByFunction, baseSSAEdges, callSitesByCaller, deferRuns, deferRunContinuations)
+}
+
+const maxCallContextDepth = 2
+const maxCallContextInstances = 10000
+const maxCallContextBlocks = 50000
+
+type ssaContextCallSite struct {
+	Call          Call
+	BlockID       string
+	Key           string
+	Continuations []string
+}
+
+type ssaFunctionContext struct {
+	Key      string
+	Function string
+	Stack    []string
+	Path     []string
+	Blocks   map[string]string
+	Entry    string
+	Exits    []string
+}
+
+func appendContextSensitiveCalls(
+	result *ControlFlowGraph,
+	calls CallGraph,
+	entries map[string]string,
+	returns map[string][]string,
+	blocksByFunction map[string][]ControlFlowBlock,
+	baseEdges []ControlFlowEdge,
+	callSitesByCaller map[string][]ssaContextCallSite,
+	deferRuns map[string][]string,
+	deferRunContinuations map[string][]string,
+) {
+	contexts := make(map[string]*ssaFunctionContext)
+	queue := make([]string, 0)
+	diagnostics := make(map[string]bool)
+	contextBlocksCreated := 0
+	appendDiagnostic := func(code, path, message, key string) {
+		result.Coverage = "partial"
+		diagnosticKey := code + "\x00" + path + "\x00" + key
+		if diagnostics[diagnosticKey] {
+			return
+		}
+		diagnostics[diagnosticKey] = true
+		result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: code, Path: path, Message: message})
+	}
+	contextSuffix := func(stack []string) string {
+		var builder strings.Builder
+		for _, site := range stack {
+			fmt.Fprintf(&builder, "%d:%s;", len(site), site)
+		}
+		return builder.String()
+	}
+	contextKey := func(function string, stack []string) string {
+		return function + "\x00" + contextSuffix(stack)
+	}
+	createContext := func(function string, stack, path []string) *ssaFunctionContext {
+		key := contextKey(function, stack)
+		if existing := contexts[key]; existing != nil {
+			return existing
+		}
+		if len(contexts) >= maxCallContextInstances {
+			appendDiagnostic("control_flow_call_context_limit", "", "call-context expansion exceeded its configured block-instance limit", function)
+			return nil
+		}
+		if len(stack) > 0 && contextBlocksCreated+len(blocksByFunction[function]) > maxCallContextBlocks {
+			appendDiagnostic("control_flow_call_context_limit", "", "call-context expansion exceeded its configured block-instance limit", function)
+			return nil
+		}
+		context := &ssaFunctionContext{
+			Key: key, Function: function, Stack: append([]string(nil), stack...), Path: append([]string(nil), path...),
+			Blocks: make(map[string]string, len(blocksByFunction[function])),
+		}
+		if len(stack) == 0 {
+			for _, block := range blocksByFunction[function] {
+				context.Blocks[block.ID] = block.ID
+			}
+			context.Entry = entries[function]
+			context.Exits = append([]string(nil), returns[function]...)
+		} else {
+			contextBlocksCreated += len(blocksByFunction[function])
+			suffix := contextSuffix(stack)
+			for _, block := range blocksByFunction[function] {
+				clone := block
+				clone.ID = block.ID + "#ctx:" + suffix
+				clone.CallContext = suffix
+				context.Blocks[block.ID] = clone.ID
+				result.Blocks = append(result.Blocks, clone)
+			}
+			for _, edge := range baseEdges {
+				from, fromOK := context.Blocks[edge.From]
+				to, toOK := context.Blocks[edge.To]
+				if fromOK && toOK {
+					clone := edge
+					clone.From, clone.To = from, to
+					result.Edges = append(result.Edges, clone)
+				}
+			}
+			context.Entry = context.Blocks[entries[function]]
+			for _, exit := range returns[function] {
+				if clone := context.Blocks[exit]; clone != "" {
+					context.Exits = append(context.Exits, clone)
+				}
+			}
+		}
+		contexts[key] = context
+		queue = append(queue, key)
+		return context
+	}
+	for _, function := range calls.ssaFunctions {
+		createContext(function.ID, nil, []string{function.ID})
+	}
+	for cursor := 0; cursor < len(queue); cursor++ {
+		context := contexts[queue[cursor]]
+		deferred := make([]*ssaFunctionContext, 0)
+		for _, site := range callSitesByCaller[context.Function] {
+			callerNode := context.Blocks[site.BlockID]
+			if callerNode == "" {
+				appendDiagnostic("control_flow_call_context_node_missing", site.Call.File, "a call site has no block in its function context", context.Key+site.BlockID)
 				continue
 			}
-			deferredTargets[call.Caller] = append(deferredTargets[call.Caller], entries[call.Target])
-			continue
-		}
-		if call.Kind == "go" {
-			result.Coverage = "partial"
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_goroutine_interleaving_unmodeled", Path: call.File, Message: "goroutine scheduling and interleavings are not modeled"})
-			if entries[call.Target] != "" && call.Resolution == "exact" {
-				result.Edges = append(result.Edges, ControlFlowEdge{From: callNode, To: entries[call.Target], Kind: "go.spawn"})
-			}
-			continue
-		}
-		calleeEntry := entries[call.Target]
-		if call.Resolution != "exact" || calleeEntry == "" {
-			continue
-		}
-		calleeExits := returns[call.Target]
-		contextSpecific := !hasInRepositoryCalls[call.Target]
-		if contextSpecific {
-			calleeEntry, calleeExits = cloneSSAFunctionForCallsite(
-				result, call.Target, callNode, entries[call.Target], returns[call.Target],
-				ssaBlocksByFunction[call.Target], baseSSAEdges,
-			)
-		}
-		if !contextSpecific {
-			if callCounts[call.Target] == nil {
-				callCounts[call.Target] = map[string]bool{}
-			}
-			callCounts[call.Target][callNode] = true
-		}
-		result.Edges = removeControlFlowEdge(result.Edges, callNode, "sequence")
-		result.Edges = append(result.Edges, ControlFlowEdge{From: callNode, To: calleeEntry, Kind: "call.target"})
-		for _, exit := range calleeExits {
-			for _, next := range continuations[key] {
-				result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: next, Kind: "call.return"})
-			}
-		}
-	}
-	for caller, deferredEntries := range deferredTargets {
-		if len(deferRuns[caller]) == 0 {
-			result.Coverage = "partial"
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_run_unmapped", Message: "deferred calls have no mapped RunDefers instruction"})
-			continue
-		}
-		for _, runID := range deferRuns[caller] {
-			result.Edges = removeControlFlowOutgoingEdges(result.Edges, runID)
-			for _, entry := range deferredEntries {
-				result.Edges = append(result.Edges, ControlFlowEdge{From: runID, To: entry, Kind: "defer.target"})
-			}
-			for _, targetFunction := range calls.ssaFunctions {
-				for _, exit := range returns[targetFunction.ID] {
-					if !containsString(deferredEntries, entries[targetFunction.ID]) {
-						continue
+			switch site.Call.Kind {
+			case "defer":
+				if site.Call.Resolution != "exact" || entries[site.Call.Target] == "" {
+					appendDiagnostic("control_flow_defer_target_unresolved", site.Call.File, "a deferred call target is not an exactly resolved in-repository function", context.Key+site.BlockID)
+					continue
+				}
+				callee := contextForCall(site.Call.Target, site.BlockID, context, createContext, appendDiagnostic)
+				if callee != nil {
+					deferred = append(deferred, callee)
+				}
+			case "go":
+				appendDiagnostic("control_flow_goroutine_interleaving_unmodeled", site.Call.File, "goroutine scheduling and interleavings are not modeled", site.BlockID)
+				if site.Call.Resolution == "exact" && entries[site.Call.Target] != "" {
+					callee := contextForCall(site.Call.Target, site.BlockID, context, createContext, appendDiagnostic)
+					if callee != nil {
+						result.Edges = append(result.Edges, ControlFlowEdge{From: callerNode, To: callee.Entry, Kind: "go.spawn"})
 					}
-					for _, next := range deferRunContinuations[runID] {
-						result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: next, Kind: "defer.return"})
-					}
-					for _, entry := range deferredEntries {
-						if entry != entries[targetFunction.ID] {
-							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: entry, Kind: "defer.return"})
+				}
+			default:
+				if site.Call.Resolution != "exact" || entries[site.Call.Target] == "" {
+					continue
+				}
+				callee := contextForCall(site.Call.Target, site.BlockID, context, createContext, appendDiagnostic)
+				if callee == nil || callee.Entry == "" {
+					continue
+				}
+				result.Edges = removeControlFlowOutgoingEdges(result.Edges, callerNode)
+				result.Edges = append(result.Edges, ControlFlowEdge{From: callerNode, To: callee.Entry, Kind: "call.target"})
+				for _, exit := range callee.Exits {
+					for _, next := range site.Continuations {
+						if continuation := context.Blocks[next]; continuation != "" {
+							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: continuation, Kind: "call.return"})
 						}
 					}
 				}
 			}
-			result.Coverage = "partial"
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_execution_approximate", Message: "deferred targets are connected at RunDefers without tracking conditional registration or LIFO stack state"})
 		}
-	}
-	for _, sites := range callCounts {
-		if len(sites) > 1 {
-			result.Coverage = "partial"
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_context_insensitive_returns", Message: "returns from a shared callee are conservatively connected to all caller continuations"})
+		if len(deferred) == 0 {
+			continue
+		}
+		runs := deferRuns[context.Function]
+		if len(runs) == 0 {
+			appendDiagnostic("control_flow_defer_run_unmapped", "", "deferred calls have no mapped RunDefers instruction", context.Key)
+			continue
+		}
+		for _, runID := range runs {
+			runNode := context.Blocks[runID]
+			if runNode == "" {
+				appendDiagnostic("control_flow_defer_run_unmapped", "", "a RunDefers instruction has no block in its function context", context.Key+runID)
+				continue
+			}
+			result.Edges = removeControlFlowOutgoingEdges(result.Edges, runNode)
+			for _, callee := range deferred {
+				result.Edges = append(result.Edges, ControlFlowEdge{From: runNode, To: callee.Entry, Kind: "defer.target"})
+			}
+			for _, callee := range deferred {
+				for _, exit := range callee.Exits {
+					for _, next := range deferRunContinuations[runID] {
+						if continuation := context.Blocks[next]; continuation != "" {
+							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: continuation, Kind: "defer.return"})
+						}
+					}
+					for _, other := range deferred {
+						if other.Key != callee.Key {
+							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: other.Entry, Kind: "defer.return"})
+						}
+					}
+				}
+			}
+			appendDiagnostic("control_flow_defer_execution_approximate", "", "deferred targets are connected at RunDefers without tracking conditional registration or LIFO stack state", context.Key+runID)
 		}
 	}
 }
 
-func cloneSSAFunctionForCallsite(
-	result *ControlFlowGraph,
-	functionID, callSiteID, entry string,
-	exits []string,
-	blocks []ControlFlowBlock,
-	baseEdges []ControlFlowEdge,
-) (string, []string) {
-	if len(blocks) == 0 || callSiteID == "" {
-		result.Coverage = "partial"
-		result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_call_context_unavailable", Message: "an exact call target could not be cloned for call-site-specific return flow"})
-		return entry, exits
+func contextForCall(
+	function, callSite string,
+	caller *ssaFunctionContext,
+	create func(string, []string, []string) *ssaFunctionContext,
+	appendDiagnostic func(string, string, string, string),
+) *ssaFunctionContext {
+	stack := append(append([]string(nil), caller.Stack...), callSite)
+	if len(stack) > maxCallContextDepth {
+		appendDiagnostic("control_flow_call_context_depth_limited", "", "call strings beyond the configured two-site context are merged", caller.Key+callSite)
+		stack = stack[len(stack)-maxCallContextDepth:]
 	}
-	context := callSiteID
-	clones := make(map[string]string, len(blocks))
-	for _, block := range blocks {
-		clone := block
-		clone.ID = block.ID + "#ctx:" + context
-		clone.CallContext = context
-		clones[block.ID] = clone.ID
-		result.Blocks = append(result.Blocks, clone)
+	if containsString(caller.Path, function) {
+		appendDiagnostic("control_flow_recursive_context_limited", "", "recursive calls reuse a bounded call-site context", caller.Key+callSite)
 	}
-	for _, edge := range baseEdges {
-		from, fromOK := clones[edge.From]
-		to, toOK := clones[edge.To]
-		if fromOK && toOK {
-			clone := edge
-			clone.From, clone.To = from, to
-			result.Edges = append(result.Edges, clone)
-		}
-	}
-	clonedExits := make([]string, 0, len(exits))
-	for _, exit := range exits {
-		if clone := clones[exit]; clone != "" {
-			clonedExits = append(clonedExits, clone)
-		}
-	}
-	if clonedEntry := clones[entry]; clonedEntry != "" {
-		return clonedEntry, clonedExits
-	}
-	result.Coverage = "partial"
-	result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_call_context_entry_missing", Message: "a cloned callee has no mapped SSA entry block"})
-	return entry, exits
+	path := append(append([]string(nil), caller.Path...), function)
+	return create(function, stack, path)
 }
 
 func functionFile(functions []ssaFunctionFlow, id string) string {
