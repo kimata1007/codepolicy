@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/cfg"
 )
@@ -37,14 +38,15 @@ type ControlFlowFunction struct {
 }
 
 type ControlFlowBlock struct {
-	ID       string
-	Function string
-	Index    int
-	Kind     string
-	File     string
-	Line     int
-	Return   bool
-	Actions  []string
+	ID          string
+	Function    string
+	CallContext string
+	Index       int
+	Kind        string
+	File        string
+	Line        int
+	Return      bool
+	Actions     []string
 }
 
 type ControlFlowEdge struct {
@@ -267,6 +269,29 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 		function.SSAExitBlocks = append([]string(nil), returns[function.ID]...)
 		sort.Strings(function.SSAExitBlocks)
 	}
+	ssaBlocksByFunction := make(map[string][]ControlFlowBlock)
+	ssaBlockByID := make(map[string]ControlFlowBlock)
+	for _, block := range result.Blocks {
+		if !strings.Contains(block.ID, "#ssa:") {
+			continue
+		}
+		ssaBlocksByFunction[block.Function] = append(ssaBlocksByFunction[block.Function], block)
+		ssaBlockByID[block.ID] = block
+	}
+	baseSSAEdges := make([]ControlFlowEdge, 0, len(result.Edges))
+	for _, edge := range result.Edges {
+		from, fromOK := ssaBlockByID[edge.From]
+		to, toOK := ssaBlockByID[edge.To]
+		if fromOK && toOK && from.Function == to.Function {
+			baseSSAEdges = append(baseSSAEdges, edge)
+		}
+	}
+	hasInRepositoryCalls := make(map[string]bool)
+	for _, call := range calls.Calls {
+		if call.Resolution == "exact" && call.Target != "" {
+			hasInRepositoryCalls[call.Caller] = true
+		}
+	}
 	callCounts := make(map[string]map[string]bool)
 	deferredTargets := make(map[string][]string)
 	for _, call := range calls.Calls {
@@ -312,13 +337,23 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 		if call.Resolution != "exact" || calleeEntry == "" {
 			continue
 		}
-		if callCounts[call.Target] == nil {
-			callCounts[call.Target] = map[string]bool{}
+		calleeExits := returns[call.Target]
+		contextSpecific := !hasInRepositoryCalls[call.Target]
+		if contextSpecific {
+			calleeEntry, calleeExits = cloneSSAFunctionForCallsite(
+				result, call.Target, callNode, entries[call.Target], returns[call.Target],
+				ssaBlocksByFunction[call.Target], baseSSAEdges,
+			)
 		}
-		callCounts[call.Target][callNode] = true
+		if !contextSpecific {
+			if callCounts[call.Target] == nil {
+				callCounts[call.Target] = map[string]bool{}
+			}
+			callCounts[call.Target][callNode] = true
+		}
 		result.Edges = removeControlFlowEdge(result.Edges, callNode, "sequence")
 		result.Edges = append(result.Edges, ControlFlowEdge{From: callNode, To: calleeEntry, Kind: "call.target"})
-		for _, exit := range returns[call.Target] {
+		for _, exit := range calleeExits {
 			for _, next := range continuations[key] {
 				result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: next, Kind: "call.return"})
 			}
@@ -360,6 +395,50 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_context_insensitive_returns", Message: "returns from a shared callee are conservatively connected to all caller continuations"})
 		}
 	}
+}
+
+func cloneSSAFunctionForCallsite(
+	result *ControlFlowGraph,
+	functionID, callSiteID, entry string,
+	exits []string,
+	blocks []ControlFlowBlock,
+	baseEdges []ControlFlowEdge,
+) (string, []string) {
+	if len(blocks) == 0 || callSiteID == "" {
+		result.Coverage = "partial"
+		result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_call_context_unavailable", Message: "an exact call target could not be cloned for call-site-specific return flow"})
+		return entry, exits
+	}
+	context := callSiteID
+	clones := make(map[string]string, len(blocks))
+	for _, block := range blocks {
+		clone := block
+		clone.ID = block.ID + "#ctx:" + context
+		clone.CallContext = context
+		clones[block.ID] = clone.ID
+		result.Blocks = append(result.Blocks, clone)
+	}
+	for _, edge := range baseEdges {
+		from, fromOK := clones[edge.From]
+		to, toOK := clones[edge.To]
+		if fromOK && toOK {
+			clone := edge
+			clone.From, clone.To = from, to
+			result.Edges = append(result.Edges, clone)
+		}
+	}
+	clonedExits := make([]string, 0, len(exits))
+	for _, exit := range exits {
+		if clone := clones[exit]; clone != "" {
+			clonedExits = append(clonedExits, clone)
+		}
+	}
+	if clonedEntry := clones[entry]; clonedEntry != "" {
+		return clonedEntry, clonedExits
+	}
+	result.Coverage = "partial"
+	result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_call_context_entry_missing", Message: "a cloned callee has no mapped SSA entry block"})
+	return entry, exits
 }
 
 func functionFile(functions []ssaFunctionFlow, id string) string {

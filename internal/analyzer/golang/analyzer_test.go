@@ -386,7 +386,7 @@ func update() {}
 	}
 	var protectedCall string
 	for _, edge := range graph.Edges {
-		if edge.Kind == "call.target" && edge.To == update.SSAEntryBlock {
+		if edge.Kind == "call.target" && blocks[edge.To].Function == updateID {
 			protectedCall = edge.From
 		}
 	}
@@ -444,7 +444,7 @@ func update(string) {}
 	}
 	var protectedCall string
 	for _, edge := range graph.Edges {
-		if edge.Kind == "call.target" && edge.To == update.SSAEntryBlock {
+		if edge.Kind == "call.target" && blocks[edge.To].Function == update.ID {
 			protectedCall = edge.From
 		}
 	}
@@ -457,6 +457,67 @@ func update(string) {}
 	if controlFlowReachable(graph.Edges, errorReturn, protectedCall) {
 		t.Fatal("the non-nil error return path can reach the protected update call")
 	}
+}
+
+func TestBuildControlFlowKeepsLeafReturnsAtTheirCallSites(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve(flag bool) {
+	if flag {
+		work()
+		return
+	}
+	work()
+}
+func work() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	functions := map[string]Declaration{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		functions[declaration.Name] = declaration
+	}
+	workID := functions["work"].ID
+	var targets, returns []ControlFlowEdge
+	contexts := map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.target" && graphBlock(graph.Blocks, edge.To).Function == workID {
+			targets = append(targets, edge)
+			context := graphBlock(graph.Blocks, edge.To).CallContext
+			if context == "" || context != edge.From {
+				t.Fatalf("callee target has an invalid call context: edge=%#v block=%#v", edge, graphBlock(graph.Blocks, edge.To))
+			}
+			contexts[context] = true
+		}
+	}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.return" && graphBlock(graph.Blocks, edge.From).Function == workID {
+			returns = append(returns, edge)
+			context := graphBlock(graph.Blocks, edge.From).CallContext
+			if context == "" || !contexts[context] {
+				t.Fatalf("callee return has no matching call context: edge=%#v block=%#v contexts=%#v", edge, graphBlock(graph.Blocks, edge.From), contexts)
+			}
+		}
+	}
+	if len(targets) != 2 || len(returns) != 2 {
+		t.Fatalf("call targets/returns = %#v / %#v; want one context-specific edge per call site", targets, returns)
+	}
+	if len(contexts) != 2 || targets[0].To == targets[1].To || returns[0].From == returns[1].From {
+		t.Fatalf("call contexts were shared across sites: targets=%#v returns=%#v", targets, returns)
+	}
+}
+
+func graphBlock(blocks []ControlFlowBlock, id string) ControlFlowBlock {
+	for _, block := range blocks {
+		if block.ID == id {
+			return block
+		}
+	}
+	return ControlFlowBlock{}
 }
 
 func controlFlowReachable(edges []ControlFlowEdge, from, to string) bool {

@@ -221,6 +221,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		node := addNodeWithKey("language_specific.go_basic_block", block.ID, block.ID, location, map[string]map[string]any{
 			"go": {"function_id": block.Function, "index": block.Index, "kind": block.Kind, "return": block.Return, "actions": block.Actions},
 		}, evidenceIDs...)
+		if block.CallContext != "" {
+			modelNode := result.Nodes[node]
+			modelNode.Attributes["go"]["call_context"] = block.CallContext
+			result.Nodes[node] = modelNode
+		}
 		controlFlowBlocks[block.ID] = node
 		if functionNode := controlFlowFunctions[block.Function]; functionNode != "" {
 			addEdge("contains", functionNode, node, "extracted", "exact", "cfg:"+block.ID, nil, nil)

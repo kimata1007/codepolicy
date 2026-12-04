@@ -40,6 +40,9 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if !hasNodeKind(got.Nodes, "language_specific.go_basic_block") {
 		t.Fatalf("model nodes = %#v, want language-specific Go basic blocks", got.Nodes)
 	}
+	if !hasCallContext(got.Nodes) {
+		t.Fatalf("model nodes = %#v, want call-site-specific Go blocks", got.Nodes)
+	}
 	if !hasFlowKind(got.Edges, "call.target") || !hasFlowKind(got.Edges, "call.return") {
 		t.Fatalf("model flow edges = %#v, want interprocedural call and return edges", got.Edges)
 	}
@@ -104,6 +107,15 @@ func hasEdge(edges []model.Edge, kind string) bool {
 func hasNodeKind(nodes map[string]model.Node, kind string) bool {
 	for _, node := range nodes {
 		if node.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCallContext(nodes map[string]model.Node) bool {
+	for _, node := range nodes {
+		if context, ok := node.Attributes["go"]["call_context"].(string); ok && context != "" {
 			return true
 		}
 	}
