@@ -659,6 +659,43 @@ func TestBuildExtractsSQLTransactionBoundariesWithPartialStateCoverage(t *testin
 	}
 }
 
+func TestBuildPreservesDeferredResourceReleaseAndPartialCoverage(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc CloseRows(rows *sql.Rows) { defer rows.Close() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var release bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "resource.release" {
+			continue
+		}
+		node := got.Nodes[fact.Subject]
+		release = node.Attributes["go"]["call_kind"] == "defer" && len(fact.EvidenceIDs) > 0
+	}
+	if !release {
+		t.Fatalf("resource.release facts = %#v; want deferred release evidence", got.Facts)
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "resource_state" && (coverage.Status != "partial" || coverage.UnresolvedCount != 1) {
+			t.Fatalf("resource-state coverage = %#v, want partial with one unpaired release", coverage)
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
