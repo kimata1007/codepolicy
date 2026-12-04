@@ -269,12 +269,17 @@ func constantStringArgument(info *types.Info, expression ast.Expr) string {
 }
 
 func isHTTPMethod(value string) bool {
-	switch value {
-	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "CONNECT", "OPTIONS", "TRACE":
-		return true
-	default:
+	if value == "" {
 		return false
 	}
+	for _, character := range value {
+		if (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9') || strings.ContainsRune("!#$%&'*+-.^_`|~", character) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target string) (string, string) {
