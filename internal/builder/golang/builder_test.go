@@ -905,6 +905,9 @@ func TestBuildLinksTransactionOutcomesToUniqueBegin(t *testing.T) {
 		if (fact.Kind == "transaction.commit" || fact.Kind == "transaction.rollback") && !contains(fact.Related, subjects["transaction.begin"]) {
 			t.Fatalf("%s does not reference its begin: %#v", fact.Kind, fact)
 		}
+		if strings.HasPrefix(fact.Kind, "transaction.") && fact.Attributes["codepolicy"]["outcome_attempt_guarantee"] != "all_success_paths" {
+			t.Fatalf("%s lacks the successful-path outcome guarantee: %#v", fact.Kind, fact)
+		}
 	}
 	if coverageStatusFor(got.Coverage, "transaction_state") != "partial" {
 		t.Fatalf("transaction-state coverage = %#v, want partial until control-flow outcome proof", got.Coverage)
