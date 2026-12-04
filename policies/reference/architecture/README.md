@@ -11,7 +11,7 @@ The current subset is:
 | --- | --- |
 | ARCH-01 | Domain packages cannot depend on persistence or infrastructure layers. |
 | ARCH-02 | Handler functions cannot call repository functions directly. |
-| ARCH-03 | Classified handler functions must call a classified use case. |
+| ARCH-03 | Classified handler functions must directly call a classified use case. |
 | ARCH-09 | A dependency classified with `policy: forbidden` is rejected. |
 
 `classifications.example.json` shows the expected classification keys. Missing
