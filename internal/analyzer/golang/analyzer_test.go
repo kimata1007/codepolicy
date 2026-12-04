@@ -275,7 +275,7 @@ func flush() {}
 	callGraph := BuildCallGraph(analysis)
 	graph := BuildControlFlow(analysis, callGraph)
 	if graph.Coverage != "partial" {
-		t.Fatalf("coverage = %q, want partial while caller continuations remain unmodeled; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
+		t.Fatalf("coverage = %q, want partial while defer stack state remains approximate; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
 	}
 	if len(graph.Functions) != 3 {
 		t.Fatalf("functions = %#v, want Run, flush, and one function literal", graph.Functions)
@@ -283,7 +283,7 @@ func flush() {}
 	if len(graph.Edges) == 0 {
 		t.Fatal("control-flow graph has no edges")
 	}
-	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasCallReturn, hasUnmodeledDefer bool
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer bool
 	for _, function := range graph.Functions {
 		if strings.Contains(function.ID, "#literal:") {
 			hasLiteral = true
@@ -296,6 +296,8 @@ func flush() {}
 				hasReturn = true
 			case "defer":
 				hasDefer = true
+			case "defer.run":
+				hasDeferRun = true
 			}
 		}
 	}
@@ -311,15 +313,19 @@ func flush() {}
 			hasCallTarget = true
 		case "call.return":
 			hasCallReturn = true
+		case "defer.target":
+			hasDeferTarget = true
+		case "defer.return":
+			hasDeferReturn = true
 		}
 	}
 	for _, diagnostic := range graph.Diagnostics {
-		if diagnostic.Code == "control_flow_defer_return_unmodeled" {
-			hasUnmodeledDefer = true
+		if diagnostic.Code == "control_flow_defer_execution_approximate" {
+			hasApproximateDefer = true
 		}
 	}
-	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasUnmodeledDefer || len(graph.CallSites) == 0 {
-		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t call-target=%t call-return=%t partial-defer=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, hasCallTarget, hasCallReturn, hasUnmodeledDefer, graph.CallSites, graph.Blocks, graph.Edges)
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasDeferRun || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasDeferTarget || !hasDeferReturn || !hasApproximateDefer || len(graph.CallSites) == 0 {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t defer-run=%t literal=%t call-target=%t call-return=%t defer-target=%t defer-return=%t partial-defer=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer, graph.CallSites, graph.Blocks, graph.Edges)
 	}
 }
 

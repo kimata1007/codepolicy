@@ -53,15 +53,16 @@
     {
       "id": "I07",
       "status": "in_progress",
-      "branch": "codex/i07-authorized-path-reachability",
+      "branch": "codex/i07-deferred-calls",
       "stacked_pull_requests": [
         19,
         20,
         21,
         22,
-        23
+        23,
+        24
       ],
-      "pull_request": 23
+      "pull_request": 24
     },
     {
       "id": "I08",
