@@ -14,6 +14,12 @@ import (
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
 
+type handleOperationNode struct {
+	kind  string
+	ssaID string
+	node  string
+}
+
 // Build combines repository, syntax, type, dependency, and call-graph results.
 // Features without an implementation are explicitly marked unsupported.
 func Build(metadata model.Metadata, repository goloader.Result, analysis goanalyzer.Analysis, calls goanalyzer.CallGraph) (model.Model, error) {
@@ -209,12 +215,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
-	type resourceOperationNode struct {
-		kind  string
-		ssaID string
-		node  string
-	}
-	var resourceOperationNodes []resourceOperationNode
+	var handleOperationNodes []handleOperationNode
 	for _, operation := range semanticOperations {
 		caller := symbolIDs[operation.Caller]
 		if caller == "" {
@@ -244,8 +245,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
-		if operation.Kind == "resource.acquire" || operation.Kind == "resource.release" {
-			resourceOperationNodes = append(resourceOperationNodes, resourceOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode})
+		if isHandleOperationKind(operation.Kind) {
+			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode})
 		}
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		var related []string
@@ -450,12 +451,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	acquiredValues := make(map[string][]string)
 	releasedValues := make(map[string][]string)
-	for _, operation := range resourceOperationNodes {
+	for _, operation := range handleOperationNodes {
 		if operation.ssaID == "" {
 			continue
 		}
 		for _, edge := range dataFlow.Edges {
-			if operation.kind == "resource.acquire" && edge.From == operation.ssaID && edge.Kind == "value.definition" {
+			if isHandleAcquisitionKind(operation.kind) && edge.From == operation.ssaID && edge.Kind == "value.definition" {
 				value := resourceValues[edge.To]
 				if isTupleValueType(value.Type) {
 					for _, extracted := range dataFlow.Edges {
@@ -467,7 +468,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 					acquiredValues[operation.node] = append(acquiredValues[operation.node], edge.To)
 				}
 			}
-			if operation.kind == "resource.release" && edge.To == operation.ssaID && edge.Kind == "value.use" && isResourceValue(resourceValues[edge.From]) {
+			if isHandleTerminalKind(operation.kind) && edge.To == operation.ssaID && edge.Kind == "value.use" && isResourceValue(resourceValues[edge.From]) {
 				releasedValues[operation.node] = append(releasedValues[operation.node], edge.From)
 			}
 		}
@@ -494,13 +495,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		return seen
 	}
-	for _, release := range resourceOperationNodes {
-		if release.kind != "resource.release" || len(releasedValues[release.node]) == 0 {
+	for _, release := range handleOperationNodes {
+		if !isHandleTerminalKind(release.kind) || len(releasedValues[release.node]) == 0 {
 			continue
 		}
 		matches := make([]string, 0, 1)
-		for _, acquire := range resourceOperationNodes {
-			if acquire.kind != "resource.acquire" || len(acquiredValues[acquire.node]) == 0 {
+		for _, acquire := range handleOperationNodes {
+			if !canLinkHandleKinds(acquire.kind, release.kind) || len(acquiredValues[acquire.node]) == 0 {
 				continue
 			}
 			aliases := reachable(acquiredValues[acquire.node])
@@ -520,10 +521,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		for index := range result.Facts {
 			fact := &result.Facts[index]
-			if fact.Subject == release.node && fact.Kind == "resource.release" {
+			if fact.Subject == release.node && fact.Kind == release.kind {
 				fact.Related = unique(append(fact.Related, matches[0]))
 			}
-			if fact.Subject == matches[0] && fact.Kind == "resource.acquire" {
+			if fact.Subject == matches[0] && fact.Kind == "resource.acquire" || fact.Subject == matches[0] && fact.Kind == "transaction.begin" {
 				fact.Related = unique(append(fact.Related, release.node))
 			}
 		}
@@ -745,6 +746,23 @@ func isResourceValue(value goanalyzer.DataFlowValue) bool {
 		return false
 	}
 	return strings.HasPrefix(value.Type, "*") || strings.Contains(value.Type, ".") || strings.Contains(value.Type, "interface{")
+}
+
+func isHandleOperationKind(kind string) bool {
+	return isHandleAcquisitionKind(kind) || isHandleTerminalKind(kind)
+}
+
+func isHandleAcquisitionKind(kind string) bool {
+	return kind == "resource.acquire" || kind == "transaction.begin"
+}
+
+func isHandleTerminalKind(kind string) bool {
+	return kind == "resource.release" || kind == "transaction.commit" || kind == "transaction.rollback"
+}
+
+func canLinkHandleKinds(acquisition, terminal string) bool {
+	return acquisition == "resource.acquire" && terminal == "resource.release" ||
+		acquisition == "transaction.begin" && (terminal == "transaction.commit" || terminal == "transaction.rollback")
 }
 
 func isTupleValueType(typeName string) bool {
