@@ -108,18 +108,45 @@ FAIL と UNKNOWN の根拠が共存する場合は、状態を FAIL とし、双
 ```json
 {
   "nodes": {
-    "pkg:domain": {"attributes": {"layer": "domain"}},
-    "pkg:persistence": {"attributes": {"layer": "persistence"}}
+    "node:go:internal/domain": {
+      "id": "node:go:internal/domain",
+      "kind": "package",
+      "name": "domain",
+      "language": "go",
+      "attributes": {"codepolicy": {"layer": "domain"}},
+      "evidence_ids": ["evidence:domain-package"]
+    },
+    "node:go:internal/persistence": {
+      "id": "node:go:internal/persistence",
+      "kind": "package",
+      "name": "persistence",
+      "language": "go",
+      "attributes": {"codepolicy": {"layer": "persistence"}},
+      "evidence_ids": ["evidence:persistence-package"]
+    }
   },
   "edges": [
     {
+      "id": "edge:domain-to-persistence",
       "kind": "depends_on",
-      "from": "pkg:domain",
-      "to": "pkg:persistence",
+      "from": "node:go:internal/domain",
+      "to": "node:go:internal/persistence",
+      "provenance": "extracted",
       "certainty": "exact",
-      "evidence": [{"file": "internal/domain/order.go", "start_line": 5}]
+      "evidence_ids": ["evidence:domain-import"],
+      "attributes": {}
     }
-  ]
+  ],
+  "evidence": {
+    "evidence:domain-package": {"id": "evidence:domain-package", "kind": "source.declaration", "extractor": "go.symbols"},
+    "evidence:persistence-package": {"id": "evidence:persistence-package", "kind": "source.declaration", "extractor": "go.symbols"},
+    "evidence:domain-import": {
+      "id": "evidence:domain-import",
+      "kind": "source.import",
+      "extractor": "go.dependencies",
+      "location": {"path": "internal/domain/order.go", "start_line": 5}
+    }
+  }
 }
 ```
 
@@ -134,7 +161,9 @@ import rego.v1
 
 result := {"violations": violations, "unknowns": unknowns}
 
-layer(id) := object.get(input.nodes[id], ["attributes", "layer"], "")
+layer(id) := object.get(input.nodes[id], ["attributes", "codepolicy", "layer"], "")
+
+evidence_for(e) := [input.evidence[id] | some id in e.evidence_ids]
 
 violations := [v |
     some e in input.edges
@@ -146,7 +175,7 @@ violations := [v |
         "message": "Domain depends on persistence implementation",
         "subject": e.from,
         "related": [e.to],
-        "evidence": e.evidence
+        "evidence": evidence_for(e)
     }
 ]
 
@@ -162,7 +191,7 @@ unclassified := [u |
         "reason": "unclassified_layer",
         "subject": e.from,
         "related": [e.to],
-        "evidence": e.evidence
+        "evidence": evidence_for(e)
     }
 ]
 
@@ -192,7 +221,7 @@ uncertain := [u |
         "reason": "uncertain_dependency",
         "subject": e.from,
         "related": [e.to],
-        "evidence": e.evidence
+        "evidence": evidence_for(e)
     }
 ]
 ```
@@ -208,9 +237,14 @@ uncertain := [u |
   "violations": [
     {
       "message": "Domain depends on persistence implementation",
-      "subject": "pkg:domain",
-      "related": ["pkg:persistence"],
-      "evidence": [{"file": "internal/domain/order.go", "start_line": 5}]
+      "subject": "node:go:internal/domain",
+      "related": ["node:go:internal/persistence"],
+      "evidence": [{
+        "id": "evidence:domain-import",
+        "kind": "source.import",
+        "extractor": "go.dependencies",
+        "location": {"path": "internal/domain/order.go", "start_line": 5}
+      }]
     }
   ],
   "unknowns": [],

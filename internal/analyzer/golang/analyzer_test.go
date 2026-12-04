@@ -1,0 +1,272 @@
+package golang
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/loader/golang"
+)
+
+func TestAnalyzeExtractsTypedDeclarations(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "context"
+type Store interface { Find(context.Context, string) (string, error) }
+type Entry struct { Name string }
+func (e Entry) Get() string { return e.Name }
+func Open(context.Context) (*Entry, error) { return nil, nil }
+const Version = 1
+`)
+
+	result, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Coverage.Syntax != "complete" || result.Coverage.Types != "complete" {
+		t.Fatalf("coverage = %#v; diagnostics = %#v", result.Coverage, result.Diagnostics)
+	}
+	if len(result.Packages) != 1 || !result.Packages[0].TypeChecked {
+		t.Fatalf("packages = %#v, want one type-checked package", result.Packages)
+	}
+	for name, kind := range map[string]string{"Store": "interface", "Entry": "type", "Name": "field", "Get": "method", "Open": "function", "Version": "const"} {
+		if !hasDeclaration(result.Packages[0].Declarations, name, kind) {
+			t.Errorf("missing declaration %q of kind %q in %#v", name, kind, result.Packages[0].Declarations)
+		}
+	}
+}
+
+func TestAnalyzeTypeChecksWorkspaceImports(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "shared.go", "package logging\ntype Logger struct{}\nfunc (Logger) Write(string) {}\n")
+	writeSource(t, root, "app.go", "package app\nimport \"example.com/shared/logging\"\nfunc Run(l logging.Logger) { l.Write(\"audit\") }\n")
+
+	result, err := Analyze(root, []golang.Package{
+		{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}},
+		{ImportPath: "example.com/shared/logging", Name: "logging", Files: []string{"shared.go"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Coverage.Types != "complete" {
+		t.Fatalf("coverage = %#v; diagnostics = %#v", result.Coverage, result.Diagnostics)
+	}
+	for _, pkg := range result.Packages {
+		if !pkg.TypeChecked {
+			t.Errorf("package %s was not type-checked", pkg.ImportPath)
+		}
+	}
+}
+
+func TestAnalyzeReportsSyntaxErrorsAsPartialCoverage(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "broken.go", "package app\nfunc broken( {\n")
+	result, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"broken.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Coverage.Syntax != "partial" || result.Coverage.Types != "partial" {
+		t.Fatalf("coverage = %#v, want partial syntax and types", result.Coverage)
+	}
+	if len(result.Diagnostics) == 0 || result.Diagnostics[0].Code != "syntax_error" {
+		t.Fatalf("diagnostics = %#v, want syntax_error", result.Diagnostics)
+	}
+}
+
+func TestBuildCallGraphResolvesStaticAndRecordsDynamicCalls(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "fmt"
+type Service interface { Do() }
+type worker struct{}
+func (worker) Do() {}
+func helper() {}
+func Run(service Service, callback func()) {
+    helper()
+    fmt.Println("event")
+    service.Do()
+    callback()
+    go helper()
+    defer helper()
+    _ = func() { helper() }
+}
+func Start() { Run(worker{}, func() { helper() }) }
+func Missing(callback func()) { callback() }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildCallGraph(analysis)
+	if len(graph.Calls) < 7 {
+		t.Fatalf("calls = %#v, want syntax calls plus SSA-resolved targets", graph.Calls)
+	}
+	if graph.Coverage != "partial" {
+		t.Fatalf("coverage = %q, want partial for dynamic dispatch", graph.Coverage)
+	}
+	want := map[string]string{
+		"direct:exact":       "helper",
+		"direct:external":    "fmt.Println",
+		"interface:possible": "Do",
+		"dynamic:unknown":    "",
+		"go:exact":           "helper",
+		"defer:exact":        "helper",
+	}
+	seen := map[string]bool{}
+	for _, call := range graph.Calls {
+		key := call.Kind + ":" + call.Resolution
+		if expected, ok := want[key]; ok {
+			if expected == "" || strings.Contains(call.Target, expected) {
+				seen[key] = true
+			}
+		}
+	}
+	for key := range want {
+		if !seen[key] {
+			t.Errorf("call graph is missing %s", key)
+		}
+	}
+	foundClosure := false
+	foundInterfaceTarget := false
+	foundResolvedCallback := false
+	foundUnknownCallback := false
+	for _, call := range graph.Calls {
+		if strings.Contains(call.Caller, "#literal:") && strings.Contains(call.Target, "helper") {
+			foundClosure = true
+		}
+		if call.Kind == "interface" && strings.Contains(call.Target, "worker.Do") && call.Resolution == "possible" {
+			foundInterfaceTarget = true
+		}
+		if strings.Contains(call.Caller, ":function:Run") && strings.Contains(call.Target, "#literal:") && call.Resolution == "exact" {
+			foundResolvedCallback = true
+		}
+		if strings.Contains(call.Caller, ":function:Missing") && call.Resolution == "unknown" {
+			foundUnknownCallback = true
+		}
+	}
+	if !foundClosure {
+		t.Fatalf("call graph omitted closure body calls: %#v", graph.Calls)
+	}
+	if !foundInterfaceTarget {
+		t.Fatalf("call graph omitted CHA interface targets: %#v", graph.Calls)
+	}
+	if !foundResolvedCallback {
+		t.Fatalf("call graph omitted the statically resolvable function-value target: %#v", graph.Calls)
+	}
+	if !foundUnknownCallback {
+		t.Fatalf("call graph omitted unresolved function-value evidence: %#v", graph.Calls)
+	}
+}
+
+func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
+		t.Fatal("Analyze() accepted a source path outside the repository root")
+	}
+}
+
+func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app/app.go", `package app
+import (
+	"fmt"
+	"example.com/repo/lib"
+	"example.com/missing"
+)
+func Use() { fmt.Println("x"); lib.Call(); missing.Call() }
+`)
+	writeSource(t, root, "lib/lib.go", `package lib
+func Call() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{
+		{ImportPath: "example.com/repo/app", Name: "app", Files: []string{"app/app.go"}},
+		{ImportPath: "example.com/repo/lib", Name: "lib", Files: []string{"lib/lib.go"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if analysis.DependencyCoverage != "partial" {
+		t.Fatalf("dependency coverage = %q, want partial for an unresolved import", analysis.DependencyCoverage)
+	}
+	want := map[string]string{
+		"fmt":                  "external",
+		"example.com/repo/lib": "internal",
+		"example.com/missing":  "unresolved",
+	}
+	for target, resolution := range want {
+		found := false
+		for _, dependency := range analysis.Dependencies {
+			if dependency.From == "example.com/repo/app" && dependency.To == target {
+				found = true
+				if dependency.Resolution != resolution {
+					t.Errorf("%s resolution = %q, want %q", target, dependency.Resolution, resolution)
+				}
+				if dependency.File != "app/app.go" || dependency.Line == 0 {
+					t.Errorf("%s source evidence = %#v", target, dependency)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("dependency graph is missing %s", target)
+		}
+	}
+}
+
+func TestBuildDependencyGraphReportsIndirectExternalDependencies(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app/app.go", `package app
+import "example.com/repo/lib"
+func Use() { lib.Call() }
+`)
+	writeSource(t, root, "lib/lib.go", `package lib
+import "fmt"
+func Call() { fmt.Println("x") }
+`)
+	analysis, err := Analyze(root, []golang.Package{
+		{ImportPath: "example.com/repo/app", Name: "app", Files: []string{"app/app.go"}},
+		{ImportPath: "example.com/repo/lib", Name: "lib", Files: []string{"lib/lib.go"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, dependency := range analysis.Dependencies {
+		if dependency.From != "example.com/repo/app" || dependency.To != "fmt" {
+			continue
+		}
+		found = true
+		if dependency.Direct || dependency.Resolution != "external" {
+			t.Errorf("dependency = %#v, want indirect external edge", dependency)
+		}
+		if len(dependency.Path) != 3 || dependency.Path[1] != "example.com/repo/lib" {
+			t.Errorf("dependency path = %#v, want app -> lib -> fmt", dependency.Path)
+		}
+		if len(dependency.Hops) != 2 || dependency.Hops[1].File != "lib/lib.go" {
+			t.Errorf("dependency hops = %#v, want both source import locations", dependency.Hops)
+		}
+	}
+	if !found {
+		t.Fatalf("dependencies = %#v, want an app -> fmt transitive edge", analysis.Dependencies)
+	}
+}
+
+func writeSource(t *testing.T, root, name, source string) {
+	t.Helper()
+	filename := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filename, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hasDeclaration(declarations []Declaration, name, kind string) bool {
+	for _, declaration := range declarations {
+		if declaration.Name == name && declaration.Kind == kind && declaration.Type != "" {
+			return true
+		}
+	}
+	return false
+}
