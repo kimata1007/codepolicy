@@ -1183,9 +1183,21 @@ func TestBuildLinksMutexLockAndUnlockAcrossStaticCalls(t *testing.T) {
 			goanalyzer.BuildDataFlow(analysis, callGraph),
 		)
 	}
+	callerBlocks := make([]goanalyzer.ControlFlowBlock, 0)
+	callerEdges := make([]goanalyzer.ControlFlowEdge, 0)
+	for _, block := range controlFlow.Blocks {
+		if block.Function == acquireCall.Caller && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			callerBlocks = append(callerBlocks, block)
+		}
+	}
+	for _, edge := range controlFlow.Edges {
+		if strings.HasPrefix(edge.From, acquireCall.Caller+"#ssa:") || strings.HasPrefix(edge.To, acquireCall.Caller+"#ssa:") {
+			callerEdges = append(callerEdges, edge)
+		}
+	}
 	for _, fact := range []*model.Fact{acquire, release} {
 		if fact.Attributes["codepolicy"]["release_guarantee"] != "all_exit_paths" {
-			t.Fatalf("cross-function lock pair lacks its interprocedural guarantee: fact=%#v acquire_op=%#v release_op=%#v call_sites=%#v acquire_paths=%t release_paths=%t caller_paths=%t cfg_functions=%#v", fact, acquireOperation, releaseOperation, callSites, allFunctionPathsReachOperation(acquireFunction, acquireOperation.ssaID, controlFlow, callGraph.Calls), allFunctionPathsReachOperation(releaseFunction, releaseOperation.ssaID, controlFlow, callGraph.Calls), callerPathsProven, controlFlow.Functions)
+			t.Fatalf("cross-function lock pair lacks its interprocedural guarantee: fact=%#v acquire_op=%#v release_op=%#v call_sites=%#v acquire_paths=%t release_paths=%t caller_paths=%t caller_blocks=%#v caller_edges=%#v cfg_functions=%#v", fact, acquireOperation, releaseOperation, callSites, allFunctionPathsReachOperation(acquireFunction, acquireOperation.ssaID, controlFlow, callGraph.Calls), allFunctionPathsReachOperation(releaseFunction, releaseOperation.ssaID, controlFlow, callGraph.Calls), callerPathsProven, callerBlocks, callerEdges, controlFlow.Functions)
 		}
 	}
 }
