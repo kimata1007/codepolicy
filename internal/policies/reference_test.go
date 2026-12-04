@@ -1,11 +1,15 @@
 package policies
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/kimata1007/codepolicy/internal/cli"
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
@@ -60,6 +64,86 @@ func TestArchitectureReferencePolicies(t *testing.T) {
 				t.Fatalf("EvaluateWithLimits() status = %s, want %s; result: %#v", result.Status, test.status, result)
 			}
 		})
+	}
+}
+
+func TestArchitectureReferencePoliciesFromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch01 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-01" {
+			arch01 = policy
+		}
+	}
+	if arch01.Manifest.ID == "" {
+		t.Fatal("ARCH-01 policy is missing")
+	}
+
+	tests := []struct {
+		name       string
+		target     string
+		classifyTo string
+		want       string
+	}{
+		{name: "allowed application dependency", target: "application", classifyTo: "application", want: evaluator.StatusPass},
+		{name: "forbidden persistence dependency", target: "persistence", classifyTo: "persistence", want: evaluator.StatusFail},
+		{name: "unclassified dependency target", target: "unclassified", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			targetImport := "example.test/app/internal/" + test.target
+			writeReferenceSource(t, root, "internal/domain/domain.go", "package domain\nimport _ \""+targetImport+"\"\n")
+			writeReferenceSource(t, root, "internal/"+test.target+"/target.go", "package "+test.target+"\n")
+
+			declarations := []map[string]any{
+				{"selector": map[string]string{"kind": "package", "name": "example.test/app/internal/domain"}, "values": map[string]string{"layer": "domain"}},
+			}
+			if test.classifyTo != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "package", "name": targetImport},
+					"values":   map[string]string{"layer": test.classifyTo},
+				})
+			}
+			config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
+			if err != nil {
+				t.Fatal(err)
+			}
+			configPath := filepath.Join(root, "classifications.json")
+			if err := os.WriteFile(configPath, config, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var stdout, stderr bytes.Buffer
+			if code := cli.Run(context.Background(), []string{"analyze", "--classifications", configPath, root}, &stdout, &stderr); code != 0 {
+				t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
+			}
+			system, err := model.DecodeJSON(stdout.Bytes())
+			if err != nil {
+				t.Fatalf("decode analyzed System Model: %v", err)
+			}
+			result := evaluator.EvaluateWithLimits(context.Background(), arch01, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("ARCH-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func writeReferenceSource(t *testing.T, root, path, content string) {
+	t.Helper()
+	fullPath := filepath.Join(root, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
