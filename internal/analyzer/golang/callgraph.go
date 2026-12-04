@@ -271,7 +271,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			continue
 		}
 		path := relativePathForPosition(analysis, position.Filename)
-		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%s", path, position.Line, function.Name())
+		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%d", path, position.Line, position.Column)
 	}
 
 	graph := vta.CallGraph(allFunctions, cha.CallGraph(program))

@@ -15,8 +15,14 @@ type ControlFlowGraph struct {
 	Blocks      []ControlFlowBlock
 	Edges       []ControlFlowEdge
 	Calls       []Call
+	CallSites   []ControlFlowCallSite
 	Diagnostics []Diagnostic
 	Coverage    string
+}
+
+type ControlFlowCallSite struct {
+	Call    Call
+	BlockID string
 }
 
 type ControlFlowFunction struct {
@@ -50,6 +56,7 @@ type ControlFlowEdge struct {
 // claiming to model panic recovery or condition truth values.
 func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 	result := ControlFlowGraph{Coverage: "complete", Calls: append([]Call(nil), calls.Calls...)}
+	callBlocks := make(map[string]map[string]bool)
 	if analysis.Coverage.Syntax != "complete" || calls.Coverage != "complete" {
 		result.Coverage = "partial"
 	}
@@ -71,21 +78,49 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 				if id == "" {
 					id = fmt.Sprintf("%s:%d:%s", fileName, position.Line, function.Name.Name)
 				}
-				appendFunctionCFG(&result, pkg, id, function.Name.Name, function.Body)
-				literalIndex := 0
+				appendFunctionCFG(&result, pkg, id, function.Name.Name, function.Body, callBlocks)
 				ast.Inspect(function.Body, func(node ast.Node) bool {
 					literal, ok := node.(*ast.FuncLit)
 					if !ok {
 						return true
 					}
-					literalIndex++
 					literalPos := pkg.fileSet.Position(literal.Pos())
-					literalID := fmt.Sprintf("%s#literal:%d:%d:%d", fileName, literalPos.Line, literalPos.Column, literalIndex)
-					appendFunctionCFG(&result, pkg, literalID, "<function literal>", literal.Body)
+					literalID := fmt.Sprintf("%s#literal:%d:%d", fileName, literalPos.Line, literalPos.Column)
+					appendFunctionCFG(&result, pkg, literalID, "<function literal>", literal.Body, callBlocks)
 					return true
 				})
 			}
 		}
+	}
+	functionsByID := make(map[string]ControlFlowFunction, len(result.Functions))
+	for _, function := range result.Functions {
+		functionsByID[function.ID] = function
+	}
+	for _, call := range calls.Calls {
+		key := callBlockKey(call.Caller, call.File, call.Line)
+		blocks := callBlocks[key]
+		if len(blocks) == 0 {
+			result.Coverage = "partial"
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_callsite_unmapped", Path: call.File, Message: "a call-graph site could not be associated with a control-flow block"})
+			continue
+		}
+		blockIDs := make([]string, 0, len(blocks))
+		for blockID := range blocks {
+			blockIDs = append(blockIDs, blockID)
+		}
+		sort.Strings(blockIDs)
+		for _, blockID := range blockIDs {
+			result.CallSites = append(result.CallSites, ControlFlowCallSite{Call: call, BlockID: blockID})
+		}
+		callee, ok := functionsByID[call.Target]
+		if !ok || call.Resolution != "exact" {
+			continue
+		}
+		for _, blockID := range blockIDs {
+			result.Edges = append(result.Edges, ControlFlowEdge{From: blockID, To: callee.EntryBlock, Kind: "call.target"})
+		}
+		result.Coverage = "partial"
+		result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_call_return_unmodeled", Path: call.File, Message: "interprocedural call entry is linked, but caller continuation after return is not modeled"})
 	}
 	sort.Slice(result.Functions, func(i, j int) bool { return result.Functions[i].ID < result.Functions[j].ID })
 	sort.Slice(result.Blocks, func(i, j int) bool { return result.Blocks[i].ID < result.Blocks[j].ID })
@@ -107,7 +142,7 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 	return result
 }
 
-func appendFunctionCFG(result *ControlFlowGraph, pkg Package, id, name string, body *ast.BlockStmt) {
+func appendFunctionCFG(result *ControlFlowGraph, pkg Package, id, name string, body *ast.BlockStmt, callBlocks map[string]map[string]bool) {
 	if body == nil {
 		return
 	}
@@ -144,6 +179,25 @@ func appendFunctionCFG(result *ControlFlowGraph, pkg Package, id, name string, b
 			File: blockFile, Line: blockPosition.Line, Return: containsAction(actions, "return"), Actions: actions,
 		}
 		result.Blocks = append(result.Blocks, item)
+		for _, node := range block.Nodes {
+			ast.Inspect(node, func(node ast.Node) bool {
+				if _, nested := node.(*ast.FuncLit); nested {
+					return false
+				}
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				callPosition := fset.Position(call.Lparen)
+				callFile := relativePathFromPackage(pkg, callPosition.Filename)
+				key := callBlockKey(id, callFile, callPosition.Line)
+				if callBlocks[key] == nil {
+					callBlocks[key] = map[string]bool{}
+				}
+				callBlocks[key][item.ID] = true
+				return true
+			})
+		}
 		if len(block.Succs) == 0 {
 			function.ExitBlocks = append(function.ExitBlocks, item.ID)
 		}
@@ -155,6 +209,10 @@ func appendFunctionCFG(result *ControlFlowGraph, pkg Package, id, name string, b
 	}
 	sort.Strings(function.ExitBlocks)
 	result.Functions = append(result.Functions, function)
+}
+
+func callBlockKey(caller, file string, line int) string {
+	return fmt.Sprintf("%s\x00%s\x00%d", caller, file, line)
 }
 
 func functionDeclarationID(pkg Package, function *ast.FuncDecl, file string, line int) string {
