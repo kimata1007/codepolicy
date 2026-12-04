@@ -119,8 +119,12 @@ recovery and runtime behavior are modeled. Direct releases before `os.Exit` are
 counted as attempts; a process exit reachable after a defer registration keeps
 that pair unresolved because the defer will not run. The selected process exit
 set includes `os.Exit`, `syscall.Exit`, and `log.Fatal*` calls. Cross-function
-pairs remain linked by identity but do not receive this guarantee. The CFG
-treats `runtime.Goexit` as a non-returning call while retaining the Go rule that
+pairs receive this guarantee only when each helper has one statically resolved
+call site, every path through each helper reaches its lock or unlock operation,
+and the caller's CFG proves that every path from the acquisition helper to the
+release helper reaches the latter. Ambiguous call sites or alternate helpers
+remain linked by identity without the guarantee. The CFG treats
+`runtime.Goexit` as a non-returning call while retaining the Go rule that
 registered defers run during Goexit. `TryLock` and
 `TryRLock` are not inferred because their acquisition depends on the returned
 boolean.
