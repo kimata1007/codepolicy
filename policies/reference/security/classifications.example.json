@@ -1,0 +1,13 @@
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": {"kind": "function", "name": "HandleOrder", "path": "internal/http/order.go"},
+      "values": {"authentication_required": "true"}
+    },
+    {
+      "selector": {"kind": "function", "name": "Authenticate", "path": "internal/http/auth.go"},
+      "values": {"security_role": "authentication"}
+    }
+  ]
+}

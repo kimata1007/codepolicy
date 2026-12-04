@@ -283,7 +283,7 @@
     },
     {
       "id": "I18",
-      "status": "not_started"
+      "status": "in_progress"
     },
     {
       "id": "I19",
@@ -819,7 +819,7 @@
     },
     {
       "id": "SEC-01",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
