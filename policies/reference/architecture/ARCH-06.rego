@@ -30,10 +30,9 @@ unclassified_interface_unknowns := [finding |
 	edge.kind == "calls"
 	object.get(object.get(edge.attributes, "go", {}), "call_kind", "") == "interface"
 	source := input.nodes[edge.from]
-	target := input.nodes[edge.to]
 	required := object.get(object.get(source.attributes, "codepolicy", {}), "required_interface", "")
 	required != ""
-	object.get(object.get(target.attributes, "codepolicy", {}), "interface_port", "") == ""
+	object.get(object.get(edge.attributes, "go", {}), "interface", "") != required
 	finding := {"message": "interface dispatch target is not classified", "subject": edge.id, "reason": "the interface target cannot be matched to the required port", "evidence": edge.evidence_ids}
 ]
 
@@ -65,10 +64,9 @@ has_valid_interface_call(caller_id) if {
 	edge.kind == "calls"
 	edge.from == caller_id
 	source := input.nodes[edge.from]
-	target := input.nodes[edge.to]
 	required := object.get(object.get(source.attributes, "codepolicy", {}), "required_interface", "")
 	object.get(object.get(edge.attributes, "go", {}), "call_kind", "") == "interface"
-	object.get(object.get(target.attributes, "codepolicy", {}), "interface_port", "") == required
+	object.get(object.get(edge.attributes, "go", {}), "interface", "") == required
 	required != ""
 }
 

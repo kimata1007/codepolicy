@@ -31,6 +31,7 @@ type CallGraph struct {
 type Call struct {
 	Caller                 string
 	Target                 string
+	Interface              string
 	Kind                   string
 	Resolution             string
 	File                   string
@@ -159,6 +160,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					} else if selection, ok := call.Fun.(*ast.SelectorExpr); ok && isInterfaceSelection(pkg.typeInfo, selection) {
 						item.Kind, item.Resolution = "interface", "possible"
 						item.Target = qualifiedObjectName(object)
+						item.Interface = interfaceName(pkg.typeInfo.Selections[selection].Recv())
 						result.Coverage = "partial"
 					} else if target := functionIDs[object]; target != "" {
 						item.Target, item.Resolution = target, "exact"
@@ -614,6 +616,9 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			if common != nil && common.Method != nil {
 				item.Kind = "interface"
 				item.Resolution = "possible"
+				if common.Value != nil {
+					item.Interface = interfaceName(common.Value.Type())
+				}
 				if receiver := target.Signature.Recv(); receiver != nil {
 					item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
 				} else {
@@ -895,6 +900,21 @@ func isInterfaceSelection(info *types.Info, expression *ast.SelectorExpr) bool {
 	}
 	_, ok := selection.Recv().Underlying().(*types.Interface)
 	return ok
+}
+
+func interfaceName(value types.Type) string {
+	value = types.Unalias(value)
+	if pointer, ok := value.(*types.Pointer); ok {
+		value = types.Unalias(pointer.Elem())
+	}
+	named, ok := value.(*types.Named)
+	if !ok {
+		return ""
+	}
+	if _, ok := named.Underlying().(*types.Interface); !ok {
+		return ""
+	}
+	return named.Obj().Name()
 }
 
 func qualifiedObjectName(object types.Object) string {

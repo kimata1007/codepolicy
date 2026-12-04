@@ -211,9 +211,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
+		callAttributes := map[string]any{"call_kind": call.Kind, "resolution": call.Resolution}
+		if call.Interface != "" {
+			callAttributes["interface"] = call.Interface
+		}
 		addEdge("calls", caller, target, "extracted", certainty,
 			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
-			map[string]map[string]any{"go": {"call_kind": call.Kind, "resolution": call.Resolution}})
+			map[string]map[string]any{"go": callAttributes})
 	}
 
 	semanticOperations := gosemantic.Extract(calls.Calls)

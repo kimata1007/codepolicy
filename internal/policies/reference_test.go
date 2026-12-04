@@ -60,9 +60,9 @@ func TestArchitectureReferencePolicies(t *testing.T) {
 		{"ARCH-07", evaluator.StatusPass, internalDependencyModel("example.test/app/pkg/one/consumer", "example.test/app/pkg/one/internal/secret", "exact")},
 		{"ARCH-07", evaluator.StatusFail, internalDependencyModel("example.test/app/pkg/two", "example.test/app/pkg/one/internal/secret", "exact")},
 		{"ARCH-07", evaluator.StatusUnknown, internalDependencyModel("example.test/app/pkg/two", "example.test/app/pkg/one/internal/secret", "unknown")},
-		{"ARCH-06", evaluator.StatusPass, interfaceCallModel("interface", false, true)},
-		{"ARCH-06", evaluator.StatusFail, interfaceCallModel("direct", false, true)},
-		{"ARCH-06", evaluator.StatusUnknown, interfaceCallModel("", true, false)},
+		{"ARCH-06", evaluator.StatusPass, interfaceCallModel("interface", false)},
+		{"ARCH-06", evaluator.StatusFail, interfaceCallModel("direct", false)},
+		{"ARCH-06", evaluator.StatusUnknown, interfaceCallModel("", true)},
 		{"ARCH-09", evaluator.StatusPass, dependencyModel("application", "allowed", "exact", "")},
 		{"ARCH-09", evaluator.StatusFail, dependencyModel("application", "", "exact", "forbidden")},
 		{"ARCH-09", evaluator.StatusUnknown, dependencyModel("application", "", "possible", "forbidden")},
@@ -374,12 +374,11 @@ func TestExternalFeatureInterfacePolicyFromSource(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		source  string
-		port    string
 		feature string
 		want    string
 	}{
-		{name: "external feature uses interface dispatch", source: "type Gateway interface { Charge() }\ntype adapter struct{}\nfunc (adapter) Charge() {}\nfunc Process(gateway Gateway) { gateway.Charge() }", port: "payment", want: evaluator.StatusPass},
-		{name: "external feature uses concrete method", source: "type adapter struct{}\nfunc (adapter) Charge() {}\nfunc Process(gateway adapter) { gateway.Charge() }", feature: "payment", want: evaluator.StatusFail},
+		{name: "external feature uses interface dispatch", source: "type Gateway interface { Charge() }\ntype adapter struct{}\nfunc (adapter) Charge() {}\nfunc Process(gateway Gateway) { gateway.Charge() }", want: evaluator.StatusPass},
+		{name: "external feature uses concrete method", source: "type adapter struct{}\nfunc (adapter) Charge() {}\nfunc Process(gateway adapter) { gateway.Charge() }", feature: "Gateway", want: evaluator.StatusFail},
 		{name: "unresolved external feature call is unknown", source: "func Process(callback func()) { callback() }", want: evaluator.StatusUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -388,14 +387,8 @@ func TestExternalFeatureInterfacePolicyFromSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/feature/feature.go", "package feature\n"+test.source+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Process", "path": "internal/feature/feature.go"},
-				"values":   map[string]string{"required_interface": "payment"},
+				"values":   map[string]string{"required_interface": "Gateway"},
 			}}
-			if test.port != "" {
-				declarations = append(declarations, map[string]any{
-					"selector": map[string]string{"kind": "method", "name": "Charge", "path": "internal/feature/feature.go"},
-					"values":   map[string]string{"interface_port": test.port},
-				})
-			}
 			if test.feature != "" {
 				declarations = append(declarations, map[string]any{
 					"selector": map[string]string{"kind": "method", "name": "Charge", "path": "internal/feature/feature.go"},
@@ -502,28 +495,31 @@ func internalDependencyModel(sourceName, targetName, certainty string) model.Mod
 	)
 }
 
-func interfaceCallModel(callKind string, unresolved, classifyPort bool) model.Model {
-	caller := model.Node{ID: "node:caller", Kind: "function", Name: "Process", Attributes: map[string]map[string]any{"codepolicy": {"required_interface": "payment"}}, EvidenceIDs: []string{"evidence:source"}}
+func interfaceCallModel(callKind string, unresolved bool) model.Model {
+	caller := model.Node{ID: "node:caller", Kind: "function", Name: "Process", Attributes: map[string]map[string]any{"codepolicy": {"required_interface": "Gateway"}}, EvidenceIDs: []string{"evidence:source"}}
 	targetAttributes := map[string]any{}
-	if classifyPort {
-		targetAttributes["interface_port"] = "payment"
-	} else if callKind == "direct" {
-		targetAttributes["external_feature"] = "payment"
+	if callKind == "direct" {
+		targetAttributes["external_feature"] = "Gateway"
 	}
-	target := model.Node{ID: "node:target", Kind: "method", Name: "Charge", Attributes: map[string]map[string]any{"codepolicy": targetAttributes}, EvidenceIDs: []string{"evidence:target"}}
+	target := model.Node{ID: "node:target", Kind: "method", Name: "Gateway.Charge", Attributes: map[string]map[string]any{"codepolicy": targetAttributes}, EvidenceIDs: []string{"evidence:target"}}
 	modelNodes := map[string]model.Node{"node:caller": caller}
 	var edges []model.Edge
 	if callKind != "" {
 		modelNodes["node:target"] = target
 		certainty := "exact"
+		callAttributes := map[string]any{"call_kind": callKind}
 		if callKind == "interface" {
 			certainty = "possible"
+			callAttributes["interface"] = "Gateway"
 		}
-		edges = append(edges, model.Edge{ID: "edge:call", Kind: "calls", From: "node:caller", To: "node:target", Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{"go": {"call_kind": callKind}}})
+		edges = append(edges, model.Edge{ID: "edge:call", Kind: "calls", From: "node:caller", To: "node:target", Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{"go": callAttributes}})
 	}
 	facts := []model.Fact{}
 	if unresolved {
 		facts = append(facts, model.Fact{ID: "fact:unresolved", Kind: "call.unresolved", Subject: "node:caller", Related: []string{}, Provenance: "extracted", Certainty: "unknown", EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{}})
+	}
+	if edges == nil {
+		edges = []model.Edge{}
 	}
 	result := referenceModel(modelNodes, edges, facts)
 	result.Coverage = append(result.Coverage, model.Coverage{Feature: "types", Scope: "repository", Status: "complete"})
@@ -531,6 +527,8 @@ func interfaceCallModel(callKind string, unresolved, classifyPort bool) model.Mo
 		for i := range result.Coverage {
 			if result.Coverage[i].Feature == "call_graph" {
 				result.Coverage[i].Status = "partial"
+				result.Coverage[i].ReasonCode = "call_graph_incomplete"
+				result.Coverage[i].Reason = "interface dispatch or unresolved calls are not exact"
 			}
 		}
 	}
