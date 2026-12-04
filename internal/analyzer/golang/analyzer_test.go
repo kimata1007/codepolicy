@@ -166,6 +166,21 @@ func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	}
 }
 
+func TestBuildCallGraphDoesNotTreatBuiltinsAsExternalFunctions(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Count(values []int) int { return len(values) }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildCallGraph(analysis)
+	if graph.Coverage != "complete" || len(graph.Calls) != 0 {
+		t.Fatalf("built-in call graph coverage=%q calls=%#v, want complete with no external target", graph.Coverage, graph.Calls)
+	}
+}
+
 func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app/app.go", `package app

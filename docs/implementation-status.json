@@ -39,15 +39,16 @@
     {
       "id": "I06",
       "status": "in_progress",
-      "pull_request": 19,
-      "branch": "codex/i06-transitive-deps",
+      "pull_request": 33,
+      "branch": "codex/i06-builtin-calls",
       "stacked_pull_requests": [
         14,
         15,
         16,
         17,
         18,
-        19
+        19,
+        33
       ]
     },
     {
