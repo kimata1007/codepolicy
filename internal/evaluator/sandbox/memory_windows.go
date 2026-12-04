@@ -3,7 +3,9 @@
 package sandbox
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -33,4 +35,9 @@ func ApplyMemoryLimit(limit uint64) error {
 		return fmt.Errorf("assign worker to memory-limited job: %w", err)
 	}
 	return nil
+}
+
+// WorkerCommand creates the Windows evaluator worker process.
+func WorkerCommand(ctx context.Context, path string, _ uint64) *exec.Cmd {
+	return exec.CommandContext(ctx, path)
 }
