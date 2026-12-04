@@ -884,9 +884,10 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 		}
 		terminals[release.ssaID] = true
 	}
+	processExitNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") {
-			return false
+		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") && call.SSAOperationID != "" {
+			processExitNodes[call.SSAOperationID] = true
 		}
 	}
 
@@ -916,6 +917,11 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
 		}
 	}
+	for _, release := range releases {
+		if release.callKind == "defer" && canReachAny(release.ssaID, processExitNodes, adjacency) {
+			return false
+		}
+	}
 
 	state := make(map[string]uint8)
 	var reachesRelease func(string) bool
@@ -928,6 +934,10 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 			return false
 		case 2:
 			return true
+		}
+		if processExitNodes[node] {
+			state[node] = 3
+			return false
 		}
 		state[node] = 1
 		block := blocks[node]
@@ -950,6 +960,24 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 		return true
 	}
 	return reachesRelease(acquisition.ssaID)
+}
+
+func canReachAny(start string, targets map[string]bool, adjacency map[string][]string) bool {
+	seen := map[string]bool{}
+	queue := []string{start}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if seen[current] {
+			continue
+		}
+		seen[current] = true
+		if targets[current] {
+			return true
+		}
+		queue = append(queue, adjacency[current]...)
+	}
+	return false
 }
 
 func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
