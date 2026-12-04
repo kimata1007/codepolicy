@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-interprocedural-lock-pairs",
-      "pull_request": 70,
+      "branch": "codex/i31-transaction-outcome-paths",
+      "pull_request": 71,
       "stacked_pull_requests": [
         34,
         35,
@@ -222,7 +222,8 @@
         67,
         68,
         69,
-        70
+        70,
+        71
       ]
     },
     {
