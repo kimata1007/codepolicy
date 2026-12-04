@@ -751,7 +751,7 @@ func mergeCalls(existing, added []Call) []Call {
 }
 
 func callKey(call Call) string {
-	return fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target)
+	return fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target)
 }
 
 func discardResolvedUnknownCalls(calls []Call) []Call {
