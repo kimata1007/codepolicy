@@ -18,11 +18,12 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 		{Caller: "cache-read", Target: "github.com/redis/go-redis/v9.HGetAll", Resolution: "external", File: "cache.go", Line: 4, Column: 9},
 		{Caller: "cache-write", Target: "github.com/redis/go-redis/v9.Set", Resolution: "external", File: "cache.go", Line: 8, Column: 9},
 		{Caller: "release", Target: "database/sql.Close", Resolution: "external", File: "db.go", Line: 24, Column: 4},
+		{Caller: "timeout", Target: "context.WithTimeout", Resolution: "external", File: "http.go", Line: 30, Column: 18, DurationNanos: "3000000000", DurationResolution: "exact"},
 	}
 	got := Extract(calls)
-	want := map[string]int{"database.read": 2, "database.write": 2, "network.request": 1, "log.write": 1, "process.exec": 1, "cache.read": 1, "cache.write": 1, "resource.release": 1}
-	if len(got) != 10 {
-		t.Fatalf("Extract() returned %#v, want 10 operations", got)
+	want := map[string]int{"database.read": 2, "database.write": 2, "network.request": 1, "log.write": 1, "process.exec": 1, "cache.read": 1, "cache.write": 1, "resource.release": 1, "reliability.timeout": 1}
+	if len(got) != 11 {
+		t.Fatalf("Extract() returned %#v, want 11 operations", got)
 	}
 	for index, operation := range got {
 		if want[operation.Kind] == 0 {
