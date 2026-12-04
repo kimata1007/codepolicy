@@ -671,7 +671,14 @@ func TestBuildPreservesDeferredResourceReleaseAndPartialCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	callGraph := goanalyzer.BuildCallGraph(analysis)
+	var closeCalls []goanalyzer.Call
+	for _, call := range callGraph.Calls {
+		if strings.HasSuffix(call.Target, ".Close") {
+			closeCalls = append(closeCalls, call)
+		}
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, callGraph)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -691,7 +698,7 @@ func TestBuildPreservesDeferredResourceReleaseAndPartialCoverage(t *testing.T) {
 	}
 	for _, coverage := range got.Coverage {
 		if coverage.Feature == "resource_state" && (coverage.Status != "partial" || coverage.UnresolvedCount != 1) {
-			t.Fatalf("resource-state coverage = %#v, want partial with one unpaired release", coverage)
+			t.Fatalf("resource-state coverage = %#v, want partial with one unpaired release; Close calls = %#v", coverage, closeCalls)
 		}
 	}
 }
