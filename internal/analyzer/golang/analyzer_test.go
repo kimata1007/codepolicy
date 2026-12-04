@@ -472,6 +472,64 @@ func ReadCaptured(input string) string {
 	}
 }
 
+func TestBuildDataFlowLinksMemoryAcrossStaticPointerArgumentsAndReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Write(target *string, input string) { *target = input }
+func Create(input string) *string {
+	value := new(string)
+	*value = input
+	return value
+}
+func Read(target *string) string { return *target }
+func Through(input string) string {
+	value := Create(input)
+	Write(value, input)
+	return Read(value)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	values := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		values[value.ID] = value
+	}
+	aliases := map[string]map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind != "memory.alias" {
+			continue
+		}
+		if aliases[edge.From] == nil {
+			aliases[edge.From] = map[string]bool{}
+		}
+		aliases[edge.From][edge.To] = true
+	}
+	for _, functionName := range []string{"Create", "Write", "Read"} {
+		var linked bool
+		for from, targets := range aliases {
+			for to := range targets {
+				fromFunction, toFunction := values[from].Function, values[to].Function
+				linked = linked || (strings.Contains(fromFunction, ":function:"+functionName) && strings.Contains(toFunction, ":function:Through"))
+				linked = linked || (strings.Contains(toFunction, ":function:"+functionName) && strings.Contains(fromFunction, ":function:Through"))
+			}
+		}
+		if !linked {
+			t.Fatalf("memory alias for %s and Through is missing; edges=%#v values=%#v", functionName, graph.Edges, graph.Values)
+		}
+	}
+	var hasStore, hasLoad bool
+	for _, edge := range graph.Edges {
+		hasStore = hasStore || edge.Kind == "memory.store"
+		hasLoad = hasLoad || edge.Kind == "memory.load"
+	}
+	if !hasStore || !hasLoad {
+		t.Fatalf("memory store=%t load=%t; edges=%#v", hasStore, hasLoad, graph.Edges)
+	}
+}
+
 func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
