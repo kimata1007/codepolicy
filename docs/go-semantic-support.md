@@ -10,6 +10,7 @@ unclassified external calls.
 |---|---|---|
 | `database/sql` | `Query*`, `QueryRow*` | `database.read` |
 | `database/sql` | `Exec*` | `database.write` |
+| `database/sql` | `Open`, `OpenDB`, `Query*`, `QueryRow*`, `Begin*` | `resource.acquire` |
 | `database/sql` | `Begin`, `BeginTx` | `transaction.begin` |
 | `database/sql` | `Commit` | `transaction.commit` |
 | `database/sql` | `Rollback` | `transaction.rollback` |
@@ -18,17 +19,22 @@ unclassified external calls.
 | `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Get`, `GetContext`, `Select`, `SelectContext` | `database.read` |
 | `github.com/jmoiron/sqlx` | `Exec*`, `NamedExec*` | `database.write` |
 | `github.com/jmoiron/sqlx` | `Beginx`, `BeginTxx`, `Commit`, `Rollback` | `transaction.*` |
+| `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Beginx`, `BeginTxx` | `resource.acquire` |
 | `gorm.io/gorm` | `Find`, `First`, `Last`, `Take`, `Scan`, `Pluck`, `Count` | `database.read` |
 | `gorm.io/gorm` | `Create`, `Save`, `Update*`, `Updates`, `Delete`, `Exec` | `database.write` |
 | `gorm.io/gorm` | `Begin`, `Commit`, `Rollback` | `transaction.*` |
+| `gorm.io/gorm` | `Begin` | `resource.acquire` |
 | `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
 | `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
 | `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
 | `net/http` | `ResponseWriter.WriteHeader`, `Error`, `Redirect`, `NotFound` | `api.response` |
+| `net/http` | `Do`, `Get`, `Head`, `Post`, `PostForm` | `resource.acquire` |
 | `net` | `Dial*` | `network.connect` |
 | `net` | `Listen*` | `network.listen` |
+| `net` | `Dial*`, `Listen*` | `resource.acquire` |
 | `os` | `Open`, `ReadFile` | `file.read` |
 | `os` | `Create`, `WriteFile` | `file.write` |
+| `os` | `Open`, `Create`, `OpenFile` | `resource.acquire` |
 | `os` | `Remove`, `RemoveAll` | `file.delete` |
 | `os/exec` | `Command`, `CommandContext` | `process.exec` |
 | `log`, `log/slog` | `Print*`, `Fatal*`, `Panic*`, `Debug`, `Info`, `Warn`, `Error` | `log.write` |
@@ -68,9 +74,11 @@ control-flow path, so `transaction_state` coverage remains partial and each
 unpaired boundary contributes to its unresolved count.
 
 Supported `Close` calls preserve whether the source used `defer` in the Go
-operation attributes. The model does not yet link a release to its acquisition
-or prove release on every exit path, so `resource_state` coverage remains
-partial and each unpaired release contributes to its unresolved count.
+operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
+selected HTTP response-producing calls are also recorded as resource
+acquisitions. The model does not yet link a release to its acquisition or prove
+release on every exit path, so `resource_state` coverage remains partial and
+each unpaired acquisition or release contributes to its unresolved count.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
