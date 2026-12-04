@@ -318,6 +318,30 @@ func TestBuildSerializesClosureCaptureDataFlow(t *testing.T) {
 	}
 }
 
+func TestBuildSerializesInterproceduralMemoryAliases(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nfunc Write(target *string, input string) { *target = input }\nfunc Create(input string) *string { value := new(string); *value = input; return value }\nfunc Read(target *string) string { return *target }\nfunc Through(input string) string { value := Create(input); Write(value, input); return Read(value) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	if !hasDataFlowKind(got.Edges, "memory.alias") || !hasDataFlowKind(got.Edges, "memory.store") || !hasDataFlowKind(got.Edges, "memory.load") {
+		t.Fatalf("model flow edges = %#v, want serialized interprocedural memory aliases and store/load edges", got.Edges)
+	}
+}
+
 func TestBuildSerializesMultipleCallResultPropagation(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
