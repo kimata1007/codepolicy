@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-goexit-defer-semantics",
-      "pull_request": 77,
+      "branch": "codex/i31-resource-error-paths",
+      "pull_request": 78,
       "stacked_pull_requests": [
         34,
         35,
@@ -229,7 +229,8 @@
         74,
         75,
         76,
-        77
+        77,
+        78
       ]
     },
     {
