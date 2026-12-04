@@ -82,7 +82,7 @@ func TestSEC02FromGoSource(t *testing.T) {
 		want         string
 	}{
 		{
-			name:         "authorization precedes database update",
+			name: "authorization precedes database update",
 			body: `func Authorize() error { return nil }
 func Update(db *sql.DB, ctx context.Context) error {
 	if err := Authorize(); err != nil {
