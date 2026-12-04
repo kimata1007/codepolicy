@@ -35,6 +35,8 @@ unclassified external calls.
 | `os` | `Open`, `ReadFile` | `file.read` |
 | `os` | `Create`, `WriteFile` | `file.write` |
 | `os` | `Open`, `Create`, `OpenFile` | `resource.acquire` |
+| `sync` | `Mutex.Lock`, `RWMutex.Lock`, `RWMutex.RLock` | `lock.acquire` |
+| `sync` | `Mutex.Unlock`, `RWMutex.Unlock`, `RWMutex.RUnlock` | `lock.release` |
 | `os` | `Remove`, `RemoveAll` | `file.delete` |
 | `os/exec` | `Command`, `CommandContext` | `process.exec` |
 | `log`, `log/slog` | `Print*`, `Fatal*`, `Panic*`, `Debug`, `Info`, `Warn`, `Error` | `log.write` |
@@ -79,9 +81,12 @@ operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
 selected HTTP response-producing calls are also recorded as resource
 acquisitions. When SSA links a unique acquisition value to a release receiver,
 the corresponding `resource.acquire` and `resource.release` facts refer to each
-other. Ambiguous or unresolved aliases remain unlinked. The analyzer does not
-yet prove release on every exit path, so `resource_state` coverage remains
-partial even when a handle pair is known.
+other. Direct `sync.Mutex` and `sync.RWMutex` lock/unlock calls are paired by
+receiver identity as `lock.acquire` and `lock.release`. Ambiguous or unresolved
+aliases remain unlinked. The analyzer does not yet prove release or unlock on
+every exit path, so `resource_state` coverage remains partial even when a
+handle pair is known. `TryLock` and `TryRLock` are not inferred because their
+acquisition depends on the returned boolean.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
