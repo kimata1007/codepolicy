@@ -171,14 +171,22 @@ control_flow_node(ssa_id) := node if {
 	node.name == ssa_id
 }
 
-reachable(from, to) if from == to
-
 reachable(from, to) if {
+	reachable_nodes := graph.reachable(control_flow_graph, {from})
+	to in reachable_nodes
+}
+
+control_flow_graph := {source: destinations |
 	some edge in input.edges
 	edge.kind == "flows_to"
 	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
-	edge.from == from
-	reachable(edge.to, to)
+	source := edge.from
+	destinations := {candidate.to |
+		some candidate in input.edges
+		candidate.kind == "flows_to"
+		object.get(object.get(candidate.attributes, "go", {}), "control_flow_kind", "") != ""
+		candidate.from == source
+	}
 }
 
 call_graph_is_partial if {
