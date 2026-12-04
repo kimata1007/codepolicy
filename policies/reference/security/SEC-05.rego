@@ -15,7 +15,6 @@ violations := [finding |
 	object.get(object.get(owner.attributes, "codepolicy", {}), "external_input_validation_required", "") == "true"
 	not has_input_validation_candidate(owner.id, operation.location.start_line)
 	not has_unclassified_preceding_call(owner.id, operation.location.start_line)
-	not validation_coverage_is_incomplete
 	finding := {"message": "external input reaches a database update without a classified validation call", "subject": operation.id, "related": [owner.id], "evidence": fact.evidence_ids}
 ]
 
