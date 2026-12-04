@@ -166,12 +166,14 @@ func TestBuildReportsIncompleteInterfaceDispatch(t *testing.T) {
 	if coverageStatusFor(got.Coverage, "control_flow") != "partial" {
 		t.Fatalf("control-flow coverage = %#v, want partial for unresolved interface dispatch", got.Coverage)
 	}
+	var controlFlowIncomplete, dataFlowIncomplete bool
 	for _, diagnostic := range got.Diagnostics {
-		if diagnostic.Code == "control_flow_dispatch_targets_incomplete" {
-			return
-		}
+		controlFlowIncomplete = controlFlowIncomplete || diagnostic.Code == "control_flow_dispatch_targets_incomplete"
+		dataFlowIncomplete = dataFlowIncomplete || diagnostic.Code == "data_flow_unresolved_dispatch"
 	}
-	t.Fatalf("model diagnostics = %#v, want incomplete dispatch diagnostic", got.Diagnostics)
+	if !controlFlowIncomplete || !dataFlowIncomplete {
+		t.Fatalf("model diagnostics = %#v, want control-flow and data-flow incomplete dispatch diagnostics", got.Diagnostics)
+	}
 }
 
 func TestBuildSerializesStaticCallDataFlowPropagation(t *testing.T) {
