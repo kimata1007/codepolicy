@@ -15,12 +15,23 @@ violations := [finding |
 	finding := {"message": "domain package depends on a persistence implementation", "subject": edge.id, "related": [edge.to], "evidence": edge.evidence_ids}
 ]
 
-unknowns := [finding |
+unclassified_unknowns := [finding |
 	some edge in input.edges
 	edge.kind == "depends_on"
 	source := input.nodes[edge.from]
 	target := input.nodes[edge.to]
 	source.attributes.codepolicy.layer == "domain"
-	(object.get(target.attributes.codepolicy, "layer", "") == "" or edge.certainty != "exact")
-	finding := {"message": "dependency target layer or resolution is incomplete", "subject": edge.id, "reason": "dependency target or resolution is unknown", "evidence": edge.evidence_ids}
+	object.get(target.attributes.codepolicy, "layer", "") == ""
+	finding := {"message": "dependency target layer is not classified", "subject": edge.id, "reason": "dependency target layer is unknown", "evidence": edge.evidence_ids}
 ]
+
+resolution_unknowns := [finding |
+	some edge in input.edges
+	edge.kind == "depends_on"
+	source := input.nodes[edge.from]
+	source.attributes.codepolicy.layer == "domain"
+	edge.certainty != "exact"
+	finding := {"message": "dependency resolution is incomplete", "subject": edge.id, "reason": "dependency resolution is unknown", "evidence": edge.evidence_ids}
+]
+
+unknowns := array.concat(unclassified_unknowns, resolution_unknowns)

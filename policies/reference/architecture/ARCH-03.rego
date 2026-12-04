@@ -32,8 +32,6 @@ uncertain_unknowns := [finding |
 	edge.kind == "calls"
 	edge.from == id
 	edge.certainty != "exact"
-	target := input.nodes[edge.to]
-	(object.get(target.attributes.codepolicy, "role", "") == "" or target.attributes.codepolicy.role == "use_case")
 	finding := {"message": "handler call may target a use case", "subject": edge.id, "reason": "call resolution does not prove the use-case path", "evidence": edge.evidence_ids}
 ]
 
@@ -48,8 +46,6 @@ has_uncertain_call(handler_id) if {
 	edge.kind == "calls"
 	edge.from == handler_id
 	edge.certainty != "exact"
-	target := input.nodes[edge.to]
-	(object.get(target.attributes.codepolicy, "role", "") == "" or target.attributes.codepolicy.role == "use_case")
 }
 
 has_unresolved_call(handler_id) if {
