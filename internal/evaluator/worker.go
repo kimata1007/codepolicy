@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator/sandbox"
 	"github.com/kimata1007/codepolicy/internal/manifest"
@@ -34,9 +35,10 @@ type WorkerRequest struct {
 	MemoryLimit uint64          `json:"memory_limit"`
 }
 
-// EvaluateIsolated evaluates one policy in a child process with a hard memory
-// quota. workerPath must name the separately built codepolicy-eval-worker
-// executable; failure to launch or constrain that process returns ERROR.
+// EvaluateIsolated evaluates one policy in a child process with a platform-
+// enforced or monitored memory budget. workerPath must name the separately
+// built codepolicy-eval-worker executable; failure to constrain that process
+// returns ERROR.
 func EvaluateIsolated(ctx context.Context, workerPath string, policy manifest.Policy, system model.Model, limits Limits, memoryLimit uint64) Result {
 	result := Result{
 		PolicyID: policy.Manifest.ID, Status: StatusError,
@@ -74,7 +76,47 @@ func EvaluateIsolated(ctx context.Context, workerPath string, policy manifest.Po
 	command.Stdout = output
 	command.Stderr = io.Discard
 	command.Env = append(os.Environ(), fmt.Sprintf("%s=%d", workerMemoryLimitEnv, memoryLimit))
-	if err := command.Run(); err != nil {
+	if err := command.Start(); err != nil {
+		result.Error = "isolated policy evaluation failed"
+		return result
+	}
+	wait := make(chan error, 1)
+	go func() { wait <- command.Wait() }()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	var runErr error
+	for {
+		select {
+		case runErr = <-wait:
+			goto workerFinished
+		case <-workerContext.Done():
+			_ = command.Process.Kill()
+			<-wait
+			if errors.Is(workerContext.Err(), context.DeadlineExceeded) {
+				result.Error = "isolated policy evaluation exceeded its time limit"
+			} else {
+				result.Error = "isolated policy evaluation was canceled"
+			}
+			return result
+		case <-ticker.C:
+			exceeded, monitorErr := sandbox.ProcessMemoryExceeded(command.Process.Pid, memoryLimit)
+			if monitorErr != nil {
+				_ = command.Process.Kill()
+				<-wait
+				result.Error = "unable to monitor isolated evaluator memory"
+				return result
+			}
+			if exceeded {
+				_ = command.Process.Kill()
+				<-wait
+				result.Error = "isolated policy evaluation exceeded its memory limit"
+				return result
+			}
+		}
+	}
+
+workerFinished:
+	if runErr != nil {
 		if errors.Is(workerContext.Err(), context.DeadlineExceeded) {
 			result.Error = "isolated policy evaluation exceeded its time limit"
 		} else {
@@ -103,7 +145,7 @@ func EvaluateIsolated(ctx context.Context, workerPath string, policy manifest.Po
 	return result
 }
 
-// ServeWorker applies the hard memory limit before reading policy or model
+// ServeWorker applies platform memory controls before reading policy or model
 // data, then evaluates one JSON request and writes one JSON response.
 func ServeWorker(input io.Reader, output io.Writer) error {
 	limit, err := WorkerMemoryLimitFromEnv()
@@ -167,7 +209,7 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 }
 
 // WorkerMemoryLimitFromEnv is used by the worker executable to fail closed if
-// the parent did not provide a valid hard memory limit.
+// the parent did not provide a valid memory budget.
 func WorkerMemoryLimitFromEnv() (uint64, error) {
 	value := os.Getenv(workerMemoryLimitEnv)
 	if value == "" {
@@ -180,7 +222,8 @@ func WorkerMemoryLimitFromEnv() (uint64, error) {
 	return limit, nil
 }
 
-// SetWorkerRuntimeMemoryLimit is called by the worker before decoding a request.
+// SetWorkerRuntimeMemoryLimit applies platform memory controls and configures
+// the Go runtime target before the worker decodes a request.
 func SetWorkerRuntimeMemoryLimit(limit uint64) error {
 	if limit < MinWorkerMemoryLimit || limit > MaxWorkerMemoryLimit {
 		return errors.New("invalid worker memory limit")

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/evaluator/sandbox"
 )
 
 func TestEvaluateIsolatedUsesMemoryLimitedWorker(t *testing.T) {
@@ -29,7 +31,7 @@ result := {"violations": [], "unknowns": []}`), evaluatorModel(), DefaultLimits(
 		request, _ := json.Marshal(WorkerRequest{Policy: evaluatorPolicy(`package codepolicy.test
 import rego.v1
 result := {"violations": [], "unknowns": []}`), System: evaluatorModel(), Limits: DefaultLimits(), MemoryLimit: DefaultWorkerMemoryLimit})
-		command := exec.Command(workerPath)
+		command := sandbox.WorkerCommand(context.Background(), workerPath, DefaultWorkerMemoryLimit)
 		command.Stdin = bytes.NewReader(request)
 		command.Env = append(command.Environ(), workerMemoryLimitEnv+"=536870912")
 		var stderr bytes.Buffer

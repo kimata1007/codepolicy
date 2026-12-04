@@ -4,39 +4,41 @@ package sandbox
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
-
-	"golang.org/x/sys/unix"
+	"strings"
 )
 
-const darwinMemoryLimitScript = `requested="$1"
-hard=$(ulimit -H -d) || exit 1
-case "$hard" in
-  unlimited) ulimit -S -d "$requested" || exit 1; ulimit -H -d "$requested" || exit 1 ;;
-  *) if [ "$hard" -gt "$requested" ]; then ulimit -S -d "$requested" || exit 1; ulimit -H -d "$requested" || exit 1; else ulimit -S -d "$hard" || exit 1; fi ;;
-esac
-exec "$2"
-`
-
-// ApplyMemoryLimit verifies the data limit installed by WorkerCommand before
-// exec, so the Go runtime starts under its final OS limit.
+// ApplyMemoryLimit validates the worker budget. Darwin has no usable per-
+// process RLIMIT_DATA enforcement for this Go worker, so the parent monitors
+// resident memory and kills the worker when it exceeds the budget.
 func ApplyMemoryLimit(limit uint64) error {
-	var current unix.Rlimit
-	if err := unix.Getrlimit(unix.RLIMIT_DATA, &current); err != nil {
-		return fmt.Errorf("read process data limit: %w", err)
-	}
-	if current.Cur > limit || current.Max > limit {
-		return errors.New("process data limit was not applied before worker startup")
+	if limit == 0 {
+		return fmt.Errorf("invalid process memory budget")
 	}
 	return nil
 }
 
-// WorkerCommand lowers the shell's hard and soft data limits before exec so
-// macOS applies the limit before the Go runtime reserves its address space.
-func WorkerCommand(ctx context.Context, path string, limit uint64) *exec.Cmd {
-	limitKB := strconv.FormatUint(limit/1024, 10)
-	return exec.CommandContext(ctx, "/bin/bash", "-c", darwinMemoryLimitScript, "codepolicy-memory-limit", limitKB, path)
+// ProcessMemoryExceeded reports whether the process resident set has exceeded
+// the configured budget. ps reports RSS in KiB on macOS.
+func ProcessMemoryExceeded(pid int, limit uint64) (bool, error) {
+	output, err := exec.Command("/bin/ps", "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false, fmt.Errorf("read worker resident memory: %w", err)
+	}
+	fields := strings.Fields(string(output))
+	if len(fields) != 1 {
+		return false, fmt.Errorf("unexpected worker memory response")
+	}
+	kib, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return false, fmt.Errorf("parse worker resident memory: %w", err)
+	}
+	return kib > limit/1024, nil
+}
+
+// WorkerCommand creates the isolated evaluator worker process.
+func WorkerCommand(ctx context.Context, path string, _ uint64) *exec.Cmd {
+	return exec.CommandContext(ctx, path)
 }
