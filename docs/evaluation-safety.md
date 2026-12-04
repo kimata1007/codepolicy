@@ -13,7 +13,9 @@ an empty host list. Policies cannot fetch remote or local schemas through the
 JSON Schema built-ins. The Go repository loader applies the filesystem-entry
 limit during module discovery as well as source scanning, rejects symlinked
 module configuration files, and does not run project commands or download
-dependencies.
+dependencies. OPA compilation and evaluation errors are reduced to policy ID
+and error class; raw policy source and model values are not copied into the
+error result.
 
 OPA currently runs in the CodePolicy process. These input and time limits do
 not provide a hard per-policy memory quota. A memory-isolated worker process is
