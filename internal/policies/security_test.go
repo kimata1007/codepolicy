@@ -375,10 +375,10 @@ func TestSEC05FromGoSource(t *testing.T) {
 		t.Fatalf("compile SEC-05: %v", err)
 	}
 	tests := []struct {
-		name string
-		body string
+		name              string
+		body              string
 		classifyValidator bool
-		want string
+		want              string
 	}{
 		{
 			name: "validated external value reaches database update",
@@ -391,7 +391,7 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 	return err
 }`,
 			classifyValidator: true,
-			want: evaluator.StatusPass,
+			want:              evaluator.StatusPass,
 		},
 		{
 			name: "external value reaches update without validation",
@@ -410,7 +410,7 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 	return err
 }`,
 			classifyValidator: true,
-			want: evaluator.StatusUnknown,
+			want:              evaluator.StatusUnknown,
 		},
 		{
 			name: "validation call checks a different value",
@@ -423,7 +423,7 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 	return err
 }`,
 			classifyValidator: true,
-			want: evaluator.StatusUnknown,
+			want:              evaluator.StatusUnknown,
 		},
 		{
 			name: "unclassified preceding call is unknown",
@@ -446,12 +446,12 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
-				"values": map[string]string{"external_input_validation_required": "true"},
+				"values":   map[string]string{"external_input_validation_required": "true"},
 			}}
 			if test.classifyValidator {
 				declarations = append(declarations, map[string]any{
 					"selector": map[string]string{"kind": "function", "name": "ValidateInput", "path": "internal/updates/updates.go"},
-					"values": map[string]string{"security_role": "input_validator"},
+					"values":   map[string]string{"security_role": "input_validator"},
 				})
 			}
 			system := analyzeSecuritySource(t, root, declarations)
