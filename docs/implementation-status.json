@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-transaction-boundaries",
-      "pull_request": 59,
+      "branch": "codex/i31-deferred-release",
+      "pull_request": 60,
       "stacked_pull_requests": [
         34,
         35,
@@ -211,7 +211,8 @@
         56,
         57,
         58,
-        59
+        59,
+        60
       ]
     },
     {
