@@ -104,6 +104,14 @@ func EvaluateWithLimits(ctx context.Context, policy manifest.Policy, system mode
 	}
 	evaluationContext, cancel := context.WithTimeout(ctx, limits.EvaluationTimeout)
 	defer cancel()
+	if err := evaluationContext.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Error = "evaluation exceeded its time limit before it started"
+		} else {
+			result.Error = "evaluation was canceled before it started"
+		}
+		return result
+	}
 	if err := system.Validate(); err != nil {
 		result.Error = fmt.Sprintf("validate System Model: %v", err)
 		return result
@@ -159,6 +167,14 @@ func EvaluateWithLimits(ctx context.Context, policy manifest.Policy, system mode
 			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation exceeded its time limit", policy.Manifest.ID)
 		} else {
 			result.Error = fmt.Sprintf("evaluate Rego policy %q: policy evaluation failed", policy.Manifest.ID)
+		}
+		return result
+	}
+	if err := evaluationContext.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation exceeded its time limit", policy.Manifest.ID)
+		} else {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation was canceled", policy.Manifest.ID)
 		}
 		return result
 	}
