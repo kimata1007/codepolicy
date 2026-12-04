@@ -15,10 +15,11 @@ import (
 )
 
 type handleOperationNode struct {
-	kind  string
-	ssaID string
-	node  string
-	mode  string
+	kind     string
+	ssaID    string
+	node     string
+	mode     string
+	callKind string
 }
 
 // Build combines repository, syntax, type, dependency, and call-graph results.
@@ -250,7 +251,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
 		if isHandleOperationKind(operation.Kind) {
-			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode})
+			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode, callKind: operation.CallKind})
 		}
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		var related []string
@@ -502,6 +503,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		return seen
 	}
+	provenResourceHandles := make(map[string]bool)
 	for _, release := range handleOperationNodes {
 		if !isHandleTerminalKind(release.kind) || len(releasedValues[release.node]) == 0 {
 			continue
@@ -526,14 +528,27 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if len(matches) != 1 {
 			continue
 		}
+		acquisition := findHandleOperation(handleOperationNodes, matches[0])
+		releaseProven := acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") &&
+			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls)
 		for index := range result.Facts {
 			fact := &result.Facts[index]
 			if fact.Subject == release.node && fact.Kind == release.kind {
 				fact.Related = unique(append(fact.Related, matches[0]))
+				if releaseProven {
+					setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+				}
 			}
 			if fact.Subject == matches[0] && (fact.Kind == "resource.acquire" || fact.Kind == "transaction.begin" || fact.Kind == "lock.acquire") {
 				fact.Related = unique(append(fact.Related, release.node))
+				if releaseProven {
+					setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+				}
 			}
+		}
+		if releaseProven {
+			provenResourceHandles[release.node] = true
+			provenResourceHandles[matches[0]] = true
 		}
 	}
 
@@ -591,8 +606,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
-	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction boundary calls are extracted, but transaction identity, outcome pairing, and control-flow completion are not yet modeled", countTransactionOperations(semanticOperations))
-	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock acquisitions, releases, and defer registration are extracted, but handle pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
+	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction identity is linked through supported SSA aliases, but commit/rollback outcome paths and error handling are not proven", countTransactionOperations(semanticOperations))
+	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock handles are paired; unsupported APIs, process exits, and paths without a proven release remain unresolved", countUnprovenResourceOperations(handleOperationNodes, provenResourceHandles))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -771,6 +786,115 @@ func canLinkHandleOperations(acquisition, terminal handleOperationNode) bool {
 	return acquisition.kind == "resource.acquire" && terminal.kind == "resource.release" ||
 		acquisition.kind == "transaction.begin" && (terminal.kind == "transaction.commit" || terminal.kind == "transaction.rollback") ||
 		acquisition.kind == "lock.acquire" && terminal.kind == "lock.release" && acquisition.mode != "" && acquisition.mode == terminal.mode
+}
+
+func findHandleOperation(operations []handleOperationNode, node string) *handleOperationNode {
+	for index := range operations {
+		if operations[index].node == node {
+			return &operations[index]
+		}
+	}
+	return nil
+}
+
+func setCodepolicyAttribute(fact *model.Fact, key, value string) {
+	if fact.Attributes == nil {
+		fact.Attributes = map[string]map[string]any{}
+	}
+	if fact.Attributes["codepolicy"] == nil {
+		fact.Attributes["codepolicy"] = map[string]any{}
+	}
+	fact.Attributes["codepolicy"][key] = value
+}
+
+// handleReleaseOnAllReturns proves that a selected release call or defer
+// registration is reached after acquisition on every modeled exit path in
+// the same function. Cycles and process exits are treated conservatively.
+func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow ControlFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || release.ssaID == "" {
+		return false
+	}
+	functionID := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
+	if functionID == "" || !strings.HasPrefix(release.ssaID, functionID+"#ssa:") {
+		return false
+	}
+	for _, call := range calls {
+		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") {
+			return false
+		}
+	}
+
+	blocks := make(map[string]ControlFlowBlock)
+	adjacency := make(map[string][]string)
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[acquisition.ssaID]; !ok {
+		return false
+	}
+	if _, ok := blocks[release.ssaID]; !ok {
+		return false
+	}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+
+	state := make(map[string]uint8)
+	var reachesRelease func(string) bool
+	reachesRelease = func(node string) bool {
+		if node == release.ssaID {
+			return true
+		}
+		switch state[node] {
+		case 1, 3: // A reachable cycle or a previously unsafe continuation.
+			return false
+		case 2:
+			return true
+		}
+		state[node] = 1
+		block := blocks[node]
+		if block.Return || contains(block.Actions, "panic") {
+			state[node] = 3
+			return false
+		}
+		next := adjacency[node]
+		if len(next) == 0 {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range next {
+			if !reachesRelease(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesRelease(acquisition.ssaID)
+}
+
+func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.kind != "resource.acquire" && operation.kind != "resource.release" && operation.kind != "lock.acquire" && operation.kind != "lock.release" {
+			continue
+		}
+		if !proven[operation.node] {
+			count++
+		}
+	}
+	return count
 }
 
 func isTupleValueType(typeName string) bool {
