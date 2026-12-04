@@ -67,6 +67,11 @@ handles across aliases or prove that a begin reaches a commit/rollback on every
 control-flow path, so `transaction_state` coverage remains partial and each
 unpaired boundary contributes to its unresolved count.
 
+Supported `Close` calls preserve whether the source used `defer` in the Go
+operation attributes. The model does not yet link a release to its acquisition
+or prove release on every exit path, so `resource_state` coverage remains
+partial and each unpaired release contributes to its unresolved count.
+
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
 values are marked unknown and increase the unresolved count in `reliability`

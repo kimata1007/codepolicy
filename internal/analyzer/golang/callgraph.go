@@ -736,22 +736,36 @@ func isAnalyzedPackage(analysis Analysis, importPath string) bool {
 
 func mergeCalls(existing, added []Call) []Call {
 	seen := make(map[string]bool, len(existing)+len(added))
+	deferredSites := make(map[string]bool)
 	for _, call := range existing {
 		seen[callKey(call)] = true
+		if call.Kind == "defer" {
+			deferredSites[deferredCallLineKey(call)] = true
+		}
 	}
 	for _, call := range added {
+		if call.Kind == "defer" && deferredSites[deferredCallLineKey(call)] {
+			continue
+		}
 		key := callKey(call)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
+		if call.Kind == "defer" {
+			deferredSites[deferredCallLineKey(call)] = true
+		}
 		existing = append(existing, call)
 	}
 	return existing
 }
 
+func deferredCallLineKey(call Call) string {
+	return fmt.Sprintf("%s:%d:%s:%s", call.File, call.Line, call.Caller, call.Target)
+}
+
 func callKey(call Call) string {
-	return fmt.Sprintf("%s:%d:%d:%s:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target, call.Kind)
+	return fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target)
 }
 
 func discardResolvedUnknownCalls(calls []Call) []Call {

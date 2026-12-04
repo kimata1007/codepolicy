@@ -17,7 +17,7 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 		{Caller: "gorm-write", Target: "gorm.io/gorm.Create", Resolution: "external", File: "gorm.go", Line: 6, Column: 9},
 		{Caller: "cache-read", Target: "github.com/redis/go-redis/v9.HGetAll", Resolution: "external", File: "cache.go", Line: 4, Column: 9},
 		{Caller: "cache-write", Target: "github.com/redis/go-redis/v9.Set", Resolution: "external", File: "cache.go", Line: 8, Column: 9},
-		{Caller: "release", Target: "database/sql.Close", Resolution: "external", File: "db.go", Line: 24, Column: 4},
+		{Caller: "release", Target: "database/sql.Close", Kind: "defer", Resolution: "external", File: "db.go", Line: 24, Column: 4},
 		{Caller: "timeout", Target: "context.WithTimeout", Resolution: "external", File: "http.go", Line: 30, Column: 18, DurationNanos: 3000000000, DurationResolution: "exact"},
 	}
 	got := Extract(calls)
@@ -32,6 +32,9 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 		want[operation.Kind]--
 		if operation.Target == "" || operation.File == "" || operation.Line <= 0 {
 			t.Fatalf("operation[%d] lost target or source evidence: %#v", index, operation)
+		}
+		if operation.Kind == "resource.release" && operation.CallKind != "defer" {
+			t.Fatalf("release operation call kind = %q, want defer", operation.CallKind)
 		}
 	}
 	for kind, count := range want {
