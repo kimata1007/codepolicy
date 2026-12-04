@@ -56,7 +56,7 @@ func ExtractTLSVerificationConfigurations(analysis Analysis) []TLSVerificationCo
 							if !ok {
 								continue
 							}
-						identifier, ok := field.Key.(*ast.Ident)
+							identifier, ok := field.Key.(*ast.Ident)
 							if !ok || identifier.Name != "InsecureSkipVerify" {
 								continue
 							}
@@ -81,8 +81,12 @@ func ExtractTLSVerificationConfigurations(analysis Analysis) []TLSVerificationCo
 	}
 	sort.Slice(configurations, func(i, j int) bool {
 		left, right := configurations[i], configurations[j]
-		if left.File != right.File { return left.File < right.File }
-		if left.Line != right.Line { return left.Line < right.Line }
+		if left.File != right.File {
+			return left.File < right.File
+		}
+		if left.Line != right.Line {
+			return left.Line < right.Line
+		}
 		return left.Column < right.Column
 	})
 	return configurations
@@ -103,8 +107,12 @@ func appendTLSConfiguration(configurations []TLSVerificationConfiguration, analy
 }
 
 func isTLSConfigType(value types.Type) bool {
-	if value == nil { return false }
-	if pointer, ok := value.(*types.Pointer); ok { value = pointer.Elem() }
+	if value == nil {
+		return false
+	}
+	if pointer, ok := value.(*types.Pointer); ok {
+		value = pointer.Elem()
+	}
 	named, ok := value.(*types.Named)
 	return ok && named.Obj().Name() == "Config" && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "crypto/tls"
 }
