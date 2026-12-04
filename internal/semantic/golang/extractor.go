@@ -22,7 +22,7 @@ type Operation struct {
 	Symbol                string
 	Destination           string
 	DestinationResolution string
-	DurationNanos         string
+	DurationNanos         int64
 	DurationResolution    string
 }
 

@@ -546,7 +546,7 @@ func TestBuildPreservesConstantAndUnknownContextTimeouts(t *testing.T) {
 			continue
 		}
 		attributes := fact.Attributes["codepolicy"]
-		if attributes["duration_ns"] == "3000000000" && attributes["duration_resolution"] == "exact" {
+		if attributes["duration_ns"] == int64(3000000000) && attributes["duration_resolution"] == "exact" {
 			exact = true
 		}
 		if _, hasDuration := attributes["duration_ns"]; !hasDuration && attributes["duration_resolution"] == "unknown" {
@@ -559,6 +559,61 @@ func TestBuildPreservesConstantAndUnknownContextTimeouts(t *testing.T) {
 	for _, coverage := range got.Coverage {
 		if coverage.Feature == "reliability" && (coverage.Status != "partial" || coverage.UnresolvedCount == 0) {
 			t.Fatalf("reliability coverage = %#v, want partial coverage with unknown duration count", coverage)
+		}
+	}
+}
+
+func TestBuildExtractsHTTPResponseStatusesWithoutBodyText(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc Respond(w http.ResponseWriter, r *http.Request, status int) { w.WriteHeader(http.StatusForbidden); http.Error(w, \"private message\", http.StatusUnauthorized); http.Redirect(w, r, \"/\", http.StatusFound); http.NotFound(w, r); w.WriteHeader(status) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	want := map[int64]bool{403: false, 401: false, 302: false, 404: false}
+	var unknown bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "api.response" {
+			continue
+		}
+		attributes := fact.Attributes["codepolicy"]
+		if status, ok := attributes["status"].(int64); ok && attributes["resolution"] == "exact" {
+			want[status] = true
+		}
+		if _, hasStatus := attributes["status"]; !hasStatus && attributes["resolution"] == "unknown" {
+			unknown = true
+		}
+	}
+	for status, found := range want {
+		if !found {
+			t.Fatalf("api.response facts = %#v; missing exact status %d", got.Facts, status)
+		}
+	}
+	if !unknown {
+		t.Fatalf("api.response facts = %#v; want unknown dynamic status", got.Facts)
+	}
+	encoded, err := model.CanonicalJSON(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private message") {
+		t.Fatal("System Model leaked response body text while retaining status evidence")
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "api_contracts" && (coverage.Status != "partial" || coverage.UnresolvedCount == 0) {
+			t.Fatalf("api-contract coverage = %#v, want partial with unresolved response status", coverage)
 		}
 	}
 }
