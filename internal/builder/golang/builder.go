@@ -810,7 +810,7 @@ func setCodepolicyAttribute(fact *model.Fact, key, value string) {
 // handleReleaseOnAllReturns proves that a selected release call or defer
 // registration is reached after acquisition on every modeled exit path in
 // the same function. Cycles and process exits are treated conservatively.
-func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow ControlFlowGraph, calls []goanalyzer.Call) bool {
+func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
 	if acquisition.ssaID == "" || release.ssaID == "" {
 		return false
 	}
@@ -824,7 +824,7 @@ func handleReleaseOnAllReturns(acquisition, release handleOperationNode, control
 		}
 	}
 
-	blocks := make(map[string]ControlFlowBlock)
+	blocks := make(map[string]goanalyzer.ControlFlowBlock)
 	adjacency := make(map[string][]string)
 	for _, block := range controlFlow.Blocks {
 		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
