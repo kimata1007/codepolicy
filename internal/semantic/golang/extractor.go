@@ -23,6 +23,9 @@ type Operation struct {
 	Symbol                string
 	Destination           string
 	DestinationResolution string
+	RequestMethod         string
+	RequestPath           string
+	RequestResolution     string
 	DurationNanos         int64
 	DurationResolution    string
 	SSAOperationID        string
@@ -54,6 +57,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				Kind: operationKind, CallKind: call.Kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
 				File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
 				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
+				RequestMethod: call.RequestMethod, RequestPath: call.RequestPath, RequestResolution: call.RequestResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID,
 				LockMode:       lockMode(packagePath, symbol),
@@ -114,7 +118,11 @@ func splitTarget(target string) (string, string) {
 	if index <= 0 || index == len(target)-1 {
 		return "", ""
 	}
-	return target[:index], target[index+1:]
+	packagePath, symbol := target[:index], target[index+1:]
+	if strings.HasPrefix(packagePath, "net/http.(*") {
+		packagePath = "net/http"
+	}
+	return packagePath, symbol
 }
 
 func classify(packagePath, symbol string) string {

@@ -521,6 +521,62 @@ func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
 	}
 }
 
+func TestBuildRecordsHTTPRouteContractCandidateWithoutHostMapping(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc listItems(http.ResponseWriter, *http.Request) {}\nfunc Register() { http.HandleFunc(\"GET /v1/items\", listItems); _, _ = http.Get(\"https://api.example.com/v1/items?token=private\") }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var request, route, communication *model.Fact
+	for index := range got.Facts {
+		fact := &got.Facts[index]
+		switch fact.Kind {
+		case "network.request":
+			request = fact
+		case "api.route":
+			route = fact
+		case "component.communication":
+			communication = fact
+		}
+	}
+	if request == nil || route == nil || communication == nil {
+		t.Fatalf("HTTP facts = %#v; want request, route, and communication candidate", got.Facts)
+	}
+	requestAttributes := request.Attributes["codepolicy"]
+	if requestAttributes["request_method"] != "GET" || requestAttributes["request_path"] != "/v1/items" || requestAttributes["destination"] != "api.example.com" {
+		t.Fatalf("network request attributes = %#v; want sanitized method, path, and host", requestAttributes)
+	}
+	routeAttributes := route.Attributes["codepolicy"]
+	if !contains(communication.Related, route.Subject) || communication.Certainty != "possible" ||
+		communication.Attributes["codepolicy"]["reason"] != "destination_service_unmapped" ||
+		routeAttributes["method"] != "GET" || routeAttributes["path"] != "/v1/items" {
+		t.Fatalf("communication candidate = %#v, route = %#v; expected an honest possible match with unresolved host ownership", communication, route)
+	}
+	encoded, err := model.CanonicalJSON(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private") {
+		t.Fatal("System Model leaked HTTP query data")
+	}
+	if coverageStatusFor(got.Coverage, "component_communication") != "partial" {
+		t.Fatalf("component communication coverage = %#v; want partial", got.Coverage)
+	}
+}
+
 func TestBuildPreservesConstantAndUnknownContextTimeouts(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
