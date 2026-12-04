@@ -242,6 +242,22 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 				calleeID := functionIDs[callee]
 				calleeValueIDs := valueIDsByFunction[calleeID]
 				if callee == nil || calleeID == "" || calleeValueIDs == nil {
+					position := fset.Position(site.Pos())
+					path := ""
+					if position.IsValid() {
+						path = relativePathForPosition(analysis, position.Filename)
+					}
+					if callee == nil {
+						graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
+							Code: "data_flow_unresolved_dispatch", Path: path,
+							Message: "the call target is not statically resolved, so target-specific parameter, return, and memory effects are unknown",
+						})
+					} else {
+						graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
+							Code: "data_flow_external_call_effects_unmodeled", Path: path,
+							Message: "the call result conservatively follows its data inputs, but external memory and global side effects are not modeled",
+						})
+					}
 					continue
 				}
 				for index, argument := range site.Common().Args {

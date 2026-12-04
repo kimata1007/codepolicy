@@ -582,6 +582,8 @@ func TestBuildDataFlowTracksExternalCallsAndUnaryTransformations(t *testing.T) {
 import "strings"
 func Normalize(input string) string { return strings.TrimSpace(input) }
 func Negate(input int) int { return -input }
+type Normalizer interface { Normalize(string) string }
+func Invoke(normalizer Normalizer, input string) string { return normalizer.Normalize(input) }
 `)
 	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
 	if err != nil {
@@ -605,6 +607,13 @@ func Negate(input int) int { return -input }
 		if !propagated {
 			t.Fatalf("value transformation for %s is missing; edges=%#v values=%#v", functionName, graph.Edges, graph.Values)
 		}
+	}
+	codes := map[string]bool{}
+	for _, diagnostic := range graph.Diagnostics {
+		codes[diagnostic.Code] = true
+	}
+	if !codes["data_flow_external_call_effects_unmodeled"] || !codes["data_flow_unresolved_dispatch"] {
+		t.Fatalf("data-flow diagnostics = %#v, want external-effect and unresolved-dispatch limits", graph.Diagnostics)
 	}
 }
 
