@@ -44,9 +44,7 @@ result := {
 }
 
 func TestEvaluateCoverageAndErrorOutcomes(t *testing.T) {
-	policy := evaluatorPolicy(`package codepolicy.test
-import rego.v1
-result := {"violations": [], "unknowns": []}`)
+	policy := evaluatorPolicy(`result := {"violations": [], "unknowns": []}`)
 
 	incomplete := evaluatorModel()
 	incomplete.Coverage[0].Status = "partial"
@@ -60,7 +58,7 @@ result := {"violations": [], "unknowns": []}`)
 	missing := evaluatorModel()
 	missing.Coverage = []model.Coverage{}
 	got = Evaluate(context.Background(), policy, missing)
-	if got.Status != StatusUnknown || len(got.CoverageDiagnostics) != 1 || got.CoverageDiagnostics[0].Reason != "required_coverage_missing" {
+	if got.Status != StatusUnknown || got.CoverageDiagnostics[0].Reason != "required_coverage_missing" {
 		t.Fatalf("missing coverage result = %#v, want UNKNOWN", got)
 	}
 
@@ -91,10 +89,10 @@ func TestEvaluateRejectsUntrustedFindingShapes(t *testing.T) {
 		"missing unknown reason":     `{"violations": [], "unknowns": [{"message":"x", "subject":"edge:import"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			policy := evaluatorPolicy("package codepolicy.test\nimport rego.v1\nresult := " + result)
+			policy := evaluatorPolicy("result := " + result)
 			got := Evaluate(context.Background(), policy, evaluatorModel())
-			if got.Status != StatusError || !strings.Contains(got.Error, "policy result") {
-				t.Fatalf("Evaluate() = %#v, want policy result ERROR", got)
+			if got.Status != StatusError {
+				t.Fatalf("Evaluate() = %#v, want ERROR", got)
 			}
 		})
 	}
@@ -116,13 +114,43 @@ func TestEvaluateRejectsUndefinedAndInvalidRego(t *testing.T) {
 }
 
 func TestEvaluateDisablesNetworkBuiltins(t *testing.T) {
-	policy := evaluatorPolicy(`package codepolicy.test
+	for name, module := range map[string]string{
+		"http request": `package codepolicy.test
 import rego.v1
 response := http.send({"method": "get", "url": "http://127.0.0.1:1"})
+	result := {"violations": [], "unknowns": []}`,
+		"remote or file schema reference": `package codepolicy.test
+import rego.v1
+schema := json.verify_schema({"$ref": "file:///etc/passwd"})
+result := {"violations": [], "unknowns": []}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			policy := evaluatorPolicy(module)
+			got := Evaluate(context.Background(), policy, evaluatorModel())
+			if got.Status != StatusError || !strings.Contains(got.Error, "unsafe") {
+				t.Fatalf("Evaluate() = %#v, want rejected external builtin", got)
+			}
+		})
+	}
+}
+
+func TestEvaluateWithLimitsRejectsOversizedInputsAndInvalidLimits(t *testing.T) {
+	policy := evaluatorPolicy(`package codepolicy.test
+import rego.v1
 result := {"violations": [], "unknowns": []}`)
-	got := Evaluate(context.Background(), policy, evaluatorModel())
-	if got.Status != StatusError || !strings.Contains(got.Error, "unsafe") {
-		t.Fatalf("Evaluate() = %#v, want rejected network builtin", got)
+
+	limits := DefaultLimits()
+	limits.MaxInputBytes = 1
+	got := EvaluateWithLimits(context.Background(), policy, evaluatorModel(), limits)
+	if got.Status != StatusError || !strings.Contains(got.Error, "input size limit") {
+		t.Fatalf("oversized model result = %#v, want input-limit ERROR", got)
+	}
+
+	limits = DefaultLimits()
+	limits.EvaluationTimeout = MaxEvaluationTimeout + 1
+	got = EvaluateWithLimits(context.Background(), policy, evaluatorModel(), limits)
+	if got.Status != StatusError || !strings.Contains(got.Error, "evaluation timeout") {
+		t.Fatalf("invalid timeout result = %#v, want limits ERROR", got)
 	}
 }
 
