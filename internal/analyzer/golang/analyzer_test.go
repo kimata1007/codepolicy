@@ -196,6 +196,7 @@ import "net/http"
 func listItems(http.ResponseWriter, *http.Request) {}
 func Register() {
 	http.HandleFunc("GET /items/{id}", listItems)
+	http.HandleFunc("BREW /coffee", listItems)
 	pattern := "/dynamic"
 	http.HandleFunc(pattern, listItems)
 }
@@ -205,7 +206,7 @@ func Register() {
 		t.Fatal(err)
 	}
 	calls := BuildCallGraph(analysis).Calls
-	var known, dynamic bool
+	var known, custom, dynamic bool
 	for _, call := range calls {
 		if call.RouteResolution == "" {
 			continue
@@ -216,8 +217,11 @@ func Register() {
 		if call.RouteResolution == "unknown" {
 			dynamic = call.RoutePath == "" && call.RouteHandlerResolution == "unknown"
 		}
+		if call.RouteMethod == "BREW" && call.RoutePath == "/coffee" {
+			custom = call.RouteResolution == "exact"
+		}
 	}
-	if !known || !dynamic {
+	if !known || !custom || !dynamic {
 		t.Fatalf("HTTP routes = %#v; want exact constant route and unknown dynamic pattern", calls)
 	}
 }
