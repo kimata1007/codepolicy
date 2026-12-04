@@ -180,7 +180,12 @@
     },
     {
       "id": "I30",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i30-http-route-contracts",
+      "pull_request": 81,
+      "stacked_pull_requests": [
+        81
+      ]
     },
     {
       "id": "I31",
