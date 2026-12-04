@@ -598,7 +598,7 @@ func TestBuildExtractsHTTPResponseStatusesWithoutBodyText(t *testing.T) {
 	}
 	for status, found := range want {
 		if !found {
-			t.Fatalf("api.response facts = %#v; missing exact status %s", got.Facts, status)
+			t.Fatalf("api.response facts = %#v; missing exact status %d", got.Facts, status)
 		}
 	}
 	if !unknown {
