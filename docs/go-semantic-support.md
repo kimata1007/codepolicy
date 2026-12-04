@@ -68,10 +68,11 @@ unresolved count in `api_contracts` coverage. Response bodies and redirect
 locations are not copied into the model.
 
 For `database/sql`, sqlx, and GORM, resolved transaction begin/commit/rollback
-calls are recorded as individual facts. The extractor does not yet associate
-handles across aliases or prove that a begin reaches a commit/rollback on every
-control-flow path, so `transaction_state` coverage remains partial and each
-unpaired boundary contributes to its unresolved count.
+calls are recorded as facts. SSA-linked commit and rollback facts refer to a
+unique begin fact when the transaction handle is unambiguous. The analyzer does
+not yet prove that every control-flow path reaches an allowed outcome, so
+`transaction_state` coverage remains partial even when transaction identity is
+known.
 
 Supported `Close` calls preserve whether the source used `defer` in the Go
 operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
