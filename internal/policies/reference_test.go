@@ -136,6 +136,131 @@ func TestArchitectureReferencePoliciesFromGoSource(t *testing.T) {
 	}
 }
 
+func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	byID := make(map[string]manifest.Policy, len(policies))
+	for _, policy := range policies {
+		byID[policy.Manifest.ID] = policy
+	}
+
+	tests := []struct {
+		id         string
+		name       string
+		body       string
+		targetRole string
+		want       string
+	}{
+		{"ARCH-02", "use case call is allowed", "func Handle() { target.Run() }", "use_case", evaluator.StatusPass},
+		{"ARCH-02", "repository call is rejected", "func Handle() { target.Run() }", "repository", evaluator.StatusFail},
+		{"ARCH-02", "unclassified call target is unknown", "func Handle() { target.Run() }", "", evaluator.StatusUnknown},
+		{"ARCH-03", "use case call satisfies handler", "func Handle() { target.Run() }", "use_case", evaluator.StatusPass},
+		{"ARCH-03", "handler without use case is rejected", "func Handle() { target.Run() }", "repository", evaluator.StatusFail},
+		{"ARCH-03", "unresolved callback is unknown", "func Handle(callback func()) { callback() }", "", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.id+"/"+test.name, func(t *testing.T) {
+			policy, ok := byID[test.id]
+			if !ok {
+				t.Fatalf("policy %s is missing", test.id)
+			}
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			handlerSource := "package handler\n"
+			if test.name != "unresolved callback is unknown" {
+				handlerSource += "import \"example.test/app/internal/target\"\n"
+			}
+			writeReferenceSource(t, root, "internal/handler/handler.go", handlerSource+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/handler/handler.go"},
+				"values":   map[string]string{"role": "handler"},
+			}}
+			if test.targetRole != "" {
+				writeReferenceSource(t, root, "internal/target/target.go", "package target\nfunc Run() {}\n")
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Run", "path": "internal/target/target.go"},
+					"values":   map[string]string{"role": test.targetRole},
+				})
+			} else if test.name != "unresolved callback is unknown" {
+				writeReferenceSource(t, root, "internal/target/target.go", "package target\nfunc Run() {}\n")
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("%s from source = %s, want %s; result: %#v", test.id, result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestForbiddenPackagePolicyFromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch09 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-09" {
+			arch09 = policy
+		}
+	}
+	if arch09.Manifest.ID == "" {
+		t.Fatal("ARCH-09 policy is missing")
+	}
+	for _, test := range []struct {
+		name string
+		mark bool
+		want string
+	}{
+		{name: "allowed package", want: evaluator.StatusPass},
+		{name: "forbidden package", mark: true, want: evaluator.StatusFail},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/app/app.go", "package app\nimport _ \"example.test/app/internal/legacy\"\n")
+			writeReferenceSource(t, root, "internal/legacy/legacy.go", "package legacy\n")
+			var declarations []map[string]any
+			if test.mark {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "package", "name": "example.test/app/internal/legacy"},
+					"values":   map[string]string{"policy": "forbidden"},
+				})
+			}
+			result := evaluateArchitectureSource(t, arch09, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-09 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
+	t.Helper()
+	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "classifications.json")
+	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run(context.Background(), []string{"analyze", "--classifications", configPath, root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
+	}
+	system, err := model.DecodeJSON(stdout.Bytes())
+	if err != nil {
+		t.Fatalf("decode analyzed System Model: %v", err)
+	}
+	return evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+}
+
 func writeReferenceSource(t *testing.T, root, path, content string) {
 	t.Helper()
 	fullPath := filepath.Join(root, filepath.FromSlash(path))
