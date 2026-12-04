@@ -93,6 +93,32 @@ func TestLoadEnforcesFileLimitAndRejectsEmptyRoot(t *testing.T) {
 	}
 }
 
+func TestLoadBoundsModuleDiscovery(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "go.mod", "module example.com/app\n\ngo 1.24.0\n")
+	writeFile(t, root, "a/marker", "")
+	writeFile(t, root, "b/marker", "")
+	if _, err := Load(Options{Root: root, MaxEntries: 2}); err == nil || !strings.Contains(err.Error(), "during module discovery") {
+		t.Fatalf("Load(entry limit) error = %v, want bounded module discovery error", err)
+	}
+}
+
+func TestReadModuleConfigRejectsSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	root := t.TempDir()
+	outside := t.TempDir()
+	writeFile(t, outside, "go.mod", "module example.com/outside\n")
+	link := filepath.Join(root, "go.mod")
+	if err := os.Symlink(filepath.Join(outside, "go.mod"), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readModuleConfig(link); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("readModuleConfig(symlink) error = %v, want regular-file rejection", err)
+	}
+}
+
 func TestLoadReportsSymlinkWithoutFollowingIt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating symlinks may require elevated privileges on Windows")

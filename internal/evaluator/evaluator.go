@@ -13,6 +13,7 @@ import (
 
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
+	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
 
@@ -22,6 +23,9 @@ const (
 	StatusUnknown            = "UNKNOWN"
 	StatusError              = "ERROR"
 	DefaultEvaluationTimeout = 5 * time.Second
+	MaxEvaluationTimeout     = 30 * time.Second
+	DefaultMaxInputBytes     = 64 << 20
+	MaxFindingCount          = 10_000
 )
 
 var unsafeBuiltins = map[string]struct{}{
@@ -30,6 +34,8 @@ var unsafeBuiltins = map[string]struct{}{
 	"opa.runtime":        {},
 	"time.now_ns":        {},
 	"rand.intn":          {},
+	"json.match_schema":  {},
+	"json.verify_schema": {},
 }
 
 type Result struct {
@@ -57,11 +63,30 @@ type CoverageDiagnostic struct {
 	Reason  string `json:"reason"`
 }
 
+// Limits bounds the amount of input and time accepted for one policy. The
+// maximum timeout is capped to keep caller configuration from disabling the
+// evaluator's deadline.
+type Limits struct {
+	EvaluationTimeout time.Duration
+	MaxInputBytes     int
+}
+
+// DefaultLimits returns the evaluator's conservative per-policy limits.
+func DefaultLimits() Limits {
+	return Limits{EvaluationTimeout: DefaultEvaluationTimeout, MaxInputBytes: DefaultMaxInputBytes}
+}
+
 // Evaluate prepares a Rego v1 query, evaluates it against the whole validated
 // model, checks the finding references and required coverage, then determines
 // the policy status. A non-nil context deadline also bounds preparation and
 // evaluation.
 func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) Result {
+	return EvaluateWithLimits(ctx, policy, system, DefaultLimits())
+}
+
+// EvaluateWithLimits evaluates with caller-selected limits within the hard
+// ceilings enforced by the evaluator.
+func EvaluateWithLimits(ctx context.Context, policy manifest.Policy, system model.Model, limits Limits) Result {
 	result := Result{
 		PolicyID: policy.Manifest.ID, Status: StatusError,
 		Violations: []Finding{}, Unknowns: []Finding{}, CoverageDiagnostics: []CoverageDiagnostic{},
@@ -69,10 +94,23 @@ func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) R
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, DefaultEvaluationTimeout)
-		defer cancel()
+	if limits.EvaluationTimeout <= 0 || limits.EvaluationTimeout > MaxEvaluationTimeout {
+		result.Error = fmt.Sprintf("evaluation timeout must be between 1ns and %s", MaxEvaluationTimeout)
+		return result
+	}
+	if limits.MaxInputBytes <= 0 || limits.MaxInputBytes > DefaultMaxInputBytes {
+		result.Error = fmt.Sprintf("maximum input size must be between 1 and %d bytes", DefaultMaxInputBytes)
+		return result
+	}
+	evaluationContext, cancel := context.WithTimeout(ctx, limits.EvaluationTimeout)
+	defer cancel()
+	if err := evaluationContext.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Error = "evaluation exceeded its time limit before it started"
+		} else {
+			result.Error = "evaluation was canceled before it started"
+		}
+		return result
 	}
 	if err := system.Validate(); err != nil {
 		result.Error = fmt.Sprintf("validate System Model: %v", err)
@@ -95,24 +133,49 @@ func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) R
 		result.Error = fmt.Sprintf("encode System Model: %v", err)
 		return result
 	}
+	if len(inputBytes) > limits.MaxInputBytes {
+		result.Error = fmt.Sprintf("System Model exceeds input size limit of %d bytes", limits.MaxInputBytes)
+		return result
+	}
 	var input map[string]any
 	if err := json.Unmarshal(inputBytes, &input); err != nil {
 		result.Error = fmt.Sprintf("decode canonical System Model: %v", err)
 		return result
 	}
+	capabilities := ast.CapabilitiesForThisVersion()
+	capabilities.AllowNet = []string{}
 	prepared, err := rego.New(
 		rego.Query(policy.Manifest.Query),
 		rego.Module(policy.Path, policy.Module),
 		rego.Input(input),
+		rego.Capabilities(capabilities),
 		rego.UnsafeBuiltins(unsafeBuiltins),
-	).PrepareForEval(ctx)
+	).PrepareForEval(evaluationContext)
 	if err != nil {
-		result.Error = fmt.Sprintf("prepare Rego policy %q: %v", policy.Manifest.ID, err)
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(evaluationContext.Err(), context.DeadlineExceeded) {
+			result.Error = fmt.Sprintf("prepare Rego policy %q: preparation exceeded its time limit", policy.Manifest.ID)
+		} else if strings.Contains(strings.ToLower(err.Error()), "unsafe") {
+			result.Error = fmt.Sprintf("prepare Rego policy %q: policy uses a disabled built-in", policy.Manifest.ID)
+		} else {
+			result.Error = fmt.Sprintf("prepare Rego policy %q: policy could not be compiled", policy.Manifest.ID)
+		}
 		return result
 	}
-	evaluated, err := prepared.Eval(ctx)
+	evaluated, err := prepared.Eval(evaluationContext)
 	if err != nil {
-		result.Error = fmt.Sprintf("evaluate Rego policy %q: %v", policy.Manifest.ID, err)
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(evaluationContext.Err(), context.DeadlineExceeded) {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation exceeded its time limit", policy.Manifest.ID)
+		} else {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: policy evaluation failed", policy.Manifest.ID)
+		}
+		return result
+	}
+	if err := evaluationContext.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation exceeded its time limit", policy.Manifest.ID)
+		} else {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation was canceled", policy.Manifest.ID)
+		}
 		return result
 	}
 	if len(evaluated) != 1 || len(evaluated[0].Expressions) != 1 {
@@ -126,6 +189,14 @@ func Evaluate(ctx context.Context, policy manifest.Policy, system model.Model) R
 	}
 	if err := validateDocumentKeys(document); err != nil {
 		result.Error = err.Error()
+		return result
+	}
+	if rawViolations, ok := document["violations"].([]interface{}); ok && len(rawViolations) > MaxFindingCount {
+		result.Error = fmt.Sprintf("policy result violations exceed limit of %d findings", MaxFindingCount)
+		return result
+	}
+	if rawUnknowns, ok := document["unknowns"].([]interface{}); ok && len(rawUnknowns) > MaxFindingCount {
+		result.Error = fmt.Sprintf("policy result unknowns exceed limit of %d findings", MaxFindingCount)
 		return result
 	}
 	violations, err := validateFindings(document["violations"], "violations", system, true)
@@ -219,7 +290,7 @@ func validateFindings(raw interface{}, field string, system model.Model, evidenc
 				}
 				source, exists := system.Evidence[id]
 				if !exists {
-					return nil, fmt.Errorf("policy result %s[%d].evidence[%d] references unknown evidence %q", field, index, evidenceIndex, id)
+					return nil, fmt.Errorf("policy result %s[%d].evidence[%d] references unknown evidence", field, index, evidenceIndex)
 				}
 				if !seen[id] {
 					finding.Evidence = append(finding.Evidence, source)

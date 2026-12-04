@@ -164,7 +164,7 @@ func Load(options Options) (Result, error) {
 	}
 
 	result := Result{Root: ".", Coverage: Coverage{Status: "complete"}}
-	modules, workspace, diagnostics, err := discoverModules(root)
+	modules, workspace, diagnostics, err := discoverModules(root, options.MaxEntries)
 	if err != nil {
 		return Result{}, err
 	}
@@ -347,10 +347,11 @@ func Load(options Options) (Result, error) {
 	return result, nil
 }
 
-func discoverModules(root string) ([]Module, *Workspace, []Diagnostic, error) {
+func discoverModules(root string, maxEntries int) ([]Module, *Workspace, []Diagnostic, error) {
 	var modules []Module
 	var diagnostics []Diagnostic
 	var workspace *Workspace
+	entryCount := 0
 	workPath := filepath.Join(root, "go.work")
 	if data, err := readModuleConfig(workPath); err == nil {
 		work, parseErr := modfile.ParseWork("go.work", data, nil)
@@ -360,6 +361,9 @@ func discoverModules(root string) ([]Module, *Workspace, []Diagnostic, error) {
 		workspace = &Workspace{Modules: []string{}}
 		if work.Go != nil {
 			workspace.GoVersion = work.Go.Version
+		}
+		if len(work.Use) > maxEntries {
+			return nil, nil, nil, fmt.Errorf("workspace exceeds maximum of %d module entries", maxEntries)
 		}
 		for _, use := range work.Use {
 			moduleDir, resolveErr := safeModuleDir(root, use.Path)
@@ -384,6 +388,10 @@ func discoverModules(root string) ([]Module, *Workspace, []Diagnostic, error) {
 	err := filepath.WalkDir(root, func(filename string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return fmt.Errorf("discover Go modules: %w", walkErr)
+		}
+		entryCount++
+		if entryCount > maxEntries {
+			return fmt.Errorf("repository exceeds maximum of %d filesystem entries during module discovery", maxEntries)
 		}
 		if entry.IsDir() {
 			if filename != root && excludedDirectory(entry.Name()) {
@@ -582,9 +590,12 @@ func uniqueModules(modules []Module) []Module {
 }
 
 func readModuleConfig(filename string) ([]byte, error) {
-	info, err := os.Stat(filename)
+	info, err := os.Lstat(filename)
 	if err != nil {
 		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("module configuration is not a regular file")
 	}
 	if info.Size() > maxModuleConfigSize {
 		return nil, fmt.Errorf("module configuration exceeds %d bytes", maxModuleConfigSize)
@@ -594,6 +605,13 @@ func readModuleConfig(filename string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return nil, fmt.Errorf("module configuration changed while opening")
+	}
 	data, err := io.ReadAll(io.LimitReader(file, maxModuleConfigSize+1))
 	if err != nil {
 		return nil, err
