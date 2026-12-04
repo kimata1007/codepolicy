@@ -186,7 +186,7 @@ func TestBuildDataFlowRecordsSSAUsesAndDefinitionsDeterministically(t *testing.T
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
 func Copy(input int) int {
-	value := input
+	value := input + 1
 	return value
 }
 `)
