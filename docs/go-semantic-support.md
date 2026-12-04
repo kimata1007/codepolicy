@@ -79,8 +79,9 @@ known.
 Supported `Close` calls preserve whether the source used `defer` in the Go
 operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
 selected HTTP response-producing calls are also recorded as resource
-acquisitions. When SSA links a unique acquisition value to a release receiver,
-the corresponding `resource.acquire` and `resource.release` facts refer to each
+acquisitions. SSA links a unique acquisition value to a release receiver within
+a function and across statically resolved argument and return edges; the
+corresponding `resource.acquire` and `resource.release` facts refer to each
 other. Direct `sync.Mutex` and `sync.RWMutex` lock/unlock calls are paired by
 receiver identity as `lock.acquire` and `lock.release`; the `lock_mode` fact
 attribute distinguishes `read` and `write` locks. Ambiguous or unresolved

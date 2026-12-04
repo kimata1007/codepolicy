@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-rwmutex-modes",
-      "pull_request": 66,
+      "branch": "codex/i31-interprocedural-resource-pairs",
+      "pull_request": 67,
       "stacked_pull_requests": [
         34,
         35,
@@ -218,7 +218,8 @@
         63,
         64,
         65,
-        66
+        66,
+        67
       ]
     },
     {
