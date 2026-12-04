@@ -221,8 +221,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if operation.File != "" && operation.Line > 0 {
 			location = &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		}
+		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
+		if strings.HasPrefix(operation.Kind, "network.") {
+			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
+			if operation.Destination != "" {
+				codepolicyAttributes["destination"] = operation.Destination
+			}
+		}
 		operationNode := addNodeWithKey("operation", operation.Kind, source, location, map[string]map[string]any{
-			"codepolicy": {"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target},
+			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller},
 		}, evidenceID)
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+source, []string{evidenceID}, nil)
@@ -232,7 +239,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			addEdge("references", operationNode, target, "extracted", "exact", "operation-target:"+source, []string{evidenceID}, nil)
 		}
 		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
-			"codepolicy": {"package": operation.Package, "symbol": operation.Symbol, "target": operation.Target},
+			"codepolicy": codepolicyAttributes,
 		})
 	}
 
@@ -366,6 +373,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	unclassifiedExternalCalls := 0
 	for _, call := range calls.Calls {
 		if call.Resolution == "external" {
+			unclassifiedExternalCalls++
+		}
+	}
+	for _, operation := range semanticOperations {
+		if strings.HasPrefix(operation.Kind, "network.") && operation.DestinationResolution != "exact" {
 			unclassifiedExternalCalls++
 		}
 	}

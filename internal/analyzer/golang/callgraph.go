@@ -3,8 +3,11 @@ package golang
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
+	"net"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -26,13 +29,15 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller     string
-	Target     string
-	Kind       string
-	Resolution string
-	File       string
-	Line       int
-	Column     int
+	Caller                string
+	Target                string
+	Kind                  string
+	Resolution            string
+	File                  string
+	Line                  int
+	Column                int
+	Destination           string
+	DestinationResolution string
 }
 
 type ssaFunctionFlow struct {
@@ -150,6 +155,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Kind, item.Resolution = "dynamic", "unknown"
 						result.Coverage = "partial"
 					}
+					if item.Resolution == "external" {
+						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
+					}
 					result.Calls = append(result.Calls, item)
 					return true
 				})
@@ -204,6 +212,67 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
 	return result
+}
+
+func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target string) (string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	argumentIndex := -1
+	switch packagePath {
+	case "net/http":
+		switch symbol {
+		case "Get", "Head", "Post", "PostForm":
+			argumentIndex = 0
+		case "NewRequest":
+			argumentIndex = 1
+		case "NewRequestWithContext":
+			argumentIndex = 2
+		}
+	case "net":
+		switch {
+		case strings.HasPrefix(symbol, "Dial"):
+			argumentIndex = 1
+		case strings.HasPrefix(symbol, "Listen"):
+			argumentIndex = 1
+		}
+	}
+	if argumentIndex < 0 || argumentIndex >= len(call.Args) {
+		return "", "unknown"
+	}
+	value := ""
+	if typed, ok := info.Types[call.Args[argumentIndex]]; ok && typed.Value != nil && typed.Value.Kind() == constant.String {
+		value = constant.StringVal(typed.Value)
+	}
+	if value == "" {
+		return "", "unknown"
+	}
+	host := networkHost(value)
+	if host == "" {
+		return "", "unknown"
+	}
+	return host, "exact"
+}
+
+func splitQualifiedTarget(target string) (string, string) {
+	index := strings.LastIndexByte(target, '.')
+	if index <= 0 || index == len(target)-1 {
+		return "", ""
+	}
+	return target[:index], target[index+1:]
+}
+
+func networkHost(value string) string {
+	if parsed, err := url.Parse(value); err == nil && parsed.Hostname() != "" {
+		return parsed.Hostname()
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	if !strings.ContainsAny(value, "/?#@") {
+		if parsed, err := url.Parse("https://" + value); err == nil {
+			return parsed.Hostname()
+		}
+	}
+	return ""
 }
 
 // buildSSAEdges supplements syntax-level call sites with CHA targets. SSA gives

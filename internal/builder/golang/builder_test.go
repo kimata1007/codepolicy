@@ -426,6 +426,55 @@ func TestBuildExtractsResolvedGoLibraryOperations(t *testing.T) {
 	}
 }
 
+func TestBuildPreservesNetworkDestinationUncertaintyWithoutURLSecrets(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc Known() { _, _ = http.Get(\"https://api.example.com/v1?token=private\") }\nfunc Dynamic(endpoint string) { _, _ = http.Get(endpoint) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var exact, unknown bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "network.request" {
+			continue
+		}
+		attributes := fact.Attributes["codepolicy"]
+		if attributes["destination"] == "api.example.com" && attributes["destination_resolution"] == "exact" {
+			exact = true
+		}
+		if _, hasDestination := attributes["destination"]; !hasDestination && attributes["destination_resolution"] == "unknown" {
+			unknown = true
+		}
+	}
+	if !exact || !unknown {
+		t.Fatalf("network.request facts = %#v; want sanitized known host and explicit unknown dynamic destination", got.Facts)
+	}
+	encoded, err := model.CanonicalJSON(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private") {
+		t.Fatal("System Model leaked URL query data while retaining destination evidence")
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "semantic_operations" && (coverage.Status != "partial" || coverage.UnresolvedCount == 0) {
+			t.Fatalf("semantic-operation coverage = %#v, want partial coverage with unresolved destination count", coverage)
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
