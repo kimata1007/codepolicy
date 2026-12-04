@@ -257,6 +257,42 @@ func increment(value int) int { return value + 1 }
 	}
 }
 
+func TestBuildDataFlowLinksFunctionLocalFieldStoresAndLoads(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func Copy() string {
+	var record Record
+	record.Name = "value"
+	return record.Name
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	var fieldID string
+	for _, value := range graph.Values {
+		if value.Kind == "field" && value.Function != "" {
+			fieldID = value.ID
+			break
+		}
+	}
+	var stored, loaded bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" && edge.To == fieldID {
+			stored = true
+		}
+		if edge.Kind == "field.load" && edge.From == fieldID {
+			loaded = true
+		}
+	}
+	if fieldID == "" || !stored || !loaded {
+		t.Fatalf("field flow id=%q store=%t load=%t; values=%#v edges=%#v", fieldID, stored, loaded, graph.Values, graph.Edges)
+	}
+}
+
 func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app/app.go", `package app

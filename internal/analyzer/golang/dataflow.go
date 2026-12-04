@@ -8,9 +8,9 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// DataFlowGraph contains SSA value-to-operation and operation-to-value edges.
-// It records intraprocedural def-use relationships without claiming to resolve
-// aliases, field-sensitive state, or interprocedural propagation.
+// DataFlowGraph contains SSA value-to-operation, operation-to-value, and
+// supported interprocedural and local memory-flow edges. It does not claim to
+// resolve arbitrary aliases, heap objects, or path-sensitive memory state.
 type DataFlowGraph struct {
 	Values      []DataFlowValue
 	Edges       []DataFlowEdge
@@ -46,7 +46,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	graph := DataFlowGraph{Coverage: "partial"}
 	graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
 		Code:    "data_flow_interprocedural_unmodeled",
-		Message: "static in-repository arguments and single return values are linked; field aliases, transformations, multiple results, and unresolved dispatch remain incomplete",
+		Message: "static in-repository arguments, single return values, and function-local field loads and stores are linked; heap aliases, transformations, multiple results, and unresolved dispatch remain incomplete",
 	})
 	valueIDsByFunction := make(map[string]map[ssa.Value]string)
 	for _, function := range functions {
@@ -119,6 +119,25 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 						graph.Edges = append(graph.Edges, DataFlowEdge{From: operationID, To: valueID, Kind: "value.definition"})
 					}
 				}
+				switch instruction := instruction.(type) {
+				case *ssa.Store:
+					cellID, ok := localFieldCellID(functionID, instruction.Addr, valueIDs)
+					valueID := valueIDs[instruction.Val]
+					if ok && valueID != "" {
+						addFieldCell(&graph, cellID, functionID, instruction.Addr, function, fset, analysis)
+						graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: "field.store"})
+					}
+				case *ssa.UnOp:
+					if instruction.Op != token.MUL {
+						continue
+					}
+					cellID, ok := localFieldCellID(functionID, instruction.X, valueIDs)
+					resultID := valueIDs[instruction]
+					if ok && resultID != "" {
+						addFieldCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
+						graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: "field.load"})
+					}
+				}
 			}
 		}
 		valueIDsByFunction[functionID] = valueIDs
@@ -184,6 +203,67 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 		return graph.Edges[i].Kind < graph.Edges[j].Kind
 	})
 	return graph
+}
+
+// localFieldCellID identifies a field reached through a function-local
+// allocation. It intentionally refuses global, parameter, and unknown roots:
+// proving their alias identity needs interprocedural points-to analysis.
+func localFieldCellID(functionID string, address ssa.Value, valueIDs map[ssa.Value]string) (string, bool) {
+	switch address := address.(type) {
+	case *ssa.FieldAddr:
+		root, ok := localFieldRootID(functionID, address.X, valueIDs)
+		if !ok {
+			return "", false
+		}
+		return fmt.Sprintf("%s#field:%s:%d", functionID, root, address.Field), true
+	case *ssa.IndexAddr:
+		root, ok := localFieldRootID(functionID, address.X, valueIDs)
+		if !ok {
+			return "", false
+		}
+		index := "*"
+		if constant, ok := address.Index.(*ssa.Const); ok && constant.Value != nil {
+			index = constant.Value.ExactString()
+		}
+		return fmt.Sprintf("%s#index:%s:%s", functionID, root, index), true
+	default:
+		return "", false
+	}
+}
+
+func localFieldRootID(functionID string, value ssa.Value, valueIDs map[ssa.Value]string) (string, bool) {
+	switch value := value.(type) {
+	case *ssa.Alloc:
+		if id := valueIDs[value]; id != "" && !value.Heap {
+			return id, true
+		}
+	case *ssa.FieldAddr:
+		if parent, ok := localFieldCellID(functionID, value, valueIDs); ok {
+			return parent, true
+		}
+	case *ssa.IndexAddr:
+		if parent, ok := localFieldCellID(functionID, value, valueIDs); ok {
+			return parent, true
+		}
+	}
+	return "", false
+}
+
+func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {
+	for _, value := range graph.Values {
+		if value.ID == id {
+			return
+		}
+	}
+	position := fset.Position(address.Pos())
+	file, line := "", 0
+	if position.IsValid() {
+		file, line = relativePathForPosition(analysis, position.Filename), position.Line
+	}
+	if file == "" {
+		file, line = functionSourceLocation(function, fset, analysis)
+	}
+	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: address.Type().String(), File: file, Line: line})
 }
 
 func functionSourceLocation(function *ssa.Function, fset *token.FileSet, analysis Analysis) (string, int) {

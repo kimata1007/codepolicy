@@ -76,13 +76,14 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-interproc-edges",
+      "branch": "codex/i08-local-fields",
       "stacked_pull_requests": [
         34,
         35,
-        36
+        36,
+        37
       ],
-      "pull_request": 36
+      "pull_request": 37
     },
     {
       "id": "I09",
