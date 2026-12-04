@@ -160,6 +160,35 @@ func Missing(callback func()) { callback() }
 	}
 }
 
+func TestBuildCallGraphResolvesOnlySafeNetworkDestinationHosts(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func RequestKnown() { _, _ = http.Get("https://api.example.com/v1?token=private") }
+func RequestDynamic(endpoint string) { _, _ = http.Get(endpoint) }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	var known, dynamic bool
+	for _, call := range calls {
+		if !strings.HasSuffix(call.Target, ".Get") {
+			continue
+		}
+		if strings.Contains(call.Caller, ":function:RequestKnown") {
+			known = call.Destination == "api.example.com" && call.DestinationResolution == "exact"
+		}
+		if strings.Contains(call.Caller, ":function:RequestDynamic") {
+			dynamic = call.Destination == "" && call.DestinationResolution == "unknown"
+		}
+	}
+	if !known || !dynamic {
+		t.Fatalf("network calls = %#v; want exact hostname for constant URL and unknown destination for dynamic URL", calls)
+	}
+}
+
 func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
