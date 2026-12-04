@@ -187,7 +187,7 @@ func SetWorkerRuntimeMemoryLimit(limit uint64) error {
 		return errors.New("invalid worker memory limit")
 	}
 	if err := sandbox.ApplyMemoryLimit(limit); err != nil {
-		return errors.New("unable to enforce worker memory limit")
+		return fmt.Errorf("unable to enforce worker memory limit: %w", err)
 	}
 	debug.SetMemoryLimit(int64(limit * 3 / 4))
 	return nil
