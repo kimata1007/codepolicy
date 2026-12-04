@@ -92,6 +92,7 @@ func Run(service Service, callback func()) {
     _ = func() { helper() }
 }
 func Start() { Run(worker{}, func() { helper() }) }
+func Missing(callback func()) { callback() }
 `)
 	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
 	if err != nil {
@@ -128,6 +129,8 @@ func Start() { Run(worker{}, func() { helper() }) }
 	}
 	foundClosure := false
 	foundInterfaceTarget := false
+	foundResolvedCallback := false
+	foundUnknownCallback := false
 	for _, call := range graph.Calls {
 		if strings.Contains(call.Caller, "#literal:") && strings.Contains(call.Target, "helper") {
 			foundClosure = true
@@ -135,12 +138,24 @@ func Start() { Run(worker{}, func() { helper() }) }
 		if call.Kind == "interface" && strings.Contains(call.Target, "worker.Do") && call.Resolution == "possible" {
 			foundInterfaceTarget = true
 		}
+		if strings.Contains(call.Caller, ":function:Run") && strings.Contains(call.Target, "#literal:") && call.Resolution == "exact" {
+			foundResolvedCallback = true
+		}
+		if strings.Contains(call.Caller, ":function:Missing") && call.Resolution == "unknown" {
+			foundUnknownCallback = true
+		}
 	}
 	if !foundClosure {
 		t.Fatalf("call graph omitted closure body calls: %#v", graph.Calls)
 	}
 	if !foundInterfaceTarget {
 		t.Fatalf("call graph omitted CHA interface targets: %#v", graph.Calls)
+	}
+	if !foundResolvedCallback {
+		t.Fatalf("call graph omitted the statically resolvable function-value target: %#v", graph.Calls)
+	}
+	if !foundUnknownCallback {
+		t.Fatalf("call graph omitted unresolved function-value evidence: %#v", graph.Calls)
 	}
 }
 
