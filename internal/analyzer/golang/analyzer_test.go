@@ -1489,3 +1489,33 @@ func TestBuildDataFlowTracksDirectParameterCallArguments(t *testing.T) {
 		t.Fatalf("direct call argument edges from input=%d, want validator and variadic database call; edges=%#v", matchedCalls, graph.Edges)
 	}
 }
+
+func TestExtractTLSVerificationConfigurations(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", "package app\nimport \"crypto/tls\"\nfunc Unsafe() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\nfunc Safe() *tls.Config { return &tls.Config{InsecureSkipVerify: false} }\nfunc Dynamic(enabled bool) *tls.Config { return &tls.Config{InsecureSkipVerify: enabled} }\nfunc Assigned(config *tls.Config) { config.InsecureSkipVerify = true }\n")
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configurations := ExtractTLSVerificationConfigurations(analysis)
+	if len(configurations) != 4 {
+		t.Fatalf("TLS verification configurations=%#v, want four source settings", configurations)
+	}
+	got := map[string]TLSVerificationConfiguration{}
+	for _, configuration := range configurations {
+		name := strings.TrimPrefix(configuration.Function, "app.go:")
+		got[name] = configuration
+	}
+	if !got["2:function:Unsafe"].Enabled || got["2:function:Unsafe"].Resolution != "exact" {
+		t.Fatalf("unsafe TLS configuration=%#v", got)
+	}
+	if got["3:function:Safe"].Enabled || got["3:function:Safe"].Resolution != "exact" {
+		t.Fatalf("safe TLS configuration=%#v", got)
+	}
+	if got["4:function:Dynamic"].Resolution != "unknown" {
+		t.Fatalf("dynamic TLS configuration=%#v", got)
+	}
+	if !got["5:function:Assigned"].Enabled || got["5:function:Assigned"].Resolution != "exact" {
+		t.Fatalf("assigned TLS configuration=%#v", got)
+	}
+}
