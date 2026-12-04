@@ -189,6 +189,34 @@ func RequestDynamic(endpoint string) { _, _ = http.Get(endpoint) }
 	}
 }
 
+func TestBuildCallGraphExtractsHTTPClientMethodAndPath(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func Request() { _, _ = http.Get("https://api.example.com/v1/items?token=private") }
+func Dynamic(endpoint string) { _, _ = http.Post(endpoint, "application/json", nil) }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var known, dynamic bool
+	for _, call := range BuildCallGraph(analysis).Calls {
+		if !strings.HasSuffix(call.Target, ".Get") && !strings.HasSuffix(call.Target, ".Post") {
+			continue
+		}
+		if strings.Contains(call.Caller, ":function:Request") {
+			known = call.RequestMethod == "GET" && call.RequestPath == "/v1/items" && call.RequestResolution == "exact"
+		}
+		if strings.Contains(call.Caller, ":function:Dynamic") {
+			dynamic = call.RequestMethod == "POST" && call.RequestPath == "" && call.RequestResolution == "unknown"
+		}
+	}
+	if !known || !dynamic {
+		t.Fatalf("HTTP request metadata = %#v; want sanitized exact method/path and unknown dynamic URL", BuildCallGraph(analysis).Calls)
+	}
+}
+
 func TestBuildCallGraphExtractsResolvedNetHTTPRoutes(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
@@ -197,6 +225,8 @@ func listItems(http.ResponseWriter, *http.Request) {}
 func Auth(handler func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) { return handler }
 func Register() {
 	http.HandleFunc("GET /items/{id}", listItems)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /mux", listItems)
 	http.HandleFunc("BREW /coffee", listItems)
 	http.HandleFunc("/converted", http.HandlerFunc(listItems))
 	http.HandleFunc("/wrapped", Auth(listItems))
@@ -209,13 +239,16 @@ func Register() {
 		t.Fatal(err)
 	}
 	calls := BuildCallGraph(analysis).Calls
-	var known, custom, converted, wrapped, dynamic bool
+	var known, methodRoute, custom, converted, wrapped, dynamic bool
 	for _, call := range calls {
 		if call.RouteResolution == "" {
 			continue
 		}
 		if call.RoutePath == "/items/{id}" {
 			known = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RoutePath == "/mux" {
+			methodRoute = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.Target, "ServeMux")
 		}
 		if call.RouteResolution == "unknown" {
 			dynamic = call.RoutePath == "" && call.RouteHandlerResolution == "unknown"
@@ -230,7 +263,7 @@ func Register() {
 			wrapped = call.RouteResolution == "exact" && call.RouteHandlerResolution == "unknown" && call.RouteHandler == ""
 		}
 	}
-	if !known || !custom || !converted || !wrapped || !dynamic {
+	if !known || !methodRoute || !custom || !converted || !wrapped || !dynamic {
 		t.Fatalf("HTTP routes = %#v; want exact constant route and unknown dynamic pattern", calls)
 	}
 }
