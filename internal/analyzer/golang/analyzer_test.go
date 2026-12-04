@@ -453,6 +453,62 @@ func Run() {
 	}
 }
 
+func TestBuildControlFlowDiagnosesDynamicCallsAndKeepsExternalCallsOpaque(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "time"
+func Run(work func()) {
+	work()
+	time.Sleep(time.Millisecond)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	var hasDynamicDiagnostic, hasExternalDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		switch diagnostic.Code {
+		case "control_flow_dynamic_call_unresolved":
+			hasDynamicDiagnostic = true
+		case "control_flow_external_call_unmodeled":
+			hasExternalDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasDynamicDiagnostic || hasExternalDiagnostic {
+		t.Fatalf("call coverage=%q dynamic-diagnostic=%t external-diagnostic=%t; call graph=%#v diagnostics=%#v", graph.Coverage, hasDynamicDiagnostic, hasExternalDiagnostic, callGraph.Calls, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowMarksChannelSchedulingPartial(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run(input <-chan int, output chan<- int) {
+	select {
+	case value := <-input:
+		output <- value
+	default:
+	}
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var hasChannelDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_channel_scheduling_unmodeled" {
+			hasChannelDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasChannelDiagnostic {
+		t.Fatalf("channel coverage=%q diagnostic=%t; diagnostics=%#v", graph.Coverage, hasChannelDiagnostic, graph.Diagnostics)
+	}
+}
+
 func TestBuildControlFlowKeepsProtectedCallUnreachableFromDeniedBranch(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
