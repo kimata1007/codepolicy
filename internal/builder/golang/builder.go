@@ -527,7 +527,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			if fact.Subject == release.node && fact.Kind == release.kind {
 				fact.Related = unique(append(fact.Related, matches[0]))
 			}
-			if fact.Subject == matches[0] && fact.Kind == "resource.acquire" || fact.Subject == matches[0] && fact.Kind == "transaction.begin" {
+			if fact.Subject == matches[0] && (fact.Kind == "resource.acquire" || fact.Kind == "transaction.begin" || fact.Kind == "lock.acquire") {
 				fact.Related = unique(append(fact.Related, release.node))
 			}
 		}
