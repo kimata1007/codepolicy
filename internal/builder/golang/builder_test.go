@@ -991,6 +991,48 @@ func TestBuildLinksMutexLockAndUnlockByReceiver(t *testing.T) {
 	}
 }
 
+func TestBuildLinksMutexLockAndUnlockAcrossStaticCalls(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc acquire(mu *sync.Mutex) { mu.Lock() }\nfunc release(mu *sync.Mutex) { mu.Unlock() }\nfunc Run(mu *sync.Mutex) { acquire(mu); release(mu) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var acquire, release *model.Fact
+	for index := range got.Facts {
+		fact := &got.Facts[index]
+		switch fact.Kind {
+		case "lock.acquire":
+			acquire = fact
+		case "lock.release":
+			release = fact
+		}
+	}
+	if acquire == nil || release == nil {
+		t.Fatalf("lock facts missing: %#v", got.Facts)
+	}
+	if !contains(acquire.Related, release.Subject) || !contains(release.Related, acquire.Subject) {
+		t.Fatalf("interprocedural lock facts are not linked: acquire=%#v release=%#v", acquire, release)
+	}
+	for _, fact := range []*model.Fact{acquire, release} {
+		if fact.Attributes["codepolicy"]["release_guarantee"] != nil {
+			t.Fatalf("cross-function lock pair should not receive a local CFG guarantee: %#v", fact)
+		}
+	}
+}
+
 func TestBuildMatchesRWMutexUnlockByLockMode(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
