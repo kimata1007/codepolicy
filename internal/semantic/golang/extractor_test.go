@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"strings"
 	"testing"
 
 	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
@@ -21,9 +22,9 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 		{Caller: "timeout", Target: "context.WithTimeout", Resolution: "external", File: "http.go", Line: 30, Column: 18, DurationNanos: 3000000000, DurationResolution: "exact"},
 	}
 	got := Extract(calls)
-	want := map[string]int{"database.read": 2, "database.write": 2, "network.request": 1, "log.write": 1, "process.exec": 1, "cache.read": 1, "cache.write": 1, "resource.release": 1, "reliability.timeout": 1}
-	if len(got) != 11 {
-		t.Fatalf("Extract() returned %#v, want 11 operations", got)
+	want := map[string]int{"database.read": 2, "database.write": 2, "network.request": 1, "log.write": 1, "process.exec": 1, "cache.read": 1, "cache.write": 1, "resource.release": 1, "resource.acquire": 2, "reliability.timeout": 1}
+	if len(got) != 13 {
+		t.Fatalf("Extract() returned %#v, want 13 operations", got)
 	}
 	for index, operation := range got {
 		if want[operation.Kind] == 0 {
@@ -70,12 +71,43 @@ func TestExtractRecognizesDatabaseTransactionBoundaries(t *testing.T) {
 	}
 	got := Extract(calls)
 	want := map[string]int{"transaction.begin": 3, "transaction.commit": 2, "transaction.rollback": 1}
-	if len(got) != 6 {
-		t.Fatalf("Extract() returned %#v, want 6 resolved transaction operations", got)
+	transactionCount := 0
+	for _, operation := range got {
+		if !strings.HasPrefix(operation.Kind, "transaction.") {
+			continue
+		}
+		transactionCount++
+		if want[operation.Kind] == 0 {
+			t.Fatalf("unexpected transaction operation %#v", operation)
+		}
+		want[operation.Kind]--
+	}
+	for kind, count := range want {
+		if count != 0 {
+			t.Errorf("%s count = %d, want 0", kind, count)
+		}
+	}
+	if transactionCount != 6 {
+		t.Fatalf("Extract() returned %d transaction operations, want 6: %#v", transactionCount, got)
+	}
+}
+
+func TestExtractAddsResourceAcquisitionFactsForHandleProducingCalls(t *testing.T) {
+	calls := []goanalyzer.Call{
+		{Target: "os.Open", Resolution: "external", File: "file.go", Line: 3, Column: 16},
+		{Target: "database/sql.Open", Resolution: "external", File: "db.go", Line: 4, Column: 17},
+		{Target: "database/sql.QueryContext", Resolution: "external", File: "db.go", Line: 8, Column: 14},
+		{Target: "net.DialTimeout", Resolution: "external", File: "net.go", Line: 6, Column: 10},
+		{Target: "net/http.Do", Resolution: "external", File: "http.go", Line: 9, Column: 18},
+	}
+	got := Extract(calls)
+	want := map[string]int{
+		"file.read": 1, "resource.acquire": 5, "database.read": 1,
+		"network.connect": 1, "network.request": 1,
 	}
 	for _, operation := range got {
 		if want[operation.Kind] == 0 {
-			t.Fatalf("unexpected transaction operation %#v", operation)
+			t.Fatalf("unexpected operation %#v", operation)
 		}
 		want[operation.Kind]--
 	}

@@ -703,6 +703,47 @@ func TestBuildPreservesDeferredResourceReleaseAndPartialCoverage(t *testing.T) {
 	}
 }
 
+func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"os\"\nfunc OpenFile(path string) { file, _ := os.Open(path); if file != nil { defer file.Close() } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	want := map[string]int{"file.read": 1, "resource.acquire": 1, "resource.release": 1}
+	for _, fact := range got.Facts {
+		if _, ok := want[fact.Kind]; !ok {
+			continue
+		}
+		if fact.Provenance != "extracted" || len(fact.EvidenceIDs) == 0 {
+			t.Fatalf("resource operation fact lost evidence: %#v", fact)
+		}
+		want[fact.Kind]--
+	}
+	for kind, count := range want {
+		if count != 0 {
+			t.Errorf("%s count = %d, want 0", kind, count)
+		}
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "resource_state" && (coverage.Status != "partial" || coverage.UnresolvedCount != 2) {
+			t.Fatalf("resource-state coverage = %#v, want partial with unpaired acquire/release", coverage)
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
