@@ -1,7 +1,9 @@
 package evaluator
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -24,7 +26,16 @@ import rego.v1
 result := {"violations": [], "unknowns": []}`), evaluatorModel(), DefaultLimits(), DefaultWorkerMemoryLimit,
 	)
 	if got.Status != StatusPass {
-		t.Fatalf("EvaluateIsolated() = %#v, want PASS", got)
+		request, _ := json.Marshal(WorkerRequest{Policy: evaluatorPolicy(`package codepolicy.test
+import rego.v1
+result := {"violations": [], "unknowns": []}`), System: evaluatorModel(), Limits: DefaultLimits(), MemoryLimit: DefaultWorkerMemoryLimit})
+		command := exec.Command(workerPath)
+		command.Stdin = bytes.NewReader(request)
+		command.Env = append(command.Environ(), workerMemoryLimitEnv+"=536870912")
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		_ = command.Run()
+		t.Fatalf("EvaluateIsolated() = %#v, want PASS; worker stderr: %s", got, stderr.String())
 	}
 }
 
