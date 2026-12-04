@@ -147,7 +147,24 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 							graph.Edges = append(graph.Edges, DataFlowEdge{From: sourceID, To: resultID, Kind: "value.merge"})
 						}
 					}
-				case *ssa.BinOp, *ssa.Convert, *ssa.ChangeType, *ssa.ChangeInterface, *ssa.MakeInterface, *ssa.TypeAssert, *ssa.Slice, *ssa.Field, *ssa.Index, *ssa.Lookup, *ssa.Extract:
+				case *ssa.UnOp:
+					if instruction.Op == token.MUL {
+						cellIDs := localFieldCellIDs(functionID, instruction.X, valueIDs, localPointerAliases)
+						resultID := valueIDs[instruction]
+						if resultID != "" {
+							for _, cellID := range cellIDs {
+								addDataFlowCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
+								kind := "field.load"
+								if strings.Contains(cellID, "#memory:") {
+									kind = "memory.load"
+								}
+								graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: kind})
+							}
+						}
+					} else {
+						addSSAValueTransformation(&graph, instruction, valueIDs)
+					}
+				case *ssa.BinOp, *ssa.Convert, *ssa.ChangeType, *ssa.ChangeInterface, *ssa.MakeInterface, *ssa.TypeAssert, *ssa.Slice, *ssa.Field, *ssa.Index, *ssa.Lookup, *ssa.Extract, *ssa.Call:
 					addSSAValueTransformation(&graph, instruction, valueIDs)
 				case *ssa.Store:
 					cellIDs := localFieldCellIDs(functionID, instruction.Addr, valueIDs, localPointerAliases)
@@ -160,22 +177,6 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 								kind = "memory.store"
 							}
 							graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: kind})
-						}
-					}
-				case *ssa.UnOp:
-					if instruction.Op != token.MUL {
-						continue
-					}
-					cellIDs := localFieldCellIDs(functionID, instruction.X, valueIDs, localPointerAliases)
-					resultID := valueIDs[instruction]
-					if resultID != "" {
-						for _, cellID := range cellIDs {
-							addDataFlowCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
-							kind := "field.load"
-							if strings.Contains(cellID, "#memory:") {
-								kind = "memory.load"
-							}
-							graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: kind})
 						}
 					}
 				}
@@ -344,6 +345,10 @@ func addSSAValueTransformation(graph *DataFlowGraph, instruction ssa.Instruction
 	}
 	for _, operand := range instruction.Operands(nil) {
 		if operand == nil || *operand == nil {
+			continue
+		}
+		switch (*operand).(type) {
+		case *ssa.Function, *ssa.Builtin:
 			continue
 		}
 		if sourceID := valueIDs[*operand]; sourceID != "" {
