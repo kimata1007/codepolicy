@@ -2,6 +2,7 @@ package golang
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
 	"sort"
@@ -182,6 +183,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 				}
 			}
 		}
+		appendDirectParameterCallArguments(&graph, function, functionID, analysis, valueIDs)
 		valueIDsByFunction[functionID] = valueIDs
 	}
 	for _, caller := range functions {
@@ -350,6 +352,70 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	return graph
 }
 
+// appendDirectParameterCallArguments records source-level call arguments that
+// are a direct identifier reference to one of the containing function's
+// parameters. This preserves the identity proof for variadic calls, whose SSA
+// lowering may package arguments into a slice and otherwise hide the direct
+// source argument from a call's operand list.
+func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Function, functionID string, analysis Analysis, valueIDs map[ssa.Value]string) {
+	syntax, ok := function.Syntax().(*ast.FuncDecl)
+	if !ok || syntax.Body == nil || function.Pkg == nil || function.Pkg.Pkg == nil {
+		return
+	}
+	var sourcePackage *Package
+	for index := range analysis.Packages {
+		if analysis.Packages[index].ImportPath == function.Pkg.Pkg.Path() {
+			sourcePackage = &analysis.Packages[index]
+			break
+		}
+	}
+	if sourcePackage == nil || sourcePackage.typeInfo == nil {
+		return
+	}
+	parameters := make(map[types.Object]string, len(function.Params))
+	for _, parameter := range function.Params {
+		if object := parameter.Object(); object != nil {
+			if id := valueIDs[parameter]; id != "" {
+				parameters[object] = id
+			}
+		}
+	}
+	if len(parameters) == 0 {
+		return
+	}
+	operations := make(map[token.Pos]string)
+	for _, block := range function.Blocks {
+		for instructionIndex, instruction := range block.Instrs {
+			if _, ok := instruction.(*ssa.Call); ok {
+				operations[instruction.Pos()] = fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, instructionIndex)
+			}
+		}
+	}
+	ast.Inspect(syntax.Body, func(node ast.Node) bool {
+		if _, nested := node.(*ast.FuncLit); nested {
+			return false
+		}
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		operationID := operations[call.Pos()]
+		if operationID == "" {
+			return true
+		}
+		for _, argument := range call.Args {
+			identifier, ok := argument.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			parameterID := parameters[sourcePackage.typeInfo.Uses[identifier]]
+			if parameterID != "" {
+				graph.Edges = append(graph.Edges, DataFlowEdge{From: parameterID, To: operationID, Kind: "direct_call_argument"})
+			}
+		}
+		return true
+	})
+}
 func addSSAValueTransformation(graph *DataFlowGraph, instruction ssa.Instruction, valueIDs map[ssa.Value]string) {
 	result, ok := instruction.(ssa.Value)
 	if !ok {
