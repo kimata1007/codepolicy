@@ -382,9 +382,8 @@ func TestSEC05FromGoSource(t *testing.T) {
 	}{
 		{
 			name: "validated external value reaches database update",
-			body: `type inputError string
-func (inputError) Error() string { return "invalid" }
-func ValidateInput(input string) error { if input == "" { return inputError("empty") }; return nil }
+			body: `var validationFailure error
+func ValidateInput(input string) error { if input == "" { return validationFailure }; return nil }
 func Update(input string, db *sql.DB, ctx context.Context) error {
 	if err := ValidateInput(input); err != nil {
 		return err
@@ -405,9 +404,8 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 		},
 		{
 			name: "unchecked validation result is unknown",
-			body: `type inputError string
-func (inputError) Error() string { return "invalid" }
-func ValidateInput(input string) error { if input == "" { return inputError("empty") }; return nil }
+			body: `var validationFailure error
+func ValidateInput(input string) error { if input == "" { return validationFailure }; return nil }
 func Update(input string, db *sql.DB, ctx context.Context) error {
 	_ = ValidateInput(input)
 	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
@@ -418,9 +416,8 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 		},
 		{
 			name: "validation call checks a different value",
-			body: `type inputError string
-func (inputError) Error() string { return "invalid" }
-func ValidateInput(input string) error { if input == "" { return inputError("empty") }; return nil }
+			body: `var validationFailure error
+func ValidateInput(input string) error { if input == "" { return validationFailure }; return nil }
 func Update(input string, db *sql.DB, ctx context.Context) error {
 	if err := ValidateInput("fixed"); err != nil {
 		return err
