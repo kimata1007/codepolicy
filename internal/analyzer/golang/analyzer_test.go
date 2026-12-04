@@ -424,6 +424,31 @@ func ReadName() string { return NewRecord().Name }
 	}
 }
 
+func TestBuildDataFlowLinksClosureCaptureValues(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func ReadCaptured(input string) string {
+	read := func() string { return input }
+	return read()
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	kinds := map[string]string{}
+	for _, value := range graph.Values {
+		kinds[value.ID] = value.Kind
+	}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "closure.capture" && kinds[edge.From] == "parameter" && kinds[edge.To] == "free_variable" {
+			return
+		}
+	}
+	t.Fatalf("closure data-flow edges=%#v values=%#v, want captured parameter-to-free-variable edge", graph.Edges, graph.Values)
+}
+
 func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
