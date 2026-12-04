@@ -8,7 +8,6 @@ import (
 
 	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
 	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
-	gosemantic "github.com/kimata1007/codepolicy/internal/semantic/golang"
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
 
@@ -1146,58 +1145,9 @@ func TestBuildLinksMutexLockAndUnlockAcrossStaticCalls(t *testing.T) {
 	if !contains(acquire.Related, release.Subject) || !contains(release.Related, acquire.Subject) {
 		t.Fatalf("interprocedural lock facts are not linked: acquire=%#v release=%#v", acquire, release)
 	}
-	var acquireOperation, releaseOperation handleOperationNode
-	for _, operation := range gosemantic.Extract(goanalyzer.BuildCallGraph(analysis).Calls) {
-		if operation.Kind != "lock.acquire" && operation.Kind != "lock.release" {
-			continue
-		}
-		node := handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, callKind: operation.CallKind}
-		if operation.Kind == "lock.acquire" {
-			acquireOperation = node
-		} else {
-			releaseOperation = node
-		}
-	}
-	callGraph := goanalyzer.BuildCallGraph(analysis)
-	controlFlow := goanalyzer.BuildControlFlow(analysis, callGraph)
-	acquireFunction := strings.SplitN(acquireOperation.ssaID, "#ssa:", 2)[0]
-	releaseFunction := strings.SplitN(releaseOperation.ssaID, "#ssa:", 2)[0]
-	var acquireCall, releaseCall goanalyzer.Call
-	var callSites []goanalyzer.Call
-	for _, call := range callGraph.Calls {
-		if call.Target == acquireFunction {
-			acquireCall = call
-			callSites = append(callSites, call)
-		} else if call.Target == releaseFunction {
-			releaseCall = call
-			callSites = append(callSites, call)
-		}
-	}
-	callerPathsProven := false
-	if len(callSites) == 2 && acquireCall.Caller == releaseCall.Caller {
-		callerPathsProven = handleReleaseOnAllReturns(
-			handleOperationNode{ssaID: acquireCall.SSAOperationID},
-			handleOperationNode{ssaID: releaseCall.SSAOperationID},
-			controlFlow,
-			callGraph.Calls,
-			goanalyzer.BuildDataFlow(analysis, callGraph),
-		)
-	}
-	callerBlocks := make([]goanalyzer.ControlFlowBlock, 0)
-	callerEdges := make([]goanalyzer.ControlFlowEdge, 0)
-	for _, block := range controlFlow.Blocks {
-		if block.Function == acquireCall.Caller && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
-			callerBlocks = append(callerBlocks, block)
-		}
-	}
-	for _, edge := range controlFlow.Edges {
-		if strings.HasPrefix(edge.From, acquireCall.Caller+"#ssa:") || strings.HasPrefix(edge.To, acquireCall.Caller+"#ssa:") {
-			callerEdges = append(callerEdges, edge)
-		}
-	}
 	for _, fact := range []*model.Fact{acquire, release} {
 		if fact.Attributes["codepolicy"]["release_guarantee"] != "all_exit_paths" {
-			t.Fatalf("cross-function lock pair lacks its interprocedural guarantee: fact=%#v acquire_op=%#v release_op=%#v call_sites=%#v acquire_paths=%t release_paths=%t caller_paths=%t caller_blocks=%#v caller_edges=%#v cfg_functions=%#v", fact, acquireOperation, releaseOperation, callSites, allFunctionPathsReachOperation(acquireFunction, acquireOperation.ssaID, controlFlow, callGraph.Calls), allFunctionPathsReachOperation(releaseFunction, releaseOperation.ssaID, controlFlow, callGraph.Calls), callerPathsProven, callerBlocks, callerEdges, controlFlow.Functions)
+			t.Fatalf("cross-function lock pair lacks its interprocedural guarantee: %#v", fact)
 		}
 	}
 }
