@@ -76,9 +76,11 @@ unpaired boundary contributes to its unresolved count.
 Supported `Close` calls preserve whether the source used `defer` in the Go
 operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
 selected HTTP response-producing calls are also recorded as resource
-acquisitions. The model does not yet link a release to its acquisition or prove
-release on every exit path, so `resource_state` coverage remains partial and
-each unpaired acquisition or release contributes to its unresolved count.
+acquisitions. When SSA links a unique acquisition value to a release receiver,
+the corresponding `resource.acquire` and `resource.release` facts refer to each
+other. Ambiguous or unresolved aliases remain unlinked. The analyzer does not
+yet prove release on every exit path, so `resource_state` coverage remains
+partial even when a handle pair is known.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
