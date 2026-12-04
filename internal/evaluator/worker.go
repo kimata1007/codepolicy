@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator/sandbox"
 	"github.com/kimata1007/codepolicy/internal/manifest"
@@ -74,7 +75,47 @@ func EvaluateIsolated(ctx context.Context, workerPath string, policy manifest.Po
 	command.Stdout = output
 	command.Stderr = io.Discard
 	command.Env = append(os.Environ(), fmt.Sprintf("%s=%d", workerMemoryLimitEnv, memoryLimit))
-	if err := command.Run(); err != nil {
+	if err := command.Start(); err != nil {
+		result.Error = "isolated policy evaluation failed"
+		return result
+	}
+	wait := make(chan error, 1)
+	go func() { wait <- command.Wait() }()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	var runErr error
+	for {
+		select {
+		case runErr = <-wait:
+			goto workerFinished
+		case <-workerContext.Done():
+			_ = command.Process.Kill()
+			<-wait
+			if errors.Is(workerContext.Err(), context.DeadlineExceeded) {
+				result.Error = "isolated policy evaluation exceeded its time limit"
+			} else {
+				result.Error = "isolated policy evaluation was canceled"
+			}
+			return result
+		case <-ticker.C:
+			exceeded, monitorErr := sandbox.ProcessMemoryExceeded(command.Process.Pid, memoryLimit)
+			if monitorErr != nil {
+				_ = command.Process.Kill()
+				<-wait
+				result.Error = "unable to monitor isolated evaluator memory"
+				return result
+			}
+			if exceeded {
+				_ = command.Process.Kill()
+				<-wait
+				result.Error = "isolated policy evaluation exceeded its memory limit"
+				return result
+			}
+		}
+	}
+
+workerFinished:
+	if runErr != nil {
 		if errors.Is(workerContext.Err(), context.DeadlineExceeded) {
 			result.Error = "isolated policy evaluation exceeded its time limit"
 		} else {
