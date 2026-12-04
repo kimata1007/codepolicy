@@ -343,6 +343,18 @@ type ssaFunctionContext struct {
 	Exits    []string
 }
 
+type ssaContextDeferredCall struct {
+	Site   ssaContextCallSite
+	Callee *ssaFunctionContext
+}
+
+type ssaDeferredRunPlan struct {
+	Node          string
+	Continuations []string
+	Calls         []ssaContextDeferredCall
+	ExactOrder    bool
+}
+
 func appendContextSensitiveCalls(
 	result *ControlFlowGraph,
 	calls CallGraph,
@@ -435,7 +447,7 @@ func appendContextSensitiveCalls(
 	}
 	for cursor := 0; cursor < len(queue); cursor++ {
 		context := contexts[queue[cursor]]
-		deferred := make([]*ssaFunctionContext, 0)
+		deferred := make([]ssaContextDeferredCall, 0)
 		for _, site := range callSitesByCaller[context.Function] {
 			callerNode := context.Blocks[site.BlockID]
 			if callerNode == "" {
@@ -450,7 +462,7 @@ func appendContextSensitiveCalls(
 				}
 				callee := contextForCall(site.Call.Target, site.BlockID, context, createContext, appendDiagnostic)
 				if callee != nil {
-					deferred = append(deferred, callee)
+					deferred = append(deferred, ssaContextDeferredCall{Site: site, Callee: callee})
 				}
 			case "go":
 				appendDiagnostic("control_flow_goroutine_interleaving_unmodeled", site.Call.File, "goroutine scheduling and interleavings are not modeled", site.BlockID)
@@ -487,33 +499,131 @@ func appendContextSensitiveCalls(
 			appendDiagnostic("control_flow_defer_run_unmapped", "", "deferred calls have no mapped RunDefers instruction", context.Key)
 			continue
 		}
+		plans := make([]ssaDeferredRunPlan, 0, len(runs))
 		for _, runID := range runs {
 			runNode := context.Blocks[runID]
 			if runNode == "" {
 				appendDiagnostic("control_flow_defer_run_unmapped", "", "a RunDefers instruction has no block in its function context", context.Key+runID)
 				continue
 			}
-			result.Edges = removeControlFlowOutgoingEdges(result.Edges, runNode)
-			for _, callee := range deferred {
-				result.Edges = append(result.Edges, ControlFlowEdge{From: runNode, To: callee.Entry, Kind: "defer.target"})
+			plan := ssaDeferredRunPlan{Node: runNode, ExactOrder: true}
+			for _, next := range deferRunContinuations[runID] {
+				if continuation := context.Blocks[next]; continuation != "" {
+					plan.Continuations = append(plan.Continuations, continuation)
+				}
 			}
-			for _, callee := range deferred {
-				for _, exit := range callee.Exits {
-					for _, next := range deferRunContinuations[runID] {
-						if continuation := context.Blocks[next]; continuation != "" {
+			for _, deferredCall := range deferred {
+				registration := context.Blocks[deferredCall.Site.BlockID]
+				if registration == "" || !controlFlowPathExists(result.Edges, registration, runNode, "") {
+					continue
+				}
+				plan.Calls = append(plan.Calls, deferredCall)
+				if controlFlowPathExistsAvoiding(result.Edges, context.Entry, runNode, registration) ||
+					controlFlowNodeRepeats(result.Edges, registration) {
+					plan.ExactOrder = false
+				}
+			}
+			if len(plan.Calls) > 0 {
+				sort.Slice(plan.Calls, func(i, j int) bool {
+					left, right := plan.Calls[i].Site.Call, plan.Calls[j].Site.Call
+					if left.File != right.File {
+						return left.File < right.File
+					}
+					if left.Line != right.Line {
+						return left.Line < right.Line
+					}
+					if left.Column != right.Column {
+						return left.Column < right.Column
+					}
+					return plan.Calls[i].Site.BlockID < plan.Calls[j].Site.BlockID
+				})
+				plans = append(plans, plan)
+			}
+		}
+		for _, plan := range plans {
+			result.Edges = removeControlFlowOutgoingEdges(result.Edges, plan.Node)
+			if plan.ExactOrder {
+				for index := len(plan.Calls) - 1; index >= 0; index-- {
+					callee := plan.Calls[index].Callee
+					if index == len(plan.Calls)-1 {
+						result.Edges = append(result.Edges, ControlFlowEdge{From: plan.Node, To: callee.Entry, Kind: "defer.target"})
+					}
+					for _, exit := range callee.Exits {
+						if index > 0 {
+							previous := plan.Calls[index-1].Callee
+							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: previous.Entry, Kind: "defer.return"})
+							continue
+						}
+						for _, continuation := range plan.Continuations {
 							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: continuation, Kind: "defer.return"})
 						}
 					}
-					for _, other := range deferred {
-						if other.Key != callee.Key {
-							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: other.Entry, Kind: "defer.return"})
+				}
+				continue
+			}
+			for _, deferredCall := range plan.Calls {
+				result.Edges = append(result.Edges, ControlFlowEdge{From: plan.Node, To: deferredCall.Callee.Entry, Kind: "defer.target"})
+			}
+			for _, deferredCall := range plan.Calls {
+				for _, exit := range deferredCall.Callee.Exits {
+					for _, continuation := range plan.Continuations {
+						result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: continuation, Kind: "defer.return"})
+					}
+					for _, other := range plan.Calls {
+						if other.Callee.Key != deferredCall.Callee.Key {
+							result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: other.Callee.Entry, Kind: "defer.return"})
 						}
 					}
 				}
 			}
-			appendDiagnostic("control_flow_defer_execution_approximate", "", "deferred targets are connected at RunDefers without tracking conditional registration or LIFO stack state", context.Key+runID)
+			appendDiagnostic("control_flow_defer_execution_approximate", "", "conditional registration or repeated loop registration prevents exact defer ordering", context.Key+plan.Node)
 		}
 	}
+}
+
+func controlFlowPathExists(edges []ControlFlowEdge, from, to, avoid string) bool {
+	if from == "" || to == "" || from == avoid {
+		return false
+	}
+	if from == to {
+		return true
+	}
+	adjacency := make(map[string][]string)
+	for _, edge := range edges {
+		if edge.From == avoid || edge.To == avoid {
+			continue
+		}
+		adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+	}
+	seen := map[string]bool{from: true}
+	queue := []string{from}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, next := range adjacency[current] {
+			if next == to {
+				return true
+			}
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	return false
+}
+
+func controlFlowPathExistsAvoiding(edges []ControlFlowEdge, from, to, avoid string) bool {
+	return controlFlowPathExists(edges, from, to, avoid)
+}
+
+func controlFlowNodeRepeats(edges []ControlFlowEdge, node string) bool {
+	for _, edge := range edges {
+		if edge.From == node && controlFlowPathExists(edges, edge.To, node, "") {
+			return true
+		}
+	}
+	return false
 }
 
 func contextForCall(

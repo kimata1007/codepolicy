@@ -274,8 +274,10 @@ func flush() {}
 	}
 	callGraph := BuildCallGraph(analysis)
 	graph := BuildControlFlow(analysis, callGraph)
-	if graph.Coverage != "partial" {
-		t.Fatalf("coverage = %q, want partial while defer stack state remains approximate; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_defer_execution_approximate" {
+			t.Fatalf("unconditional defer was marked approximate: %#v", graph.Diagnostics)
+		}
 	}
 	if len(graph.Functions) != 3 {
 		t.Fatalf("functions = %#v, want Run, flush, and one function literal", graph.Functions)
@@ -283,7 +285,7 @@ func flush() {}
 	if len(graph.Edges) == 0 {
 		t.Fatal("control-flow graph has no edges")
 	}
-	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer bool
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn bool
 	for _, function := range graph.Functions {
 		if strings.Contains(function.ID, "#literal:") {
 			hasLiteral = true
@@ -319,13 +321,104 @@ func flush() {}
 			hasDeferReturn = true
 		}
 	}
-	for _, diagnostic := range graph.Diagnostics {
-		if diagnostic.Code == "control_flow_defer_execution_approximate" {
-			hasApproximateDefer = true
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasDeferRun || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasDeferTarget || !hasDeferReturn || len(graph.CallSites) == 0 {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t defer-run=%t literal=%t call-target=%t call-return=%t defer-target=%t defer-return=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, graph.CallSites, graph.Blocks, graph.Edges)
+	}
+}
+
+func TestBuildControlFlowExecutesDefersInLIFOOrder(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run() {
+	defer first()
+	defer second()
+}
+func first() {}
+func second() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	functions := map[string]string{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		if declaration.Kind == "function" {
+			functions[declaration.Name] = declaration.ID
 		}
 	}
-	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasDeferRun || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasDeferTarget || !hasDeferReturn || !hasApproximateDefer || len(graph.CallSites) == 0 {
-		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t defer-run=%t literal=%t call-target=%t call-return=%t defer-target=%t defer-return=%t partial-defer=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, hasApproximateDefer, graph.CallSites, graph.Blocks, graph.Edges)
+	blocks := map[string]ControlFlowBlock{}
+	var runDefers string
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+		if block.Function == functions["Run"] && block.Kind == "ssa.RunDefers" {
+			runDefers = block.ID
+		}
+	}
+	if runDefers == "" {
+		t.Fatalf("missing RunDefers block: %#v", graph.Blocks)
+	}
+	var firstEntry, secondEntry string
+	for _, edge := range graph.Edges {
+		if edge.From == runDefers && edge.Kind == "defer.target" && blocks[edge.To].Function == functions["second"] {
+			secondEntry = edge.To
+		}
+		if edge.Kind == "defer.return" && blocks[edge.From].Function == functions["second"] && blocks[edge.To].Function == functions["first"] {
+			firstEntry = edge.To
+		}
+	}
+	if firstEntry == "" || secondEntry == "" {
+		t.Fatalf("defer targets from RunDefers = first:%q second:%q; edges=%#v", firstEntry, secondEntry, graph.Edges)
+	}
+	var secondReturnsToFirst, firstReturnsToCaller bool
+	for _, edge := range graph.Edges {
+		if edge.Kind != "defer.return" {
+			continue
+		}
+		from, to := blocks[edge.From], blocks[edge.To]
+		if from.Function == functions["second"] && edge.To == firstEntry {
+			secondReturnsToFirst = true
+		}
+		if from.Function == functions["first"] && to.Function == functions["Run"] {
+			firstReturnsToCaller = true
+		}
+	}
+	if !secondReturnsToFirst || !firstReturnsToCaller {
+		t.Fatalf("defer return order is not LIFO: second-to-first=%t first-to-caller=%t edges=%#v", secondReturnsToFirst, firstReturnsToCaller, graph.Edges)
+	}
+	if graph.Coverage != "complete" {
+		t.Fatalf("coverage = %q; diagnostics = %#v, want complete for unconditional non-loop defers", graph.Coverage, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowMarksConditionalDeferRegistrationPartial(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run(enabled bool) {
+	if enabled {
+		defer flush()
+	}
+}
+func flush() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var hasTarget, hasApproximateDiagnostic bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "defer.target" {
+			hasTarget = true
+		}
+	}
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_defer_execution_approximate" {
+			hasApproximateDiagnostic = true
+		}
+	}
+	if !hasTarget || !hasApproximateDiagnostic || graph.Coverage != "partial" {
+		t.Fatalf("conditional defer coverage=%q, target=%t diagnostic=%t; diagnostics=%#v edges=%#v", graph.Coverage, hasTarget, hasApproximateDiagnostic, graph.Diagnostics, graph.Edges)
 	}
 }
 
