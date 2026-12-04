@@ -177,22 +177,37 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					}
 				}
 				callResult, isValue := instruction.(ssa.Value)
-				if !isValue || callee.Signature == nil || callee.Signature.Results().Len() != 1 {
+				if !isValue || callee.Signature == nil {
 					continue
 				}
-				to := callerValueIDs[callResult]
-				if to == "" {
+				resultCount := callee.Signature.Results().Len()
+				if resultCount == 0 {
 					continue
+				}
+				destinations := make([]string, resultCount)
+				if resultCount == 1 {
+					destinations[0] = callerValueIDs[callResult]
+				} else {
+					for _, callerBlock := range caller.Blocks {
+						for _, callerInstruction := range callerBlock.Instrs {
+							extract, ok := callerInstruction.(*ssa.Extract)
+							if ok && extract.Tuple == callResult && extract.Index >= 0 && extract.Index < resultCount {
+								destinations[extract.Index] = callerValueIDs[extract]
+							}
+						}
+					}
 				}
 				for _, returnBlock := range callee.Blocks {
 					for _, returnInstruction := range returnBlock.Instrs {
 						ret, ok := returnInstruction.(*ssa.Return)
-						if !ok || len(ret.Results) != 1 {
+						if !ok || len(ret.Results) != resultCount {
 							continue
 						}
-						from := calleeValueIDs[ret.Results[0]]
-						if from != "" {
-							graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "return"})
+						for resultIndex, result := range ret.Results {
+							from, to := calleeValueIDs[result], destinations[resultIndex]
+							if from != "" && to != "" {
+								graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "return"})
+							}
 						}
 					}
 				}
