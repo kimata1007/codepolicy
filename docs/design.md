@@ -118,7 +118,7 @@ CLI / CI / Reports
 
 ## 6. System Model
 
-System Model はポリシー評価に必要な事実の集合であり、言語固有の AST をそのまま公開するものではない。公開 API としてスキーマをバージョン管理する。v0.1 の具体的な JSON 契約は[System Model 仕様](system-model.md)と[JSON Schema](../schemas/system-model-0.1.schema.json)で定義する。
+System Model はポリシー評価に必要な事実の集合であり、言語固有の AST をそのまま公開するものではない。公開 API としてスキーマをバージョン管理する。
 
 | 要素 | 内容 |
 |---|---|
