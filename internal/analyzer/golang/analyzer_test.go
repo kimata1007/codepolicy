@@ -189,6 +189,39 @@ func RequestDynamic(endpoint string) { _, _ = http.Get(endpoint) }
 	}
 }
 
+func TestBuildCallGraphExtractsResolvedNetHTTPRoutes(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func listItems(http.ResponseWriter, *http.Request) {}
+func Register() {
+	http.HandleFunc("GET /items/{id}", listItems)
+	pattern := "/dynamic"
+	http.HandleFunc(pattern, listItems)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	var known, dynamic bool
+	for _, call := range calls {
+		if call.RouteResolution == "" {
+			continue
+		}
+		if call.RoutePath == "/items/{id}" {
+			known = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RouteResolution == "unknown" {
+			dynamic = call.RoutePath == "" && call.RouteHandlerResolution == "unknown"
+		}
+	}
+	if !known || !dynamic {
+		t.Fatalf("HTTP routes = %#v; want exact constant route and unknown dynamic pattern", calls)
+	}
+}
+
 func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
