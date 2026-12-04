@@ -765,12 +765,19 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 		name           string
 		source         string
 		wantGuarantee  bool
+		wantReleaseSet bool
 		wantUnresolved int
 	}{
 		{
 			name:          "unconditional defer",
 			source:        `package app; import "os"; func Run(path string) { file, _ := os.Open(path); defer file.Close() }`,
 			wantGuarantee: true,
+		},
+		{
+			name:           "alternative releases cover both branches",
+			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { _ = file.Close() } else { _ = file.Close() } }`,
+			wantGuarantee:  true,
+			wantReleaseSet: true,
 		},
 		{
 			name:           "early return bypasses close",
@@ -812,6 +819,17 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 				}
 				if !found {
 					t.Fatalf("missing %s fact", kind)
+				}
+			}
+			if test.wantReleaseSet {
+				releaseSetCount := 0
+				for _, fact := range got.Facts {
+					if fact.Kind == "resource.release" && fact.Attributes["codepolicy"]["release_set_guarantee"] == "all_exit_paths" {
+						releaseSetCount++
+					}
+				}
+				if releaseSetCount != 2 {
+					t.Fatalf("release set guarantees = %d, want two contributing release sites: %#v", releaseSetCount, got.Facts)
 				}
 			}
 			for _, coverage := range got.Coverage {
