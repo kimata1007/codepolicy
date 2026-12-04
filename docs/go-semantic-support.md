@@ -108,8 +108,10 @@ different branches, each release fact carries
 Early returns, reachable cycles, process exits, and missing CFG nodes keep the
 pair unresolved. This proves that a release is attempted or registered on
 every modeled path; it does not prove that `Close` succeeds or that panic
-recovery and runtime behavior are modeled. Cross-function pairs remain linked
-by identity but do not receive this guarantee. `TryLock` and
+recovery and runtime behavior are modeled. Direct releases before `os.Exit` are
+counted as attempts; a process exit reachable after a defer registration keeps
+that pair unresolved because the defer will not run. Cross-function pairs
+remain linked by identity but do not receive this guarantee. `TryLock` and
 `TryRLock` are not inferred because their acquisition depends on the returned
 boolean.
 
