@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-transaction-outcome-paths",
-      "pull_request": 71,
+      "branch": "codex/i31-transaction-coverage",
+      "pull_request": 72,
       "stacked_pull_requests": [
         34,
         35,
@@ -223,7 +223,8 @@
         68,
         69,
         70,
-        71
+        71,
+        72
       ]
     },
     {

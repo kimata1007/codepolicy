@@ -504,6 +504,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		return seen
 	}
 	provenResourceHandles := make(map[string]bool)
+	provenTransactionOperations := make(map[string]bool)
 	transactionOutcomesByAcquisition := make(map[string][]handleOperationNode)
 	for _, release := range handleOperationNodes {
 		if !isHandleTerminalKind(release.kind) || len(releasedValues[release.node]) == 0 {
@@ -569,6 +570,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				setCodepolicyAttribute(fact, "outcome_attempt_guarantee", "all_success_paths")
 			}
 		}
+		provenTransactionOperations[acquisitionNode] = true
+		for _, outcome := range outcomes {
+			provenTransactionOperations[outcome.node] = true
+		}
 	}
 
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
@@ -625,7 +630,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
-	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction identity is linked through supported SSA aliases, but commit/rollback outcome paths and error handling are not proven", countTransactionOperations(semanticOperations))
+	addCoverage("transaction_state", "partial", "transaction_state_partial", "transaction identity and successful-path outcome attempts are proven only for supported same-function flows; cross-function outcomes, ambiguous error values, and unfinished paths remain unresolved", countUnprovenTransactionOperations(handleOperationNodes, provenTransactionOperations))
 	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock handles are paired; unsupported APIs, process exits, and paths without a proven release remain unresolved", countUnprovenResourceOperations(handleOperationNodes, provenResourceHandles))
 
 	diagnosticIDs := map[string]bool{}
@@ -762,10 +767,10 @@ func countUnknownDurations(operations []gosemantic.Operation) int {
 	return count
 }
 
-func countTransactionOperations(operations []gosemantic.Operation) int {
+func countUnprovenTransactionOperations(operations []handleOperationNode, proven map[string]bool) int {
 	count := 0
 	for _, operation := range operations {
-		if strings.HasPrefix(operation.Kind, "transaction.") {
+		if strings.HasPrefix(operation.kind, "transaction.") && !proven[operation.node] {
 			count++
 		}
 	}

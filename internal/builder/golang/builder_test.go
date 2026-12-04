@@ -910,7 +910,12 @@ func TestBuildLinksTransactionOutcomesToUniqueBegin(t *testing.T) {
 		}
 	}
 	if coverageStatusFor(got.Coverage, "transaction_state") != "partial" {
-		t.Fatalf("transaction-state coverage = %#v, want partial until control-flow outcome proof", got.Coverage)
+		t.Fatalf("transaction-state coverage = %#v, want partial because cross-function and unsupported flows remain", got.Coverage)
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "transaction_state" && coverage.UnresolvedCount != 0 {
+			t.Fatalf("transaction-state coverage = %#v, want zero unresolved operations for the proven local flow", coverage)
+		}
 	}
 }
 
@@ -936,6 +941,11 @@ func TestBuildDoesNotGuaranteeTransactionOutcomeOnUnfinishedSuccessPath(t *testi
 	for _, fact := range got.Facts {
 		if strings.HasPrefix(fact.Kind, "transaction.") && fact.Attributes["codepolicy"]["outcome_attempt_guarantee"] != nil {
 			t.Fatalf("unfinished successful-begin path received an outcome guarantee: %#v", fact)
+		}
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "transaction_state" && coverage.UnresolvedCount != 2 {
+			t.Fatalf("transaction-state coverage = %#v, want two unresolved operations", coverage)
 		}
 	}
 }
