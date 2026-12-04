@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/callgraph"
@@ -44,8 +43,10 @@ type Call struct {
 	RouteHandler           string
 	RouteResolution        string
 	RouteHandlerResolution string
-	DurationNanos          string
+	DurationNanos          int64
 	DurationResolution     string
+	ResponseStatus         int64
+	ResponseResolution     string
 }
 
 type ssaFunctionFlow struct {
@@ -167,6 +168,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
 						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
 						item.DurationNanos, item.DurationResolution = resolveContextTimeout(pkg.typeInfo, call, item.Target)
+						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
 					}
 					result.Calls = append(result.Calls, item)
 					return true
@@ -326,23 +328,55 @@ func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target stri
 	return host, "exact"
 }
 
-func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) (string, string) {
+func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
 	if packagePath != "context" || (symbol != "WithTimeout" && symbol != "WithTimeoutCause") {
-		return "", ""
+		return 0, ""
 	}
 	if len(call.Args) < 2 {
-		return "", "unknown"
+		return 0, "unknown"
 	}
 	value, ok := info.Types[call.Args[1]]
 	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
-		return "", "unknown"
+		return 0, "unknown"
 	}
 	nanos, ok := constant.Int64Val(value.Value)
 	if !ok {
-		return "", "unknown"
+		return 0, "unknown"
 	}
-	return strconv.FormatInt(nanos, 10), "exact"
+	return nanos, "exact"
+}
+
+func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" {
+		return 0, ""
+	}
+	argumentIndex := -1
+	switch symbol {
+	case "WriteHeader":
+		argumentIndex = 0
+	case "Error":
+		argumentIndex = 2
+	case "Redirect":
+		argumentIndex = 3
+	case "NotFound":
+		return 404, "exact"
+	default:
+		return 0, ""
+	}
+	if argumentIndex >= len(call.Args) {
+		return 0, "unknown"
+	}
+	value, ok := info.Types[call.Args[argumentIndex]]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
+		return 0, "unknown"
+	}
+	status, ok := constant.Int64Val(value.Value)
+	if !ok {
+		return 0, "unknown"
+	}
+	return status, "exact"
 }
 
 func splitQualifiedTarget(target string) (string, string) {
