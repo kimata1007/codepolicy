@@ -26,6 +26,7 @@ type Operation struct {
 	DurationNanos         int64
 	DurationResolution    string
 	SSAOperationID        string
+	LockMode              string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -55,6 +56,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID,
+				LockMode:       lockMode(packagePath, symbol),
 			})
 		}
 	}
@@ -72,6 +74,20 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		return left.Kind < right.Kind
 	})
 	return operations
+}
+
+func lockMode(packagePath, symbol string) string {
+	if packagePath != "sync" {
+		return ""
+	}
+	switch symbol {
+	case "RLock", "RUnlock":
+		return "read"
+	case "Lock", "Unlock":
+		return "write"
+	default:
+		return ""
+	}
 }
 
 func acquiresResource(packagePath, symbol string) bool {
