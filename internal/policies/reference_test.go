@@ -242,16 +242,21 @@ func TestForbiddenPackagePolicyFromGoSource(t *testing.T) {
 
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
-	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
-	if err != nil {
-		t.Fatal(err)
+	args := []string{"analyze"}
+	if len(declarations) > 0 {
+		config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
+		if err != nil {
+			t.Fatal(err)
+		}
+		configPath := filepath.Join(root, "classifications.json")
+		if err := os.WriteFile(configPath, config, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--classifications", configPath)
 	}
-	configPath := filepath.Join(root, "classifications.json")
-	if err := os.WriteFile(configPath, config, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	args = append(args, root)
 	var stdout, stderr bytes.Buffer
-	if code := cli.Run(context.Background(), []string{"analyze", "--classifications", configPath, root}, &stdout, &stderr); code != 0 {
+	if code := cli.Run(context.Background(), args, &stdout, &stderr); code != 0 {
 		t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
 	}
 	system, err := model.DecodeJSON(stdout.Bytes())
