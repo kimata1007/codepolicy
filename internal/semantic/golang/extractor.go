@@ -37,15 +37,24 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		}
 		packagePath, symbol := splitTarget(call.Target)
 		kind := classify(packagePath, symbol)
-		if kind == "" {
+		var kinds []string
+		if kind != "" {
+			kinds = append(kinds, kind)
+		}
+		if acquiresResource(packagePath, symbol) {
+			kinds = append(kinds, "resource.acquire")
+		}
+		if len(kinds) == 0 {
 			continue
 		}
-		operations = append(operations, Operation{
-			Kind: kind, CallKind: call.Kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
-			File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
-			Destination: call.Destination, DestinationResolution: call.DestinationResolution,
-			DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
-		})
+		for _, operationKind := range kinds {
+			operations = append(operations, Operation{
+				Kind: operationKind, CallKind: call.Kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
+				File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
+				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
+				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
+			})
+		}
 	}
 	sort.Slice(operations, func(i, j int) bool {
 		left, right := operations[i], operations[j]
@@ -61,6 +70,25 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		return left.Kind < right.Kind
 	})
 	return operations
+}
+
+func acquiresResource(packagePath, symbol string) bool {
+	switch packagePath {
+	case "database/sql":
+		return symbol == "Open" || symbol == "OpenDB" || strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || symbol == "Begin" || symbol == "BeginTx"
+	case "github.com/jmoiron/sqlx":
+		return strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || symbol == "Beginx" || symbol == "BeginTxx"
+	case "gorm.io/gorm":
+		return symbol == "Begin"
+	case "os":
+		return symbol == "Open" || symbol == "Create" || symbol == "OpenFile"
+	case "net":
+		return strings.HasPrefix(symbol, "Dial") || strings.HasPrefix(symbol, "Listen")
+	case "net/http":
+		return symbol == "Do" || symbol == "Get" || symbol == "Head" || symbol == "Post" || symbol == "PostForm"
+	default:
+		return false
+	}
 }
 
 func splitTarget(target string) (string, string) {
