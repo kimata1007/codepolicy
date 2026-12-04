@@ -10,10 +10,13 @@ deadline takes precedence.
 Evaluation disables network, runtime-inspection, clock, random, and external
 JSON Schema resolution built-ins. OPA's `allow_net` capability is also set to
 an empty host list. Policies cannot fetch remote or local schemas through the
-JSON Schema built-ins.
+JSON Schema built-ins. The Go repository loader applies the filesystem-entry
+limit during module discovery as well as source scanning, rejects symlinked
+module configuration files, and does not run project commands or download
+dependencies.
 
 OPA currently runs in the CodePolicy process. These input and time limits do
 not provide a hard per-policy memory quota. A memory-isolated worker process is
 still required before the CLI can safely evaluate policies supplied by
-untrusted parties; I15 remains in progress until that isolation and the
-repository loading and dependency-access controls are implemented.
+untrusted parties. I15 remains in progress until worker isolation and the
+remaining dependency-access controls are implemented.
