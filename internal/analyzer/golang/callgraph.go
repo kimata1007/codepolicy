@@ -29,15 +29,20 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller                string
-	Target                string
-	Kind                  string
-	Resolution            string
-	File                  string
-	Line                  int
-	Column                int
-	Destination           string
-	DestinationResolution string
+	Caller                 string
+	Target                 string
+	Kind                   string
+	Resolution             string
+	File                   string
+	Line                   int
+	Column                 int
+	Destination            string
+	DestinationResolution  string
+	RouteMethod            string
+	RoutePath              string
+	RouteHandler           string
+	RouteResolution        string
+	RouteHandlerResolution string
 }
 
 type ssaFunctionFlow struct {
@@ -157,6 +162,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					}
 					if item.Resolution == "external" {
 						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
+						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
 					}
 					result.Calls = append(result.Calls, item)
 					return true
@@ -212,6 +218,63 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
 	return result
+}
+
+func resolveHTTPRoute(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string, string, string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" || (symbol != "Handle" && symbol != "HandleFunc") || len(call.Args) < 2 {
+		return "", "", "", "", ""
+	}
+	pattern := constantStringArgument(info, call.Args[0])
+	if pattern == "" {
+		return "", "", "", "unknown", "unknown"
+	}
+	method, route := "ANY", pattern
+	if space := strings.IndexByte(pattern, ' '); space > 0 {
+		candidate := pattern[:space]
+		if isHTTPMethod(candidate) {
+			method, route = candidate, strings.TrimSpace(pattern[space+1:])
+		}
+	}
+	if route == "" {
+		return "", "", "", "unknown", "unknown"
+	}
+	handler := call.Args[1]
+	if conversion, ok := handler.(*ast.CallExpr); ok && len(conversion.Args) == 1 {
+		handler = conversion.Args[0]
+	}
+	if identifier, ok := handler.(*ast.Ident); ok {
+		if object, ok := info.Uses[identifier].(*types.Func); ok {
+			if id := functionIDs[object]; id != "" {
+				return method, route, id, "exact", "exact"
+			}
+			return method, route, qualifiedObjectName(object), "exact", "external"
+		}
+	}
+	if literal, ok := handler.(*ast.FuncLit); ok {
+		position := pkg.fileSet.Position(literal.Pos())
+		if position.IsValid() {
+			return method, route, fmt.Sprintf("%s#literal:%d:%d", relativePathFromPackage(pkg, position.Filename), position.Line, position.Column), "exact", "exact"
+		}
+	}
+	return method, route, "", "exact", "unknown"
+}
+
+func constantStringArgument(info *types.Info, expression ast.Expr) string {
+	value, ok := info.Types[expression]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.String {
+		return ""
+	}
+	return constant.StringVal(value.Value)
+}
+
+func isHTTPMethod(value string) bool {
+	switch value {
+	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "CONNECT", "OPTIONS", "TRACE":
+		return true
+	default:
+		return false
+	}
 }
 
 func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target string) (string, string) {
