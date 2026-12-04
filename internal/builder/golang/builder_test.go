@@ -43,6 +43,9 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if !hasFlowKind(got.Edges, "call.target") || !hasFlowKind(got.Edges, "call.return") {
 		t.Fatalf("model flow edges = %#v, want interprocedural call and return edges", got.Edges)
 	}
+	if !hasEdge(got.Edges, "control_flow_entry") || !hasEdge(got.Edges, "control_flow_exit") {
+		t.Fatalf("model edges = %#v, want explicit function CFG entry and exit references", got.Edges)
+	}
 	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
 		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
 	}

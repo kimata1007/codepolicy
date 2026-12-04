@@ -26,12 +26,14 @@ type ControlFlowCallSite struct {
 }
 
 type ControlFlowFunction struct {
-	ID         string
-	Name       string
-	File       string
-	Line       int
-	EntryBlock string
-	ExitBlocks []string
+	ID            string
+	Name          string
+	File          string
+	Line          int
+	EntryBlock    string
+	ExitBlocks    []string
+	SSAEntryBlock string
+	SSAExitBlocks []string
 }
 
 type ControlFlowBlock struct {
@@ -238,6 +240,12 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 				}
 			}
 		}
+	}
+	for i := range result.Functions {
+		function := &result.Functions[i]
+		function.SSAEntryBlock = entries[function.ID]
+		function.SSAExitBlocks = append([]string(nil), returns[function.ID]...)
+		sort.Strings(function.SSAExitBlocks)
 	}
 	callCounts := make(map[string]map[string]bool)
 	for _, call := range calls.Calls {

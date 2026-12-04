@@ -323,6 +323,105 @@ func flush() {}
 	}
 }
 
+func TestBuildControlFlowKeepsProtectedCallUnreachableFromDeniedBranch(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve(authorized bool) {
+	if !authorized {
+		return
+	}
+	update()
+}
+func update() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var serveID, updateID string
+	for _, declaration := range analysis.Packages[0].Declarations {
+		if declaration.Name == "Serve" {
+			serveID = declaration.ID
+		}
+		if declaration.Name == "update" {
+			updateID = declaration.ID
+		}
+	}
+	var serve, update ControlFlowFunction
+	for _, function := range graph.Functions {
+		if function.ID == serveID {
+			serve = function
+		}
+		if function.ID == updateID {
+			update = function
+		}
+	}
+	if serve.SSAEntryBlock == "" || update.SSAEntryBlock == "" {
+		t.Fatalf("missing SSA entries: Serve=%#v update=%#v", serve, update)
+	}
+	blocks := map[string]ControlFlowBlock{}
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+	}
+	var deniedBranch string
+	for _, block := range graph.Blocks {
+		if block.Function != serveID || block.Kind != "ssa.If" {
+			continue
+		}
+		for _, edge := range graph.Edges {
+			if edge.From == block.ID && blocks[edge.To].Return {
+				deniedBranch = edge.To
+			}
+		}
+	}
+	if deniedBranch == "" {
+		t.Fatalf("could not find the denied early-return branch in %#v", graph.Edges)
+	}
+	var protectedCall string
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.target" && edge.To == update.SSAEntryBlock {
+			protectedCall = edge.From
+		}
+	}
+	if protectedCall == "" {
+		t.Fatalf("missing in-repository update call edge in %#v", graph.Edges)
+	}
+	if !controlFlowReachable(graph.Edges, serve.SSAEntryBlock, protectedCall) {
+		t.Fatal("authorized execution cannot reach the protected call")
+	}
+	if controlFlowReachable(graph.Edges, deniedBranch, protectedCall) {
+		t.Fatal("denied early-return branch can reach the protected call")
+	}
+}
+
+func controlFlowReachable(edges []ControlFlowEdge, from, to string) bool {
+	if from == to {
+		return true
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range edges {
+		adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+	}
+	seen := map[string]bool{from: true}
+	queue := []string{from}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, next := range adjacency[current] {
+			if next == to {
+				return true
+			}
+			if seen[next] {
+				continue
+			}
+			seen[next] = true
+			queue = append(queue, next)
+		}
+	}
+	return false
+}
+
 func writeSource(t *testing.T, root, name, source string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
