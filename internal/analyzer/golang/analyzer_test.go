@@ -224,6 +224,39 @@ func Copy(input int) int {
 	}
 }
 
+func TestBuildDataFlowLinksStaticCallArgumentsAndReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Caller(input int) int { return increment(input) }
+func increment(value int) int { return value + 1 }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declarations := map[string]string{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		declarations[declaration.Name] = declaration.ID
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	functionsByValue := map[string]string{}
+	for _, value := range graph.Values {
+		functionsByValue[value.ID] = value.Function
+	}
+	var argumentLinked, returnLinked bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "argument" && functionsByValue[edge.From] == declarations["Caller"] && functionsByValue[edge.To] == declarations["increment"] {
+			argumentLinked = true
+		}
+		if edge.Kind == "return" && functionsByValue[edge.From] == declarations["increment"] && functionsByValue[edge.To] == declarations["Caller"] {
+			returnLinked = true
+		}
+	}
+	if !argumentLinked || !returnLinked {
+		t.Fatalf("static call propagation argument=%t return=%t; values=%#v edges=%#v", argumentLinked, returnLinked, graph.Values, graph.Edges)
+	}
+}
+
 func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app/app.go", `package app
