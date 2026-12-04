@@ -760,6 +760,69 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 	}
 }
 
+func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
+	tests := []struct {
+		name           string
+		source         string
+		wantGuarantee  bool
+		wantUnresolved int
+	}{
+		{
+			name:          "unconditional defer",
+			source:        `package app; import "os"; func Run(path string) { file, _ := os.Open(path); defer file.Close() }`,
+			wantGuarantee: true,
+		},
+		{
+			name:           "early return bypasses close",
+			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { return }; _ = file.Close() }`,
+			wantUnresolved: 2,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+			write(t, root, "main.go", test.source+"\n")
+			loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := got.Validate(); err != nil {
+				t.Fatalf("Build() returned an invalid model: %v", err)
+			}
+			for _, kind := range []string{"resource.acquire", "resource.release"} {
+				found := false
+				for _, fact := range got.Facts {
+					if fact.Kind != kind {
+						continue
+					}
+					found = true
+					guarantee := fact.Attributes["codepolicy"]["release_guarantee"] == "all_exit_paths"
+					if guarantee != test.wantGuarantee {
+						t.Fatalf("%s release guarantee = %v, want %v: %#v", kind, guarantee, test.wantGuarantee, fact)
+					}
+				}
+				if !found {
+					t.Fatalf("missing %s fact", kind)
+				}
+			}
+			for _, coverage := range got.Coverage {
+				if coverage.Feature == "resource_state" && coverage.UnresolvedCount != test.wantUnresolved {
+					t.Fatalf("resource-state coverage = %#v, want unresolved count %d", coverage, test.wantUnresolved)
+				}
+			}
+		})
+	}
+}
+
 func TestBuildLeavesAmbiguousResourceAliasesUnlinked(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
