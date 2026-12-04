@@ -715,7 +715,8 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	calls := goanalyzer.BuildCallGraph(analysis)
+	got, err := Build(model.Metadata{}, loaded, analysis, calls)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,6 +724,7 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 		t.Fatalf("Build() returned an invalid model: %v", err)
 	}
 	want := map[string]int{"file.read": 1, "resource.acquire": 1, "resource.release": 1}
+	var acquireSubject, releaseSubject string
 	for _, fact := range got.Facts {
 		if _, ok := want[fact.Kind]; !ok {
 			continue
@@ -731,10 +733,24 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 			t.Fatalf("resource operation fact lost evidence: %#v", fact)
 		}
 		want[fact.Kind]--
+		if fact.Kind == "resource.acquire" {
+			acquireSubject = fact.Subject
+		}
+		if fact.Kind == "resource.release" {
+			releaseSubject = fact.Subject
+		}
 	}
 	for kind, count := range want {
 		if count != 0 {
 			t.Errorf("%s count = %d, want 0", kind, count)
+		}
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "resource.release" && fact.Subject == releaseSubject && !contains(fact.Related, acquireSubject) {
+			t.Fatalf("resource release does not reference its acquisition: %#v", fact)
+		}
+		if fact.Kind == "resource.acquire" && fact.Subject == acquireSubject && !contains(fact.Related, releaseSubject) {
+			t.Fatalf("resource acquisition does not reference its release: %#v", fact)
 		}
 	}
 	for _, coverage := range got.Coverage {

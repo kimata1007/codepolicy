@@ -209,6 +209,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
+	type resourceOperationNode struct {
+		kind  string
+		ssaID string
+		node  string
+	}
+	var resourceOperationNodes []resourceOperationNode
 	for _, operation := range semanticOperations {
 		caller := symbolIDs[operation.Caller]
 		if caller == "" {
@@ -238,6 +244,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
+		if operation.Kind == "resource.acquire" || operation.Kind == "resource.release" {
+			resourceOperationNodes = append(resourceOperationNodes, resourceOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode})
+		}
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		var related []string
 		if target != "" {
@@ -434,6 +443,90 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, evidenceIDs,
 			map[string]map[string]any{"go": {"data_flow_kind": edge.Kind}})
+	}
+	resourceValues := make(map[string]goanalyzer.DataFlowValue, len(dataFlow.Values))
+	for _, value := range dataFlow.Values {
+		resourceValues[value.ID] = value
+	}
+	acquiredValues := make(map[string][]string)
+	releasedValues := make(map[string][]string)
+	for _, operation := range resourceOperationNodes {
+		if operation.ssaID == "" {
+			continue
+		}
+		for _, edge := range dataFlow.Edges {
+			if operation.kind == "resource.acquire" && edge.From == operation.ssaID && edge.Kind == "value.definition" {
+				value := resourceValues[edge.To]
+				if isTupleValueType(value.Type) {
+					for _, extracted := range dataFlow.Edges {
+						if extracted.From == edge.To && extracted.Kind == "value.transform" && isResourceValue(resourceValues[extracted.To]) {
+							acquiredValues[operation.node] = append(acquiredValues[operation.node], extracted.To)
+						}
+					}
+				} else if isResourceValue(value) {
+					acquiredValues[operation.node] = append(acquiredValues[operation.node], edge.To)
+				}
+			}
+			if operation.kind == "resource.release" && edge.To == operation.ssaID && edge.Kind == "value.use" && isResourceValue(resourceValues[edge.From]) {
+				releasedValues[operation.node] = append(releasedValues[operation.node], edge.From)
+			}
+		}
+	}
+	resourceAliases := make(map[string][]string)
+	for _, edge := range dataFlow.Edges {
+		switch edge.Kind {
+		case "value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias":
+			resourceAliases[edge.From] = append(resourceAliases[edge.From], edge.To)
+			resourceAliases[edge.To] = append(resourceAliases[edge.To], edge.From)
+		}
+	}
+	reachable := func(starts []string) map[string]bool {
+		seen := make(map[string]bool)
+		queue := append([]string(nil), starts...)
+		for len(queue) > 0 {
+			current := queue[0]
+			queue = queue[1:]
+			if seen[current] {
+				continue
+			}
+			seen[current] = true
+			queue = append(queue, resourceAliases[current]...)
+		}
+		return seen
+	}
+	for _, release := range resourceOperationNodes {
+		if release.kind != "resource.release" || len(releasedValues[release.node]) == 0 {
+			continue
+		}
+		matches := make([]string, 0, 1)
+		for _, acquire := range resourceOperationNodes {
+			if acquire.kind != "resource.acquire" || len(acquiredValues[acquire.node]) == 0 {
+				continue
+			}
+			aliases := reachable(acquiredValues[acquire.node])
+			linked := false
+			for _, valueID := range releasedValues[release.node] {
+				if aliases[valueID] {
+					linked = true
+					break
+				}
+			}
+			if linked {
+				matches = append(matches, acquire.node)
+			}
+		}
+		if len(matches) != 1 {
+			continue
+		}
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject == release.node && fact.Kind == "resource.release" {
+				fact.Related = unique(append(fact.Related, matches[0]))
+			}
+			if fact.Subject == matches[0] && fact.Kind == "resource.acquire" {
+				fact.Related = unique(append(fact.Related, release.node))
+			}
+		}
 	}
 
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
@@ -645,6 +738,17 @@ func countResourceOperations(operations []gosemantic.Operation) int {
 		}
 	}
 	return count
+}
+
+func isResourceValue(value goanalyzer.DataFlowValue) bool {
+	if value.ID == "" || value.Type == "" || isTupleValueType(value.Type) || strings.Contains(value.Type, "error") {
+		return false
+	}
+	return strings.HasPrefix(value.Type, "*") || strings.Contains(value.Type, ".") || strings.Contains(value.Type, "interface{")
+}
+
+func isTupleValueType(typeName string) bool {
+	return strings.HasPrefix(typeName, "(") && strings.HasSuffix(typeName, ")") && strings.Contains(typeName, ",")
 }
 
 func semanticCallSiteKey(file string, line, column int, caller, target string) string {
