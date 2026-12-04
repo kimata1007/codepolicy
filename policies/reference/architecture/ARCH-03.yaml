@@ -1,0 +1,8 @@
+id: ARCH-03
+title: Handlers call a use case
+query: data.codepolicy.architecture.arch03.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete

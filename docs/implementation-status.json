@@ -39,144 +39,56 @@
     {
       "id": "I06",
       "status": "in_progress",
-      "pull_request": 33,
-      "branch": "codex/i06-builtin-calls",
+      "pull_request": 19,
+      "branch": "codex/i06-transitive-deps",
       "stacked_pull_requests": [
         14,
         15,
         16,
         17,
         18,
-        19,
-        33
+        19
       ]
     },
     {
       "id": "I07",
       "status": "in_progress",
-      "branch": "codex/i07-interface-dispatch",
+      "branch": "codex/i07-deferred-calls",
       "stacked_pull_requests": [
         19,
         20,
         21,
         22,
         23,
-        24,
-        25,
-        26,
-        27,
-        28,
-        29,
-        30,
-        31,
-        32
+        24
       ],
-      "pull_request": 32
+      "pull_request": 24
     },
     {
       "id": "I08",
-      "status": "in_progress",
-      "branch": "codex/i08-call-diagnostics",
-      "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50
-      ],
-      "pull_request": 50
+      "status": "not_started"
     },
     {
       "id": "I09",
-      "status": "in_progress",
-      "branch": "codex/i09-communication-classifications",
-      "pull_request": 82,
-      "stacked_pull_requests": [
-        82
-      ]
+      "status": "not_started"
     },
     {
       "id": "I10",
-      "status": "in_progress",
-      "branch": "codex/i10-network-destinations",
-      "pull_request": 54,
-      "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50,
-        51,
-        52,
-        53,
-        54
-      ]
+      "status": "not_started"
     },
     {
       "id": "I11",
-      "status": "in_progress",
-      "branch": "codex/i11-http-responses",
-      "pull_request": 58,
-      "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50,
-        51,
-        52,
-        53,
-        54,
-        55,
-        56,
-        57,
-        58
-      ]
+      "status": "not_started"
     },
     {
       "id": "I30",
-      "status": "in_progress",
-      "branch": "codex/i30-http-route-contracts",
-      "pull_request": 81,
-      "stacked_pull_requests": [
-        81
-      ]
+      "status": "not_started"
     },
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-interprocedural-release-proof",
-      "pull_request": 79,
+      "branch": "codex/i31-resource-identity",
+      "pull_request": 62,
       "stacked_pull_requests": [
         34,
         35,
@@ -184,6 +96,8 @@
         37,
         38,
         39,
+        40,
+        41,
         42,
         43,
         44,
@@ -192,7 +106,6 @@
         47,
         48,
         49,
-        50,
         51,
         52,
         53,
@@ -204,24 +117,7 @@
         59,
         60,
         61,
-        62,
-        63,
-        64,
-        65,
-        66,
-        67,
-        68,
-        69,
-        70,
-        71,
-        72,
-        73,
-        74,
-        75,
-        76,
-        77,
-        78,
-        79
+        62
       ]
     },
     {
@@ -234,26 +130,15 @@
     },
     {
       "id": "I13",
-      "status": "complete",
-      "branch": "codex/i13-policy-manifest",
-      "pull_request": 83,
-      "stacked_pull_requests": [
-        83
-      ]
+      "status": "not_started"
     },
     {
       "id": "I14",
-      "status": "complete",
-      "pull_request": 84,
-      "branch": "codex/i14-policy-evaluator",
-      "stacked_pull_requests": [
-        83,
-        84
-      ]
+      "status": "not_started"
     },
     {
       "id": "I15",
-      "status": "in_progress",
+      "status": "review_waiting",
       "pull_request": 98,
       "branch": "codex/i15-evaluator-process-isolation",
       "stacked_pull_requests": [
@@ -263,18 +148,21 @@
     },
     {
       "id": "I16",
-      "status": "in_progress",
+      "status": "review_waiting",
       "pull_request": 99,
       "branch": "codex/i16-cli-reporter",
       "stacked_pull_requests": [
-        97,
         98,
         99
       ]
     },
     {
       "id": "I17",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i17-architecture-reference-policies",
+      "stacked_pull_requests": [
+        99
+      ]
     },
     {
       "id": "I18",
@@ -652,7 +540,7 @@
     },
     {
       "id": "ARCH-01",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -670,7 +558,7 @@
     },
     {
       "id": "ARCH-02",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -688,7 +576,7 @@
     },
     {
       "id": "ARCH-03",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -796,7 +684,7 @@
     },
     {
       "id": "ARCH-09",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",

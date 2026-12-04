@@ -1,0 +1,8 @@
+id: ARCH-02
+title: Handlers do not call repositories directly
+query: data.codepolicy.architecture.arch02.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete

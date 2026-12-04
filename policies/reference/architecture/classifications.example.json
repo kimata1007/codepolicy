@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": {"kind": "package", "name": "example.com/app/internal/domain"},
+      "values": {"layer": "domain"}
+    },
+    {
+      "selector": {"kind": "package", "name": "example.com/app/internal/persistence"},
+      "values": {"layer": "persistence"}
+    },
+    {
+      "selector": {"kind": "function", "name": "HandleOrder", "path": "internal/http/order.go"},
+      "values": {"role": "handler"}
+    },
+    {
+      "selector": {"kind": "function", "name": "CreateOrder", "path": "internal/usecase/order.go"},
+      "values": {"role": "use_case"}
+    },
+    {
+      "selector": {"kind": "function", "name": "Save", "path": "internal/persistence/order.go"},
+      "values": {"role": "repository"}
+    },
+    {
+      "selector": {"kind": "package", "name": "example.com/legacy/sql"},
+      "values": {"policy": "forbidden"}
+    }
+  ]
+}
