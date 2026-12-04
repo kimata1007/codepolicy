@@ -221,18 +221,25 @@ func TestForbiddenPackagePolicyFromGoSource(t *testing.T) {
 		t.Fatal("ARCH-09 policy is missing")
 	}
 	for _, test := range []struct {
-		name string
-		mark bool
-		want string
+		name    string
+		mark    bool
+		missing bool
+		want    string
 	}{
 		{name: "allowed package", want: evaluator.StatusPass},
 		{name: "forbidden package", mark: true, want: evaluator.StatusFail},
+		{name: "unresolved import is unknown", missing: true, want: evaluator.StatusUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			writeReferenceSource(t, root, "internal/app/app.go", "package app\nimport _ \"example.test/app/internal/legacy\"\n")
-			writeReferenceSource(t, root, "internal/legacy/legacy.go", "package legacy\n")
+			target := "legacy"
+			if test.missing {
+				target = "missing"
+			} else {
+				writeReferenceSource(t, root, "internal/legacy/legacy.go", "package legacy\n")
+			}
+			writeReferenceSource(t, root, "internal/app/app.go", "package app\nimport _ \"example.test/app/internal/"+target+"\"\n")
 			var declarations []map[string]any
 			if test.mark {
 				declarations = append(declarations, map[string]any{
@@ -274,6 +281,7 @@ func TestLayerSideEffectPoliciesFromGoSource(t *testing.T) {
 		{"ARCH-05", "file owner layer is unknown", "import \"os\"\nfunc Run() { _ = os.WriteFile(\"x\", []byte(\"x\"), 0600) }", nil, evaluator.StatusUnknown},
 		{"ARCH-08", "side effects allowed by classification", "func Run() {}", map[string]string{"side_effects": "allowed"}, evaluator.StatusPass},
 		{"ARCH-08", "side effects forbidden by classification", "import \"os\"\nfunc Run() { _ = os.WriteFile(\"x\", []byte(\"x\"), 0600) }", map[string]string{"side_effects": "forbidden"}, evaluator.StatusFail},
+		{"ARCH-08", "unclassified external operation is unknown", "import \"context\"\nfunc Run() { _ = context.Background() }", map[string]string{"side_effects": "forbidden"}, evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.id+"/"+test.name, func(t *testing.T) {
