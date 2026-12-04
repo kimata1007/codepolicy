@@ -13,6 +13,7 @@ import (
 
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
+	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
 
@@ -133,10 +134,13 @@ func EvaluateWithLimits(ctx context.Context, policy manifest.Policy, system mode
 		result.Error = fmt.Sprintf("decode canonical System Model: %v", err)
 		return result
 	}
+	capabilities := ast.CapabilitiesForThisVersion()
+	capabilities.AllowNet = []string{}
 	prepared, err := rego.New(
 		rego.Query(policy.Manifest.Query),
 		rego.Module(policy.Path, policy.Module),
 		rego.Input(input),
+		rego.Capabilities(capabilities),
 		rego.UnsafeBuiltins(unsafeBuiltins),
 	).PrepareForEval(evaluationContext)
 	if err != nil {
