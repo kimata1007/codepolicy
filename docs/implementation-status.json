@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-interprocedural-resource-pairs",
-      "pull_request": 67,
+      "branch": "codex/i31-interprocedural-transaction-pairs",
+      "pull_request": 68,
       "stacked_pull_requests": [
         34,
         35,
@@ -219,7 +219,8 @@
         64,
         65,
         66,
-        67
+        67,
+        68
       ]
     },
     {
