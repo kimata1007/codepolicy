@@ -457,22 +457,32 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	addCoverage("call_graph", callStatus, "call_graph_incomplete", "one or more Go call targets could not be resolved", countUnknownCalls(calls.Calls))
 	addCoverage("control_flow", coverageStatus(controlFlow.Coverage), "control_flow_incomplete", "one or more Go functions could not be represented completely", countDiagnosticsWithPrefix(controlFlow.Diagnostics, "control_flow"))
 	addCoverage("data_flow", coverageStatus(dataFlow.Coverage), "data_flow_incomplete", "Go SSA data-flow coverage is partial", countDiagnosticsWithPrefix(dataFlow.Diagnostics, "data_flow"))
-	unclassifiedExternalCalls := 0
+	externalCallSites := map[string]bool{}
 	for _, call := range calls.Calls {
 		if call.Resolution == "external" {
-			unclassifiedExternalCalls++
+			externalCallSites[semanticCallSiteKey(call.File, call.Line, call.Column, call.Caller, call.Target)] = true
 		}
 	}
+	classifiedExternalSites := map[string]bool{}
+	unresolvedExternalSites := map[string]bool{}
 	for _, operation := range semanticOperations {
+		key := semanticCallSiteKey(operation.File, operation.Line, operation.Column, operation.Caller, operation.Target)
+		classifiedExternalSites[key] = true
 		if (strings.HasPrefix(operation.Kind, "network.") && operation.DestinationResolution != "exact") ||
 			(operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact") {
-			unclassifiedExternalCalls++
+			unresolvedExternalSites[key] = true
 		}
 	}
-	if unclassifiedExternalCalls >= len(semanticOperations) {
-		unclassifiedExternalCalls -= len(semanticOperations)
-	} else {
-		unclassifiedExternalCalls = 0
+	unclassifiedExternalCalls := len(externalCallSites)
+	for key := range classifiedExternalSites {
+		if externalCallSites[key] {
+			unclassifiedExternalCalls--
+		}
+	}
+	for key := range unresolvedExternalSites {
+		if externalCallSites[key] {
+			unclassifiedExternalCalls++
+		}
 	}
 	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
 	for _, feature := range []string{"component_communication", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
@@ -481,7 +491,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction boundary calls are extracted, but transaction identity, outcome pairing, and control-flow completion are not yet modeled", countTransactionOperations(semanticOperations))
-	addCoverage("resource_state", "partial", "resource_state_partial", "resource release calls and defer registration are extracted, but acquisition-to-release pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
+	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource acquisitions, releases, and defer registration are extracted, but handle pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -635,6 +645,10 @@ func countResourceOperations(operations []gosemantic.Operation) int {
 		}
 	}
 	return count
+}
+
+func semanticCallSiteKey(file string, line, column int, caller, target string) string {
+	return fmt.Sprintf("%s:%d:%d:%s:%s", file, line, column, caller, target)
 }
 
 func unique(values []string) []string {
