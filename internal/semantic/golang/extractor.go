@@ -12,6 +12,7 @@ import (
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
 	Kind                  string
+	CallKind              string
 	Caller                string
 	Target                string
 	Resolution            string
@@ -40,7 +41,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 			continue
 		}
 		operations = append(operations, Operation{
-			Kind: kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
+			Kind: kind, CallKind: call.Kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
 			File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
 			Destination: call.Destination, DestinationResolution: call.DestinationResolution,
 			DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
