@@ -98,7 +98,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					continue
 				}
 				slot, ok := store.Addr.(*ssa.Alloc)
-				if !ok || slot.Heap {
+				if !ok {
 					continue
 				}
 				if _, isPointer := store.Val.Type().Underlying().(*types.Pointer); isPointer {
@@ -249,8 +249,8 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 }
 
 // localFieldCellIDs identifies fields reached through function-local stack
-// allocations, including pointers stored in local pointer slots and merged by
-// SSA phi nodes. It refuses heap, global, parameter, and unknown roots.
+// allocation sites, including pointers stored in local pointer slots and merged by
+// SSA phi nodes. It refuses global, parameter, and unknown roots.
 func localFieldCellIDs(functionID string, address ssa.Value, valueIDs map[ssa.Value]string, aliases map[ssa.Value][]ssa.Value) []string {
 	switch address := address.(type) {
 	case *ssa.FieldAddr:
@@ -277,7 +277,7 @@ func localFieldCellIDs(functionID string, address ssa.Value, valueIDs map[ssa.Va
 func localFieldRootIDs(functionID string, value ssa.Value, valueIDs map[ssa.Value]string, aliases map[ssa.Value][]ssa.Value) []string {
 	switch value := value.(type) {
 	case *ssa.Alloc:
-		if id := valueIDs[value]; id != "" && !value.Heap {
+		if id := valueIDs[value]; id != "" {
 			return []string{id}
 		}
 	case *ssa.FieldAddr:
