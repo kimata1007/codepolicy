@@ -144,7 +144,9 @@ func EvaluateWithLimits(ctx context.Context, policy manifest.Policy, system mode
 		rego.UnsafeBuiltins(unsafeBuiltins),
 	).PrepareForEval(evaluationContext)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unsafe") {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(evaluationContext.Err(), context.DeadlineExceeded) {
+			result.Error = fmt.Sprintf("prepare Rego policy %q: preparation exceeded its time limit", policy.Manifest.ID)
+		} else if strings.Contains(strings.ToLower(err.Error()), "unsafe") {
 			result.Error = fmt.Sprintf("prepare Rego policy %q: policy uses a disabled built-in", policy.Manifest.ID)
 		} else {
 			result.Error = fmt.Sprintf("prepare Rego policy %q: policy could not be compiled", policy.Manifest.ID)
