@@ -813,8 +813,9 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 					}
 					found = true
 					guarantee := fact.Attributes["codepolicy"]["release_guarantee"] == "all_exit_paths"
-					if guarantee != test.wantGuarantee {
-						t.Fatalf("%s release guarantee = %v, want %v: %#v", kind, guarantee, test.wantGuarantee, fact)
+					wantFactGuarantee := test.wantGuarantee && (kind == "resource.acquire" || !test.wantReleaseSet)
+					if guarantee != wantFactGuarantee {
+						t.Fatalf("%s release guarantee = %v, want %v: %#v", kind, guarantee, wantFactGuarantee, fact)
 					}
 				}
 				if !found {
