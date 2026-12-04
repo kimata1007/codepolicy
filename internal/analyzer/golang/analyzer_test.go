@@ -293,6 +293,41 @@ func Copy() string {
 	}
 }
 
+func TestBuildDataFlowFollowsStackPointerAliasesToFields(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func Copy() string {
+	var record Record
+	var alias *Record
+	alias = &record
+	alias.Name = "value"
+	return record.Name
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	storedCells := map[string]bool{}
+	loadedCells := map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" {
+			storedCells[edge.To] = true
+		}
+		if edge.Kind == "field.load" {
+			loadedCells[edge.From] = true
+		}
+	}
+	for cell := range storedCells {
+		if loadedCells[cell] {
+			return
+		}
+	}
+	t.Fatalf("field stores=%#v loads=%#v; want pointer alias store and direct load to share a local field cell", storedCells, loadedCells)
+}
+
 func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
