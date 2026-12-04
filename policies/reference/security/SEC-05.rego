@@ -128,7 +128,7 @@ same_external_parameter_used_by(validation_call_id, operation_node) if {
 	operation_use.kind == "flows_to"
 	operation_use.to == operation_node.id
 	object.get(object.get(operation_use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
-	operation_use.from == value.id or dataflow_reaches(value.id, operation_use.from)
+	same_parameter_value(value.id, operation_use.from)
 }
 
 call_has_no_result(call_node_id) if {
@@ -178,6 +178,14 @@ validation_error_check_guards_update(call_node_id, operation_node_id) if {
 	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
 	object.get(object.get(allowed.attributes, "go", {}), "control_flow_kind", "") == "branch.false"
 	reachable(allowed.to, operation_node_id)
+}
+
+same_parameter_value(from, to) if {
+	from == to
+}
+
+same_parameter_value(from, to) if {
+	dataflow_reaches(from, to)
 }
 
 dataflow_reaches(from, to) if {
