@@ -87,8 +87,16 @@ receiver identity as `lock.acquire` and `lock.release`; the `lock_mode` fact
 attribute distinguishes `read` and `write` locks. Ambiguous or unresolved
 aliases remain unlinked. The analyzer does not yet prove release or unlock on
 every exit path, so `resource_state` coverage remains partial even when a
-handle pair is known. `TryLock` and `TryRLock` are not inferred because their
-acquisition depends on the returned boolean.
+handle pair is known. For same-function pairs, the analyzer marks
+`release_guarantee: all_exit_paths` only when its SSA control-flow graph proves
+that every path after acquisition reaches the matching release call or defer
+registration. Early returns, reachable cycles, process exits, and missing CFG
+nodes keep the pair unresolved. This proves that a release is attempted or
+registered on every modeled path; it does not prove that `Close` succeeds or
+that panic recovery and runtime behavior are modeled. Cross-function pairs
+remain linked by identity but do not receive this guarantee. `TryLock` and
+`TryRLock` are not inferred because their acquisition depends on the returned
+boolean.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
