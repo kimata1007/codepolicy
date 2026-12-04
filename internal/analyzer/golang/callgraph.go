@@ -245,7 +245,9 @@ func resolveHTTPRoute(info *types.Info, call *ast.CallExpr, target string, funct
 	}
 	handler := call.Args[1]
 	if conversion, ok := handler.(*ast.CallExpr); ok && len(conversion.Args) == 1 {
-		handler = conversion.Args[0]
+		if funType, ok := info.Types[conversion.Fun]; ok && funType.IsType() {
+			handler = conversion.Args[0]
+		}
 	}
 	if identifier, ok := handler.(*ast.Ident); ok {
 		if object, ok := info.Uses[identifier].(*types.Func); ok {
