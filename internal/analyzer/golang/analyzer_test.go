@@ -3,6 +3,7 @@ package golang
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -159,10 +160,604 @@ func Missing(callback func()) { callback() }
 	}
 }
 
+func TestBuildCallGraphResolvesOnlySafeNetworkDestinationHosts(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func RequestKnown() { _, _ = http.Get("https://api.example.com/v1?token=private") }
+func RequestDynamic(endpoint string) { _, _ = http.Get(endpoint) }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	var known, dynamic bool
+	for _, call := range calls {
+		if !strings.HasSuffix(call.Target, ".Get") {
+			continue
+		}
+		if strings.Contains(call.Caller, ":function:RequestKnown") {
+			known = call.Destination == "api.example.com" && call.DestinationResolution == "exact"
+		}
+		if strings.Contains(call.Caller, ":function:RequestDynamic") {
+			dynamic = call.Destination == "" && call.DestinationResolution == "unknown"
+		}
+	}
+	if !known || !dynamic {
+		t.Fatalf("network calls = %#v; want exact hostname for constant URL and unknown destination for dynamic URL", calls)
+	}
+}
+
+func TestBuildCallGraphExtractsResolvedNetHTTPRoutes(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func listItems(http.ResponseWriter, *http.Request) {}
+func Auth(handler func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) { return handler }
+func Register() {
+	http.HandleFunc("GET /items/{id}", listItems)
+	http.HandleFunc("BREW /coffee", listItems)
+	http.HandleFunc("/converted", http.HandlerFunc(listItems))
+	http.HandleFunc("/wrapped", Auth(listItems))
+	pattern := "/dynamic"
+	http.HandleFunc(pattern, listItems)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	var known, custom, converted, wrapped, dynamic bool
+	for _, call := range calls {
+		if call.RouteResolution == "" {
+			continue
+		}
+		if call.RoutePath == "/items/{id}" {
+			known = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RouteResolution == "unknown" {
+			dynamic = call.RoutePath == "" && call.RouteHandlerResolution == "unknown"
+		}
+		if call.RouteMethod == "BREW" && call.RoutePath == "/coffee" {
+			custom = call.RouteResolution == "exact"
+		}
+		if call.RoutePath == "/converted" {
+			converted = call.RouteResolution == "exact" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RoutePath == "/wrapped" {
+			wrapped = call.RouteResolution == "exact" && call.RouteHandlerResolution == "unknown" && call.RouteHandler == ""
+		}
+	}
+	if !known || !custom || !converted || !wrapped || !dynamic {
+		t.Fatalf("HTTP routes = %#v; want exact constant route and unknown dynamic pattern", calls)
+	}
+}
+
+func TestBuildCallGraphExtractsHTTPResponseStatusCertainty(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func Respond(w http.ResponseWriter, r *http.Request, status int) {
+	w.WriteHeader(http.StatusForbidden)
+	http.Error(w, "private message", http.StatusUnauthorized)
+	http.Redirect(w, r, "/", http.StatusFound)
+	http.NotFound(w, r)
+	w.WriteHeader(status)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	want := map[string]int64{"WriteHeader": 403, "Error": 401, "Redirect": 302, "NotFound": 404}
+	var dynamic bool
+	for _, call := range calls {
+		if !strings.HasPrefix(call.Target, "net/http.") {
+			continue
+		}
+		symbol := call.Target[strings.LastIndexByte(call.Target, '.')+1:]
+		if status, ok := want[symbol]; ok && call.ResponseResolution == "exact" && call.ResponseStatus == status {
+			delete(want, symbol)
+		}
+		if symbol == "WriteHeader" && call.ResponseResolution == "unknown" && call.ResponseStatus == 0 {
+			dynamic = true
+		}
+	}
+	if len(want) != 0 || !dynamic {
+		t.Fatalf("HTTP response calls = %#v; missing exact statuses %v or dynamic unknown", calls, want)
+	}
+}
+
 func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
 		t.Fatal("Analyze() accepted a source path outside the repository root")
+	}
+}
+
+func TestBuildCallGraphDoesNotTreatBuiltinsAsExternalFunctions(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Count(values []int) int { return len(values) }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildCallGraph(analysis)
+	if graph.Coverage != "complete" || len(graph.Calls) != 0 {
+		t.Fatalf("built-in call graph coverage=%q calls=%#v, want complete with no external target", graph.Coverage, graph.Calls)
+	}
+}
+
+func TestBuildDataFlowRecordsSSAUsesAndDefinitionsDeterministically(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Copy(input int) int {
+	value := input + 1
+	return value
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis)
+	first := BuildDataFlow(analysis, calls)
+	second := BuildDataFlow(analysis, calls)
+	if first.Coverage != "partial" || !reflect.DeepEqual(first, second) {
+		t.Fatalf("data-flow coverage=%q deterministic=%t", first.Coverage, reflect.DeepEqual(first, second))
+	}
+	var parameterID string
+	for _, value := range first.Values {
+		if value.Kind == "parameter" && value.Function != "" {
+			parameterID = value.ID
+			break
+		}
+	}
+	var parameterUsed, valueDefined bool
+	for _, edge := range first.Edges {
+		if edge.From == parameterID && edge.Kind == "value.use" {
+			parameterUsed = true
+		}
+		if edge.Kind == "value.definition" {
+			valueDefined = true
+		}
+	}
+	if parameterID == "" || !parameterUsed || !valueDefined {
+		t.Fatalf("SSA data-flow values=%#v edges=%#v; want parameter uses and result definitions", first.Values, first.Edges)
+	}
+	if len(first.Diagnostics) == 0 || first.Diagnostics[0].Code != "data_flow_interprocedural_unmodeled" {
+		t.Fatalf("data-flow diagnostics = %#v, want explicit unsupported-scope diagnostic", first.Diagnostics)
+	}
+}
+
+func TestBuildDataFlowLinksStaticCallArgumentsAndReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Caller(input int) int { return increment(input) }
+func increment(value int) int { return value + 1 }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declarations := map[string]string{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		declarations[declaration.Name] = declaration.ID
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	functionsByValue := map[string]string{}
+	for _, value := range graph.Values {
+		functionsByValue[value.ID] = value.Function
+	}
+	var argumentLinked, returnLinked bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "argument" && functionsByValue[edge.From] == declarations["Caller"] && functionsByValue[edge.To] == declarations["increment"] {
+			argumentLinked = true
+		}
+		if edge.Kind == "return" && functionsByValue[edge.From] == declarations["increment"] && functionsByValue[edge.To] == declarations["Caller"] {
+			returnLinked = true
+		}
+	}
+	if !argumentLinked || !returnLinked {
+		t.Fatalf("static call propagation argument=%t return=%t; values=%#v edges=%#v", argumentLinked, returnLinked, graph.Values, graph.Edges)
+	}
+}
+
+func TestBuildDataFlowLinksFunctionLocalFieldStoresAndLoads(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func Copy() string {
+	var record Record
+	record.Name = "value"
+	return record.Name
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	var fieldID string
+	for _, value := range graph.Values {
+		if value.Kind == "field" && value.Function != "" {
+			fieldID = value.ID
+			break
+		}
+	}
+	var stored, loaded bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" && edge.To == fieldID {
+			stored = true
+		}
+		if edge.Kind == "field.load" && edge.From == fieldID {
+			loaded = true
+		}
+	}
+	if fieldID == "" || !stored || !loaded {
+		t.Fatalf("field flow id=%q store=%t load=%t; values=%#v edges=%#v", fieldID, stored, loaded, graph.Values, graph.Edges)
+	}
+}
+
+func TestBuildDataFlowFollowsStackPointerAliasesToFields(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func Copy() string {
+	var record Record
+	var alias *Record
+	alias = &record
+	alias.Name = "value"
+	return record.Name
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	storedCells := map[string]bool{}
+	loadedCells := map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" {
+			storedCells[edge.To] = true
+		}
+		if edge.Kind == "field.load" {
+			loadedCells[edge.From] = true
+		}
+	}
+	for cell := range storedCells {
+		if loadedCells[cell] {
+			return
+		}
+	}
+	t.Fatalf("field stores=%#v loads=%#v; want pointer alias store and direct load to share a local field cell", storedCells, loadedCells)
+}
+
+func TestBuildDataFlowLinksFieldsAcrossStaticPointerArguments(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func SetName(record *Record, name string) { record.Name = name }
+func ReadName() string {
+	var record Record
+	SetName(&record, "value")
+	return record.Name
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	fields := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		if value.Kind == "field" {
+			fields[value.ID] = value
+		}
+	}
+	var callerCell, calleeCell string
+	for _, edge := range graph.Edges {
+		if edge.Kind != "field.alias" {
+			continue
+		}
+		from, fromOK := fields[edge.From]
+		to, toOK := fields[edge.To]
+		if fromOK && toOK && strings.Contains(from.Function, ":function:SetName") && strings.Contains(to.Function, ":function:ReadName") {
+			calleeCell, callerCell = edge.From, edge.To
+			break
+		}
+	}
+	var calleeStore, callerLoad bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" && edge.To == calleeCell {
+			calleeStore = true
+		}
+		if edge.Kind == "field.load" && edge.From == callerCell {
+			callerLoad = true
+		}
+	}
+	if callerCell == "" || calleeCell == "" || !calleeStore || !callerLoad {
+		t.Fatalf("pointer argument field flow caller=%q callee=%q store=%t load=%t; values=%#v edges=%#v", callerCell, calleeCell, calleeStore, callerLoad, graph.Values, graph.Edges)
+	}
+}
+
+func TestBuildDataFlowLinksFieldsAcrossStaticPointerReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func NewRecord() *Record {
+	record := new(Record)
+	record.Name = "value"
+	return record
+}
+func ReadName() string { return NewRecord().Name }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	fields := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		if value.Kind == "field" {
+			fields[value.ID] = value
+		}
+	}
+	var callerCell, calleeCell string
+	for _, edge := range graph.Edges {
+		if edge.Kind != "field.alias" {
+			continue
+		}
+		from, fromOK := fields[edge.From]
+		to, toOK := fields[edge.To]
+		if fromOK && toOK && strings.Contains(from.Function, ":function:NewRecord") && strings.Contains(to.Function, ":function:ReadName") {
+			calleeCell, callerCell = edge.From, edge.To
+			break
+		}
+	}
+	var calleeStore, callerLoad bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" && edge.To == calleeCell {
+			calleeStore = true
+		}
+		if edge.Kind == "field.load" && edge.From == callerCell {
+			callerLoad = true
+		}
+	}
+	if callerCell == "" || calleeCell == "" || !calleeStore || !callerLoad {
+		t.Fatalf("pointer return field flow caller=%q callee=%q store=%t load=%t; values=%#v edges=%#v", callerCell, calleeCell, calleeStore, callerLoad, graph.Values, graph.Edges)
+	}
+}
+
+func TestBuildDataFlowLinksClosureCaptureValues(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func ReadCaptured(input string) string {
+	read := func() string { return input }
+	return read()
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	values := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		values[value.ID] = value
+	}
+	var capture bool
+	storedCells, loadedCells := map[string]bool{}, map[string]bool{}
+	aliases := map[string]map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "closure.capture" && values[edge.From].Type == "*string" && values[edge.To].Kind == "free_variable" && values[edge.To].Type == "*string" {
+			capture = true
+		}
+		if edge.Kind == "memory.store" {
+			storedCells[edge.To] = true
+		}
+		if edge.Kind == "memory.alias" {
+			if aliases[edge.From] == nil {
+				aliases[edge.From] = map[string]bool{}
+			}
+			aliases[edge.From][edge.To] = true
+		}
+		if edge.Kind == "memory.load" {
+			loadedCells[edge.From] = true
+		}
+	}
+	var linkedStoreAndLoad bool
+	for callerCell := range storedCells {
+		for calleeCell := range aliases[callerCell] {
+			linkedStoreAndLoad = linkedStoreAndLoad || loadedCells[calleeCell]
+		}
+	}
+	if !capture || !linkedStoreAndLoad {
+		t.Fatalf("closure capture=%t linked memory store-load=%t; edges=%#v values=%#v", capture, linkedStoreAndLoad, graph.Edges, graph.Values)
+	}
+}
+
+func TestBuildDataFlowLinksMemoryAcrossStaticPointerArgumentsAndReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Write(target *string, input string) { *target = input }
+func Create(input string) *string {
+	value := new(string)
+	*value = input
+	return value
+}
+func Read(target *string) string { return *target }
+func Through(input string) string {
+	value := Create(input)
+	Write(value, input)
+	return Read(value)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	values := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		values[value.ID] = value
+	}
+	aliases := map[string]map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind != "memory.alias" {
+			continue
+		}
+		if aliases[edge.From] == nil {
+			aliases[edge.From] = map[string]bool{}
+		}
+		aliases[edge.From][edge.To] = true
+	}
+	for _, functionName := range []string{"Create", "Write", "Read"} {
+		var linked bool
+		for from, targets := range aliases {
+			for to := range targets {
+				fromFunction, toFunction := values[from].Function, values[to].Function
+				linked = linked || (strings.Contains(fromFunction, ":function:"+functionName) && strings.Contains(toFunction, ":function:Through"))
+				linked = linked || (strings.Contains(toFunction, ":function:"+functionName) && strings.Contains(fromFunction, ":function:Through"))
+			}
+		}
+		if !linked {
+			t.Fatalf("memory alias for %s and Through is missing; edges=%#v values=%#v", functionName, graph.Edges, graph.Values)
+		}
+	}
+	var hasStore, hasLoad bool
+	for _, edge := range graph.Edges {
+		hasStore = hasStore || edge.Kind == "memory.store"
+		hasLoad = hasLoad || edge.Kind == "memory.load"
+	}
+	if !hasStore || !hasLoad {
+		t.Fatalf("memory store=%t load=%t; edges=%#v", hasStore, hasLoad, graph.Edges)
+	}
+}
+
+func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Choose(flag bool, left, right string) string {
+	selected := left
+	if flag {
+		selected = right
+	}
+	return selected
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	for _, edge := range graph.Edges {
+		if edge.Kind == "value.merge" {
+			return
+		}
+	}
+	t.Fatalf("data-flow edges = %#v, want SSA phi input-to-merge edges", graph.Edges)
+}
+
+func TestBuildDataFlowMarksValueTransformations(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Add(input int) int { return input + 1 }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	kinds := map[string]string{}
+	for _, value := range graph.Values {
+		kinds[value.ID] = value.Kind
+	}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "value.transform" && kinds[edge.From] == "parameter" && kinds[edge.To] == "instruction_result" {
+			return
+		}
+	}
+	t.Fatalf("data-flow edges=%#v values=%#v, want parameter-to-operation transformation edges", graph.Edges, graph.Values)
+}
+
+func TestBuildDataFlowTracksExternalCallsAndUnaryTransformations(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "strings"
+func Normalize(input string) string { return strings.TrimSpace(input) }
+func Negate(input int) int { return -input }
+type Normalizer interface { Normalize(string) string }
+func Invoke(normalizer Normalizer, input string) string { return normalizer.Normalize(input) }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	values := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		values[value.ID] = value
+	}
+	for _, functionName := range []string{"Normalize", "Negate"} {
+		var propagated bool
+		for _, edge := range graph.Edges {
+			from, fromOK := values[edge.From]
+			to, toOK := values[edge.To]
+			if edge.Kind == "value.transform" && fromOK && toOK && from.Kind == "parameter" && to.Kind == "instruction_result" && strings.Contains(from.Function, ":function:"+functionName) && strings.Contains(to.Function, ":function:"+functionName) {
+				propagated = true
+				break
+			}
+		}
+		if !propagated {
+			t.Fatalf("value transformation for %s is missing; edges=%#v values=%#v", functionName, graph.Edges, graph.Values)
+		}
+	}
+	codes := map[string]bool{}
+	for _, diagnostic := range graph.Diagnostics {
+		codes[diagnostic.Code] = true
+	}
+	if !codes["data_flow_external_call_effects_unmodeled"] || !codes["data_flow_unresolved_dispatch"] {
+		t.Fatalf("data-flow diagnostics = %#v, want external-effect and unresolved-dispatch limits", graph.Diagnostics)
+	}
+}
+
+func TestBuildDataFlowLinksMultipleCallResults(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Caller(input int) (int, error) {
+	value, err := pair(input)
+	return value, err
+}
+func pair(value int) (int, error) { return value + 1, nil }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declarations := map[string]string{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		declarations[declaration.Name] = declaration.ID
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	functionsByValue := map[string]string{}
+	for _, value := range graph.Values {
+		functionsByValue[value.ID] = value.Function
+	}
+	returnEdges := 0
+	for _, edge := range graph.Edges {
+		if edge.Kind == "return" && functionsByValue[edge.From] == declarations["pair"] && functionsByValue[edge.To] == declarations["Caller"] {
+			returnEdges++
+		}
+	}
+	if returnEdges != 2 {
+		t.Fatalf("resolved multi-result return edges = %d, want 2; values=%#v edges=%#v", returnEdges, graph.Values, graph.Edges)
 	}
 }
 
@@ -249,6 +844,568 @@ func Call() { fmt.Println("x") }
 	if !found {
 		t.Fatalf("dependencies = %#v, want an app -> fmt transitive edge", analysis.Dependencies)
 	}
+}
+
+func TestBuildControlFlowPreservesBranchesLoopsAndReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run(values []int, enabled bool) {
+	defer flush()
+	for _, value := range values {
+		if enabled && value > 0 {
+			continue
+		}
+		if value < 0 {
+			return
+		}
+	}
+	_ = func() { flush() }
+}
+func flush() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_defer_execution_approximate" {
+			t.Fatalf("unconditional defer was marked approximate: %#v", graph.Diagnostics)
+		}
+	}
+	if len(graph.Functions) != 3 {
+		t.Fatalf("functions = %#v, want Run, flush, and one function literal", graph.Functions)
+	}
+	if len(graph.Edges) == 0 {
+		t.Fatal("control-flow graph has no edges")
+	}
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn bool
+	for _, function := range graph.Functions {
+		if strings.Contains(function.ID, "#literal:") {
+			hasLiteral = true
+		}
+	}
+	for _, block := range graph.Blocks {
+		for _, action := range block.Actions {
+			switch action {
+			case "return":
+				hasReturn = true
+			case "defer":
+				hasDefer = true
+			case "defer.run":
+				hasDeferRun = true
+			}
+		}
+	}
+	for _, edge := range graph.Edges {
+		switch edge.Kind {
+		case "loop.body":
+			hasLoopBody = true
+		case "loop.exit":
+			hasLoopExit = true
+		case "branch.true", "branch.false":
+			hasBranch = true
+		case "call.target":
+			hasCallTarget = true
+		case "call.return":
+			hasCallReturn = true
+		case "defer.target":
+			hasDeferTarget = true
+		case "defer.return":
+			hasDeferReturn = true
+		}
+	}
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasDeferRun || !hasLiteral || !hasCallTarget || !hasCallReturn || !hasDeferTarget || !hasDeferReturn || len(graph.CallSites) == 0 {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t defer-run=%t literal=%t call-target=%t call-return=%t defer-target=%t defer-return=%t call-sites=%#v; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasDeferRun, hasLiteral, hasCallTarget, hasCallReturn, hasDeferTarget, hasDeferReturn, graph.CallSites, graph.Blocks, graph.Edges)
+	}
+}
+
+func TestBuildControlFlowExecutesDefersInLIFOOrder(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run() {
+	defer first()
+	defer second()
+}
+func first() {}
+func second() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	functions := map[string]string{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		if declaration.Kind == "function" {
+			functions[declaration.Name] = declaration.ID
+		}
+	}
+	blocks := map[string]ControlFlowBlock{}
+	var runDefers string
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+		if block.Function == functions["Run"] && block.Kind == "ssa.RunDefers" {
+			runDefers = block.ID
+		}
+	}
+	if runDefers == "" {
+		t.Fatalf("missing RunDefers block: %#v", graph.Blocks)
+	}
+	var firstEntry, secondEntry string
+	for _, edge := range graph.Edges {
+		if edge.From == runDefers && edge.Kind == "defer.target" && blocks[edge.To].Function == functions["second"] {
+			secondEntry = edge.To
+		}
+		if edge.Kind == "defer.return" && blocks[edge.From].Function == functions["second"] && blocks[edge.To].Function == functions["first"] {
+			firstEntry = edge.To
+		}
+	}
+	if firstEntry == "" || secondEntry == "" {
+		t.Fatalf("defer targets from RunDefers = first:%q second:%q; edges=%#v", firstEntry, secondEntry, graph.Edges)
+	}
+	var secondReturnsToFirst, firstReturnsToCaller bool
+	for _, edge := range graph.Edges {
+		if edge.Kind != "defer.return" {
+			continue
+		}
+		from, to := blocks[edge.From], blocks[edge.To]
+		if from.Function == functions["second"] && edge.To == firstEntry {
+			secondReturnsToFirst = true
+		}
+		if from.Function == functions["first"] && to.Function == functions["Run"] {
+			firstReturnsToCaller = true
+		}
+	}
+	if !secondReturnsToFirst || !firstReturnsToCaller {
+		t.Fatalf("defer return order is not LIFO: second-to-first=%t first-to-caller=%t edges=%#v", secondReturnsToFirst, firstReturnsToCaller, graph.Edges)
+	}
+	if graph.Coverage != "complete" {
+		t.Fatalf("coverage = %q; diagnostics = %#v, want complete for unconditional non-loop defers", graph.Coverage, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowMarksConditionalDeferRegistrationPartial(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run(enabled bool) {
+	if enabled {
+		defer flush()
+	}
+}
+func flush() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var hasTarget, hasApproximateDiagnostic bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "defer.target" {
+			hasTarget = true
+		}
+	}
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_defer_execution_approximate" {
+			hasApproximateDiagnostic = true
+		}
+	}
+	if !hasTarget || !hasApproximateDiagnostic || graph.Coverage != "partial" {
+		t.Fatalf("conditional defer coverage=%q, target=%t diagnostic=%t; diagnostics=%#v edges=%#v", graph.Coverage, hasTarget, hasApproximateDiagnostic, graph.Diagnostics, graph.Edges)
+	}
+}
+
+func TestBuildControlFlowMarksPanicRecoveryPartial(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run() {
+	defer func() {
+		if recover() != nil {
+			return
+		}
+	}()
+	panic("failure")
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var hasPanicDiagnostic, hasRecoverDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		switch diagnostic.Code {
+		case "control_flow_panic_recovery_unmodeled":
+			hasPanicDiagnostic = true
+		case "control_flow_recover_semantics_unmodeled":
+			hasRecoverDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasPanicDiagnostic || !hasRecoverDiagnostic {
+		t.Fatalf("panic/recover coverage=%q panic-diagnostic=%t recover-diagnostic=%t; diagnostics=%#v", graph.Coverage, hasPanicDiagnostic, hasRecoverDiagnostic, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowDiagnosesDynamicCallsAndKeepsExternalCallsOpaque(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "time"
+func Run(work func()) {
+	work()
+	time.Sleep(time.Millisecond)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	var hasDynamicDiagnostic, hasExternalDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		switch diagnostic.Code {
+		case "control_flow_dynamic_call_unresolved":
+			hasDynamicDiagnostic = true
+		case "control_flow_external_call_unmodeled":
+			hasExternalDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasDynamicDiagnostic || hasExternalDiagnostic {
+		t.Fatalf("call coverage=%q dynamic-diagnostic=%t external-diagnostic=%t; call graph=%#v diagnostics=%#v", graph.Coverage, hasDynamicDiagnostic, hasExternalDiagnostic, callGraph.Calls, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowMarksChannelSchedulingPartial(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run(input <-chan int, output chan<- int) {
+	select {
+	case value := <-input:
+		output <- value
+	default:
+	}
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var hasChannelDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_channel_scheduling_unmodeled" {
+			hasChannelDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasChannelDiagnostic {
+		t.Fatalf("channel coverage=%q diagnostic=%t; diagnostics=%#v", graph.Coverage, hasChannelDiagnostic, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowDiagnosesIncompleteInterfaceDispatch(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Worker interface { Work() }
+func Serve(worker Worker) { worker.Work() }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	var hasDispatchDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "control_flow_dispatch_targets_incomplete" {
+			hasDispatchDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasDispatchDiagnostic {
+		t.Fatalf("interface call coverage=%q diagnostic=%t; calls=%#v diagnostics=%#v", graph.Coverage, hasDispatchDiagnostic, callGraph.Calls, graph.Diagnostics)
+	}
+}
+
+func TestBuildControlFlowKeepsProtectedCallUnreachableFromDeniedBranch(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve(authorized bool) {
+	if !authorized {
+		return
+	}
+	update()
+}
+func update() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var serveID, updateID string
+	for _, declaration := range analysis.Packages[0].Declarations {
+		if declaration.Name == "Serve" {
+			serveID = declaration.ID
+		}
+		if declaration.Name == "update" {
+			updateID = declaration.ID
+		}
+	}
+	var serve, update ControlFlowFunction
+	for _, function := range graph.Functions {
+		if function.ID == serveID {
+			serve = function
+		}
+		if function.ID == updateID {
+			update = function
+		}
+	}
+	if serve.SSAEntryBlock == "" || update.SSAEntryBlock == "" {
+		t.Fatalf("missing SSA entries: Serve=%#v update=%#v", serve, update)
+	}
+	blocks := map[string]ControlFlowBlock{}
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+	}
+	var deniedBranch string
+	for _, block := range graph.Blocks {
+		if block.Function != serveID || block.Kind != "ssa.If" {
+			continue
+		}
+		for _, edge := range graph.Edges {
+			if edge.From == block.ID && blocks[edge.To].Return {
+				deniedBranch = edge.To
+			}
+		}
+	}
+	if deniedBranch == "" {
+		t.Fatalf("could not find the denied early-return branch in %#v", graph.Edges)
+	}
+	var protectedCall string
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.target" && blocks[edge.To].Function == updateID {
+			protectedCall = edge.From
+		}
+	}
+	if protectedCall == "" {
+		t.Fatalf("missing in-repository update call edge in %#v", graph.Edges)
+	}
+	if !controlFlowReachable(graph.Edges, serve.SSAEntryBlock, protectedCall) {
+		t.Fatal("authorized execution cannot reach the protected call")
+	}
+	if controlFlowReachable(graph.Edges, deniedBranch, protectedCall) {
+		t.Fatal("denied early-return branch can reach the protected call")
+	}
+}
+
+func TestBuildControlFlowLabelsErrorReturnPath(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve() error {
+	value, err := load()
+	if err != nil {
+		return err
+	}
+	update(value)
+	return nil
+}
+func load() (string, error) { return "", nil }
+func update(string) {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	functions := map[string]ControlFlowFunction{}
+	blocks := map[string]ControlFlowBlock{}
+	for _, function := range graph.Functions {
+		functions[function.Name] = function
+	}
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+	}
+	serve, update := functions["Serve"], functions["update"]
+	if serve.ID == "" || update.SSAEntryBlock == "" {
+		t.Fatalf("missing function control-flow metadata: %#v", functions)
+	}
+	var errorReturn string
+	for _, edge := range graph.Edges {
+		if edge.Condition == "error_non_nil" && blocks[edge.To].Return {
+			errorReturn = edge.To
+		}
+	}
+	if errorReturn == "" {
+		t.Fatalf("missing labeled non-nil error return edge: %#v", graph.Edges)
+	}
+	var protectedCall string
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.target" && blocks[edge.To].Function == update.ID {
+			protectedCall = edge.From
+		}
+	}
+	if protectedCall == "" {
+		t.Fatalf("missing update call edge: %#v", graph.Edges)
+	}
+	if !controlFlowReachable(graph.Edges, serve.SSAEntryBlock, protectedCall) {
+		t.Fatal("the successful path cannot reach the protected update call")
+	}
+	if controlFlowReachable(graph.Edges, errorReturn, protectedCall) {
+		t.Fatal("the non-nil error return path can reach the protected update call")
+	}
+}
+
+func TestBuildControlFlowKeepsLeafReturnsAtTheirCallSites(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve(flag bool) {
+	if flag {
+		work()
+		return
+	}
+	work()
+}
+func work() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	functions := map[string]Declaration{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		functions[declaration.Name] = declaration
+	}
+	workID := functions["work"].ID
+	var targets, returns []ControlFlowEdge
+	contexts := map[string]bool{}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.target" && graphBlock(graph.Blocks, edge.To).Function == workID {
+			targets = append(targets, edge)
+			context := graphBlock(graph.Blocks, edge.To).CallContext
+			if context == "" {
+				t.Fatalf("callee target has an invalid call context: edge=%#v block=%#v", edge, graphBlock(graph.Blocks, edge.To))
+			}
+			contexts[context] = true
+		}
+	}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.return" && graphBlock(graph.Blocks, edge.From).Function == workID {
+			returns = append(returns, edge)
+			context := graphBlock(graph.Blocks, edge.From).CallContext
+			if context == "" || !contexts[context] {
+				t.Fatalf("callee return has no matching call context: edge=%#v block=%#v contexts=%#v", edge, graphBlock(graph.Blocks, edge.From), contexts)
+			}
+		}
+	}
+	if len(targets) != 2 || len(returns) != 2 {
+		t.Fatalf("call targets/returns = %#v / %#v; want one context-specific edge per call site", targets, returns)
+	}
+	if len(contexts) != 2 || targets[0].To == targets[1].To || returns[0].From == returns[1].From {
+		t.Fatalf("call contexts were shared across sites: targets=%#v returns=%#v", targets, returns)
+	}
+	for _, target := range targets {
+		for _, edge := range graph.Edges {
+			if edge.From == target.From && edge.Kind != "call.target" {
+				t.Fatalf("exact call site has a bypass edge: call=%#v edge=%#v", target, edge)
+			}
+		}
+	}
+}
+
+func TestBuildControlFlowKeepsNestedReturnsAtTheirCallContexts(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve(flag bool) {
+	if flag {
+		outer()
+		return
+	}
+	outer()
+}
+func outer() { inner() }
+func inner() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	functions := map[string]Declaration{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		functions[declaration.Name] = declaration
+	}
+	var outerTargets, outerReturns, innerTargets, innerReturns []ControlFlowEdge
+	contexts := map[string]bool{}
+	for _, edge := range graph.Edges {
+		from := graphBlock(graph.Blocks, edge.From)
+		to := graphBlock(graph.Blocks, edge.To)
+		switch {
+		case edge.Kind == "call.target" && to.Function == functions["outer"].ID:
+			outerTargets = append(outerTargets, edge)
+			contexts[to.CallContext] = true
+		case edge.Kind == "call.return" && from.Function == functions["outer"].ID && from.CallContext != "":
+			outerReturns = append(outerReturns, edge)
+		case edge.Kind == "call.target" && from.Function == functions["outer"].ID && to.Function == functions["inner"].ID:
+			innerTargets = append(innerTargets, edge)
+		case edge.Kind == "call.return" && from.Function == functions["inner"].ID && from.CallContext != "":
+			innerReturns = append(innerReturns, edge)
+		}
+	}
+	if len(outerTargets) != 2 || len(outerReturns) != 2 || len(contexts) != 2 {
+		t.Fatalf("outer call contexts = targets %#v, returns %#v, contexts %#v", outerTargets, outerReturns, contexts)
+	}
+	if len(innerTargets) != 3 || len(innerReturns) != 3 {
+		t.Fatalf("nested call contexts = targets %#v, returns %#v", innerTargets, innerReturns)
+	}
+	for _, edge := range innerTargets {
+		if graphBlock(graph.Blocks, edge.To).CallContext == "" {
+			t.Fatalf("nested target has no call context: %#v", edge)
+		}
+	}
+	if graph.Coverage != "complete" {
+		t.Fatalf("coverage = %q; diagnostics = %#v, want complete bounded call contexts", graph.Coverage, graph.Diagnostics)
+	}
+}
+
+func graphBlock(blocks []ControlFlowBlock, id string) ControlFlowBlock {
+	for _, block := range blocks {
+		if block.ID == id {
+			return block
+		}
+	}
+	return ControlFlowBlock{}
+}
+
+func controlFlowReachable(edges []ControlFlowEdge, from, to string) bool {
+	if from == to {
+		return true
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range edges {
+		adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+	}
+	seen := map[string]bool{from: true}
+	queue := []string{from}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, next := range adjacency[current] {
+			if next == to {
+				return true
+			}
+			if seen[next] {
+				continue
+			}
+			seen[next] = true
+			queue = append(queue, next)
+		}
+	}
+	return false
 }
 
 func writeSource(t *testing.T, root, name, source string) {

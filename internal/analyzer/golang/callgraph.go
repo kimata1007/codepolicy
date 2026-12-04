@@ -3,8 +3,13 @@ package golang
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
+	"net"
+	"net/url"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
@@ -16,16 +21,54 @@ import (
 // CallGraph reports calls that have a statically known caller and source site.
 // Dynamic and interface dispatch is retained as unresolved information.
 type CallGraph struct {
-	Calls       []Call
-	Diagnostics []Diagnostic
-	Coverage    string
+	Calls        []Call
+	Diagnostics  []Diagnostic
+	Coverage     string
+	ssaFunctions []ssaFunctionFlow
+	dataFlow     DataFlowGraph
 }
 
 type Call struct {
-	Caller     string
-	Target     string
+	Caller                 string
+	Target                 string
+	Kind                   string
+	Resolution             string
+	File                   string
+	Line                   int
+	Column                 int
+	Destination            string
+	DestinationResolution  string
+	RouteMethod            string
+	RoutePath              string
+	RouteHandler           string
+	RouteResolution        string
+	RouteHandlerResolution string
+	DurationNanos          int64
+	DurationResolution     string
+	ResponseStatus         int64
+	ResponseResolution     string
+	SSAOperationID         string
+}
+
+type ssaFunctionFlow struct {
+	ID     string
+	Blocks []ssaBlockFlow
+}
+
+type ssaBlockFlow struct {
+	Index        int
+	Branch       bool
+	Condition    string
+	Successors   []int
+	Instructions []ssaInstructionFlow
+}
+
+type ssaInstructionFlow struct {
+	BlockIndex int
+	Index      int
 	Kind       string
-	Resolution string
+	Target     string
+	Condition  string
 	File       string
 	Line       int
 	Column     int
@@ -104,6 +147,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Kind = kind
 					}
 					object := calledObject(pkg.typeInfo, call.Fun)
+					if _, ok := object.(*types.Builtin); ok {
+						return true
+					}
 					if object == nil {
 						item.Kind, item.Resolution = "dynamic", "unknown"
 						result.Coverage = "partial"
@@ -118,6 +164,14 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					} else {
 						item.Kind, item.Resolution = "dynamic", "unknown"
 						result.Coverage = "partial"
+					}
+					if item.Resolution == "external" {
+						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
+						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
+						item.DurationNanos, item.DurationResolution = resolveContextTimeout(pkg.typeInfo, call, item.Target)
+					}
+					if item.Target != "" {
+						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
 					}
 					result.Calls = append(result.Calls, item)
 					return true
@@ -144,8 +198,10 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 		}
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
-	ssaCalls, diagnostics, coverage := buildSSAEdges(analysis)
+	ssaCalls, diagnostics, coverage, ssaFunctions, dataFlow := buildSSAEdges(analysis)
 	result.Calls = mergeCalls(result.Calls, ssaCalls)
+	result.ssaFunctions = ssaFunctions
+	result.dataFlow = dataFlow
 	result.Calls = discardResolvedUnknownCalls(result.Calls)
 	result.Diagnostics = append(result.Diagnostics, diagnostics...)
 	if coverage != "complete" {
@@ -173,26 +229,204 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 	return result
 }
 
+func resolveHTTPRoute(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string, string, string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" || (symbol != "Handle" && symbol != "HandleFunc") || len(call.Args) < 2 {
+		return "", "", "", "", ""
+	}
+	pattern := constantStringArgument(info, call.Args[0])
+	if pattern == "" {
+		return "", "", "", "unknown", "unknown"
+	}
+	method, route := "ANY", pattern
+	if space := strings.IndexByte(pattern, ' '); space > 0 {
+		candidate := pattern[:space]
+		if isHTTPMethod(candidate) {
+			method, route = candidate, strings.TrimSpace(pattern[space+1:])
+		}
+	}
+	if route == "" {
+		return "", "", "", "unknown", "unknown"
+	}
+	handler := call.Args[1]
+	if conversion, ok := handler.(*ast.CallExpr); ok && len(conversion.Args) == 1 {
+		if funType, ok := info.Types[conversion.Fun]; ok && funType.IsType() {
+			handler = conversion.Args[0]
+		}
+	}
+	if identifier, ok := handler.(*ast.Ident); ok {
+		if object, ok := info.Uses[identifier].(*types.Func); ok {
+			if id := functionIDs[object]; id != "" {
+				return method, route, id, "exact", "exact"
+			}
+			return method, route, qualifiedObjectName(object), "exact", "external"
+		}
+	}
+	if literal, ok := handler.(*ast.FuncLit); ok {
+		position := pkg.fileSet.Position(literal.Pos())
+		if position.IsValid() {
+			return method, route, fmt.Sprintf("%s#literal:%d:%d", relativePathFromPackage(pkg, position.Filename), position.Line, position.Column), "exact", "exact"
+		}
+	}
+	return method, route, "", "exact", "unknown"
+}
+
+func constantStringArgument(info *types.Info, expression ast.Expr) string {
+	value, ok := info.Types[expression]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.String {
+		return ""
+	}
+	return constant.StringVal(value.Value)
+}
+
+func isHTTPMethod(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, character := range value {
+		if (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9') || strings.ContainsRune("!#$%&'*+-.^_`|~", character) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target string) (string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	argumentIndex := -1
+	switch packagePath {
+	case "net/http":
+		switch symbol {
+		case "Get", "Head", "Post", "PostForm":
+			argumentIndex = 0
+		case "NewRequest":
+			argumentIndex = 1
+		case "NewRequestWithContext":
+			argumentIndex = 2
+		}
+	case "net":
+		switch {
+		case strings.HasPrefix(symbol, "Dial"):
+			argumentIndex = 1
+		case strings.HasPrefix(symbol, "Listen"):
+			argumentIndex = 1
+		}
+	}
+	if argumentIndex < 0 || argumentIndex >= len(call.Args) {
+		return "", "unknown"
+	}
+	value := ""
+	if typed, ok := info.Types[call.Args[argumentIndex]]; ok && typed.Value != nil && typed.Value.Kind() == constant.String {
+		value = constant.StringVal(typed.Value)
+	}
+	if value == "" {
+		return "", "unknown"
+	}
+	host := networkHost(value)
+	if host == "" {
+		return "", "unknown"
+	}
+	return host, "exact"
+}
+
+func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "context" || (symbol != "WithTimeout" && symbol != "WithTimeoutCause") {
+		return 0, ""
+	}
+	if len(call.Args) < 2 {
+		return 0, "unknown"
+	}
+	value, ok := info.Types[call.Args[1]]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
+		return 0, "unknown"
+	}
+	nanos, ok := constant.Int64Val(value.Value)
+	if !ok {
+		return 0, "unknown"
+	}
+	return nanos, "exact"
+}
+
+func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" {
+		return 0, ""
+	}
+	argumentIndex := -1
+	switch symbol {
+	case "WriteHeader":
+		argumentIndex = 0
+	case "Error":
+		argumentIndex = 2
+	case "Redirect":
+		argumentIndex = 3
+	case "NotFound":
+		return 404, "exact"
+	default:
+		return 0, ""
+	}
+	if argumentIndex >= len(call.Args) {
+		return 0, "unknown"
+	}
+	value, ok := info.Types[call.Args[argumentIndex]]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
+		return 0, "unknown"
+	}
+	status, ok := constant.Int64Val(value.Value)
+	if !ok {
+		return 0, "unknown"
+	}
+	return status, "exact"
+}
+
+func splitQualifiedTarget(target string) (string, string) {
+	index := strings.LastIndexByte(target, '.')
+	if index <= 0 || index == len(target)-1 {
+		return "", ""
+	}
+	return target[:index], target[index+1:]
+}
+
+func networkHost(value string) string {
+	if parsed, err := url.Parse(value); err == nil && parsed.Hostname() != "" {
+		return parsed.Hostname()
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	if !strings.ContainsAny(value, "/?#@") {
+		if parsed, err := url.Parse("https://" + value); err == nil {
+			return parsed.Hostname()
+		}
+	}
+	return ""
+}
+
 // buildSSAEdges supplements syntax-level call sites with CHA targets. SSA gives
 // function literals their own callers, while CHA resolves concrete
 // implementations for interface calls whose receiver types occur in the
 // loaded program. It does not claim to resolve arbitrary reflection or values
 // loaded from outside the repository.
-func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string) {
+func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string, flows []ssaFunctionFlow, dataFlow DataFlowGraph) {
 	coverage = "complete"
 	defer func() {
 		if recover() != nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_build_failed", Message: "SSA call-graph construction failed"})
 			calls = nil
+			flows = nil
 			coverage = "partial"
+			dataFlow = DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_build_failed", Message: "SSA data-flow construction failed"}}}
 		}
 	}()
 	if len(analysis.Packages) == 0 {
-		return nil, nil, "complete"
+		return nil, nil, "complete", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_no_packages", Message: "no analyzed Go package is available for SSA data-flow analysis"}}}
 	}
 	fset := analysis.Packages[0].fileSet
 	if fset == nil {
-		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial"
+		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_missing_fileset", Message: "SSA data-flow analysis requires source position information"}}}
 	}
 	program := ssa.NewProgram(fset, ssa.InstantiateGenerics)
 	functionIDs := make(map[*ssa.Function]string)
@@ -202,7 +436,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	for _, pkg := range analysis.Packages {
 		if !pkg.TypeChecked || pkg.typesPackage == nil || pkg.typeInfo == nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_missing_types", Message: "SSA construction requires complete type information for every package"})
-			return nil, diagnostics, "partial"
+			return nil, diagnostics, "partial", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_missing_types", Message: "SSA data-flow analysis requires complete type information"}}}
 		}
 		program.CreatePackage(pkg.typesPackage, pkg.astFiles, pkg.typeInfo, true)
 		createdPackages[pkg.typesPackage] = true
@@ -271,8 +505,10 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			continue
 		}
 		path := relativePathForPosition(analysis, position.Filename)
-		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%s", path, position.Line, function.Name())
+		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%d", path, position.Line, position.Column)
 	}
+	flows = snapshotSSAFunctions(functionList, functionIDs, fset, analysis)
+	dataFlow = snapshotSSADataFlow(functionList, functionIDs, fset, analysis)
 
 	graph := vta.CallGraph(allFunctions, cha.CallGraph(program))
 	// CHA's function enumeration does not include functions declared only as
@@ -309,13 +545,14 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				continue
 			}
 			item := Call{
-				Caller:     callerID,
-				Target:     ssaFunctionName(target, functionIDs),
-				Kind:       ssaCallKind(edge.Site),
-				Resolution: "exact",
-				File:       relativePathForPosition(analysis, position.Filename),
-				Line:       position.Line,
-				Column:     position.Column,
+				Caller:         callerID,
+				Target:         ssaFunctionName(target, functionIDs),
+				Kind:           ssaCallKind(edge.Site),
+				Resolution:     "exact",
+				File:           relativePathForPosition(analysis, position.Filename),
+				Line:           position.Line,
+				Column:         position.Column,
+				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
 			}
 			common := edge.Site.Common()
 			if common != nil && common.Method != nil {
@@ -333,7 +570,97 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			calls = append(calls, item)
 		}
 	}
-	return calls, diagnostics, "complete"
+	return calls, diagnostics, "complete", flows, dataFlow
+}
+
+func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Function]string, fset *token.FileSet, analysis Analysis) []ssaFunctionFlow {
+	result := make([]ssaFunctionFlow, 0, len(functions))
+	for _, function := range functions {
+		id := functionIDs[function]
+		if id == "" || len(function.Blocks) == 0 {
+			continue
+		}
+		flow := ssaFunctionFlow{ID: id, Blocks: make([]ssaBlockFlow, 0, len(function.Blocks))}
+		for _, block := range function.Blocks {
+			item := ssaBlockFlow{Index: block.Index, Successors: make([]int, 0, len(block.Succs)), Instructions: make([]ssaInstructionFlow, 0, len(block.Instrs))}
+			for _, successor := range block.Succs {
+				item.Successors = append(item.Successors, successor.Index)
+			}
+			if len(block.Instrs) > 0 {
+				if branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If); ok {
+					item.Branch = true
+					item.Condition = ssaBranchCondition(branch.Cond)
+				}
+			}
+			for index, instruction := range block.Instrs {
+				position := fset.Position(instruction.Pos())
+				file := ""
+				if position.IsValid() {
+					file = relativePathForPosition(analysis, position.Filename)
+				}
+				kind := fmt.Sprintf("%T", instruction)
+				kind = strings.TrimPrefix(kind, "*ssa.")
+				switch instruction := instruction.(type) {
+				case *ssa.UnOp:
+					if instruction.Op == token.ARROW {
+						kind = "Receive"
+					}
+				case *ssa.Send:
+					kind = "Send"
+				case *ssa.Select:
+					kind = "Select"
+				}
+				targetID := ""
+				condition := ""
+				if branch, ok := instruction.(*ssa.If); ok {
+					condition = ssaBranchCondition(branch.Cond)
+				}
+				if site, ok := instruction.(ssa.CallInstruction); ok {
+					if target := site.Common().StaticCallee(); target != nil {
+						targetID = ssaFunctionName(target, functionIDs)
+					} else if call, ok := site.(*ssa.Call); ok {
+						if builtin, ok := call.Common().Value.(*ssa.Builtin); ok {
+							targetID = "builtin:" + builtin.Name()
+						}
+					}
+				}
+				item.Instructions = append(item.Instructions, ssaInstructionFlow{BlockIndex: block.Index, Index: index, Kind: kind, Target: targetID, Condition: condition, File: file, Line: position.Line, Column: position.Column})
+			}
+			flow.Blocks = append(flow.Blocks, item)
+		}
+		result = append(result, flow)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
+	return result
+}
+
+func ssaBranchCondition(value ssa.Value) string {
+	comparison, ok := value.(*ssa.BinOp)
+	if !ok || (comparison.Op != token.EQL && comparison.Op != token.NEQ) {
+		return ""
+	}
+	if !((isNilSSAValue(comparison.X) && implementsError(comparison.Y.Type())) ||
+		(isNilSSAValue(comparison.Y) && implementsError(comparison.X.Type()))) {
+		return ""
+	}
+	if comparison.Op == token.NEQ {
+		return "error_non_nil"
+	}
+	return "error_nil"
+}
+
+func isNilSSAValue(value ssa.Value) bool {
+	constant, ok := value.(*ssa.Const)
+	return ok && constant.IsNil()
+}
+
+func implementsError(valueType types.Type) bool {
+	errorObject := types.Universe.Lookup("error")
+	if errorObject == nil {
+		return false
+	}
+	errorType, ok := errorObject.Type().Underlying().(*types.Interface)
+	return ok && types.Implements(valueType, errorType)
 }
 
 func ssaCallKind(site ssa.CallInstruction) string {
@@ -345,6 +672,20 @@ func ssaCallKind(site ssa.CallInstruction) string {
 	default:
 		return "direct"
 	}
+}
+
+func ssaOperationID(function *ssa.Function, site ssa.CallInstruction, functionID string) string {
+	if function == nil || site == nil || functionID == "" {
+		return ""
+	}
+	for _, block := range function.Blocks {
+		for index, instruction := range block.Instrs {
+			if instruction == site {
+				return fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, index)
+			}
+		}
+	}
+	return ""
 }
 
 func ssaDeclaredFunctionID(analysis Analysis, object types.Object) string {
@@ -410,23 +751,44 @@ func isAnalyzedPackage(analysis Analysis, importPath string) bool {
 }
 
 func mergeCalls(existing, added []Call) []Call {
-	seen := make(map[string]bool, len(existing)+len(added))
-	for _, call := range existing {
-		seen[callKey(call)] = true
+	seen := make(map[string]int, len(existing)+len(added))
+	deferredSites := make(map[string]int)
+	for index, call := range existing {
+		seen[callKey(call)] = index
+		if call.Kind == "defer" {
+			deferredSites[deferredCallLineKey(call)] = index
+		}
 	}
 	for _, call := range added {
-		key := callKey(call)
-		if seen[key] {
+		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
+			if existing[index].SSAOperationID == "" {
+				existing[index].SSAOperationID = call.SSAOperationID
+			}
 			continue
 		}
-		seen[key] = true
+		key := callKey(call)
+		if index, ok := seen[key]; ok {
+			if existing[index].SSAOperationID == "" {
+				existing[index].SSAOperationID = call.SSAOperationID
+			}
+			continue
+		}
+		index := len(existing)
 		existing = append(existing, call)
+		seen[key] = index
+		if call.Kind == "defer" {
+			deferredSites[deferredCallLineKey(call)] = index
+		}
 	}
 	return existing
 }
 
+func deferredCallLineKey(call Call) string {
+	return fmt.Sprintf("%s:%d:%s:%s", call.File, call.Line, call.Caller, call.Target)
+}
+
 func callKey(call Call) string {
-	return fmt.Sprintf("%s:%d:%d:%s:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target, call.Kind)
+	return fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target)
 }
 
 func discardResolvedUnknownCalls(calls []Call) []Call {
