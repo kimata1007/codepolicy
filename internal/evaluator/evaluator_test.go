@@ -113,6 +113,17 @@ func TestEvaluateRejectsUndefinedAndInvalidRego(t *testing.T) {
 	}
 }
 
+func TestEvaluateDisablesNetworkBuiltins(t *testing.T) {
+	policy := evaluatorPolicy(`package codepolicy.test
+import rego.v1
+response := http.send({"method": "get", "url": "http://127.0.0.1:1"})
+result := {"violations": [], "unknowns": []}`)
+	got := Evaluate(context.Background(), policy, evaluatorModel())
+	if got.Status != StatusError || !strings.Contains(got.Error, "unsafe") {
+		t.Fatalf("Evaluate() = %#v, want rejected network builtin", got)
+	}
+}
+
 func evaluatorPolicy(module string) manifest.Policy {
 	return manifest.Policy{
 		Manifest: manifest.Manifest{
