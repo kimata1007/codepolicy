@@ -765,7 +765,7 @@
     },
     {
       "id": "ARCH-07",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -788,7 +788,7 @@
         "go": {
           "pass": "passed",
           "fail": "passed",
-          "unknown": "not_run",
+          "unknown": "passed",
           "evidence": "not_run"
         },
         "typescript": {

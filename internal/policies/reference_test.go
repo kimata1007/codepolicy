@@ -57,6 +57,9 @@ func TestArchitectureReferencePolicies(t *testing.T) {
 		{"ARCH-05", evaluator.StatusUnknown, operationModel("", "", "file.read")},
 		{"ARCH-08", evaluator.StatusPass, operationModel("", "allowed", "database.read")},
 		{"ARCH-08", evaluator.StatusFail, operationModel("", "forbidden", "database.write")},
+		{"ARCH-07", evaluator.StatusPass, internalDependencyModel("example.test/app/pkg/one/consumer", "example.test/app/pkg/one/internal/secret", "exact")},
+		{"ARCH-07", evaluator.StatusFail, internalDependencyModel("example.test/app/pkg/two", "example.test/app/pkg/one/internal/secret", "exact")},
+		{"ARCH-07", evaluator.StatusUnknown, internalDependencyModel("example.test/app/pkg/two", "example.test/app/pkg/one/internal/secret", "unknown")},
 		{"ARCH-09", evaluator.StatusPass, dependencyModel("application", "allowed", "exact", "")},
 		{"ARCH-09", evaluator.StatusFail, dependencyModel("application", "", "exact", "forbidden")},
 		{"ARCH-09", evaluator.StatusUnknown, dependencyModel("application", "", "possible", "forbidden")},
@@ -307,6 +310,48 @@ func TestLayerSideEffectPoliciesFromGoSource(t *testing.T) {
 	}
 }
 
+func TestGoInternalPackagePolicyFromSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "ARCH-07" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("ARCH-07 policy is missing")
+	}
+	for _, test := range []struct {
+		name         string
+		sourceDir    string
+		importPath   string
+		createTarget bool
+		want         string
+	}{
+		{name: "inside internal boundary is allowed", sourceDir: "pkg/one/consumer", importPath: "example.test/app/pkg/one/internal/secret", createTarget: true, want: evaluator.StatusPass},
+		{name: "outside internal boundary is rejected", sourceDir: "pkg/two", importPath: "example.test/app/pkg/one/internal/secret", createTarget: true, want: evaluator.StatusFail},
+		{name: "unresolved internal dependency is unknown", sourceDir: "pkg/two", importPath: "example.test/app/pkg/one/internal/missing", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, filepath.Join(test.sourceDir, "client.go"), "package client\nimport _ \""+test.importPath+"\"\n")
+			if test.createTarget {
+				writeReferenceSource(t, root, "pkg/one/internal/secret/secret.go", "package secret\nfunc Read() {}\n")
+			}
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-07 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
 	args := []string{"analyze"}
@@ -386,6 +431,17 @@ func operationModel(layer, sideEffects, operation string) model.Model {
 	result := referenceModel(nodes, edges, facts)
 	result.Coverage = append(result.Coverage, model.Coverage{Feature: "semantic_operations", Scope: "repository", Status: "complete"})
 	return result
+}
+
+func internalDependencyModel(sourceName, targetName, certainty string) model.Model {
+	return referenceModel(
+		map[string]model.Node{
+			"node:source": {ID: "node:source", Kind: "package", Name: sourceName, Attributes: map[string]map[string]any{}, EvidenceIDs: []string{}},
+			"node:target": {ID: "node:target", Kind: "package", Name: targetName, Attributes: map[string]map[string]any{}, EvidenceIDs: []string{}},
+		},
+		[]model.Edge{{ID: "edge:internal", Kind: "depends_on", From: "node:source", To: "node:target", Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{"evidence:dependency"}, Attributes: map[string]map[string]any{}}},
+		[]model.Fact{},
+	)
 }
 
 func callModel(sourceRole, targetRole, certainty string, unresolved bool) model.Model {
