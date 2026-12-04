@@ -544,6 +544,17 @@ func securityFlowDebug(system model.Model) string {
 			out.RelevantEdges = append(out.RelevantEdges, edge)
 		}
 	}
+	relevantValueIDs := map[string]bool{}
+	for _, edge := range out.RelevantEdges {
+		relevantValueIDs[edge.From] = true
+		relevantValueIDs[edge.To] = true
+	}
+	for id := range relevantValueIDs {
+		node := system.Nodes[id]
+		if node.Kind == "language_specific.go_value" {
+			out.RelevantNodes = append(out.RelevantNodes, node)
+		}
+	}
 	encoded, _ := json.Marshal(out)
 	return string(encoded)
 }
