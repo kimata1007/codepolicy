@@ -230,7 +230,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if operation.Kind == "reliability.timeout" {
 			codepolicyAttributes["duration_resolution"] = operation.DurationResolution
-			if operation.DurationNanos != "" {
+			if operation.DurationResolution == "exact" {
 				codepolicyAttributes["duration_ns"] = operation.DurationNanos
 			}
 		}
@@ -294,6 +294,39 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		})
 		if call.RouteResolution != "exact" || call.RouteHandlerResolution != "exact" {
 			apiRouteUnresolved++
+		}
+	}
+	apiResponseUnresolved := 0
+	for _, call := range calls.Calls {
+		if call.ResponseResolution == "" {
+			continue
+		}
+		caller := symbolIDs[call.Caller]
+		if caller == "" {
+			apiResponseUnresolved++
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target)
+		evidenceID := addEvidence("source.api_response", "go.net_http", call.File, call.Line, call.Column)
+		location := (*model.Location)(nil)
+		if call.File != "" && call.Line > 0 {
+			location = &model.Location{Path: call.File, StartLine: call.Line, StartColumn: call.Column}
+		}
+		certainty := call.ResponseResolution
+		attributes := map[string]any{"resolution": certainty, "target": call.Target}
+		if certainty == "exact" {
+			attributes["status"] = call.ResponseStatus
+		}
+		responseNode := addNodeWithKey("operation", "api.response", source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"go":         {"caller": call.Caller},
+		}, evidenceID)
+		addEdge("contains", caller, responseNode, "extracted", certainty, "response:"+source, []string{evidenceID}, nil)
+		addFact("api.response", responseNode, "extracted", certainty, source, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": attributes,
+		})
+		if certainty != "exact" {
+			apiResponseUnresolved++
 		}
 	}
 
@@ -445,7 +478,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
-	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc route registrations are currently extracted; other frameworks and unresolved routes remain unknown", apiRouteUnresolved)
+	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 
 	diagnosticIDs := map[string]bool{}
