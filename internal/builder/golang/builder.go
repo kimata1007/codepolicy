@@ -457,7 +457,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		for _, edge := range dataFlow.Edges {
 			if operation.kind == "resource.acquire" && edge.From == operation.ssaID && edge.Kind == "value.definition" {
 				value := resourceValues[edge.To]
-				if strings.HasPrefix(value.Type, "tuple{") {
+				if isTupleValueType(value.Type) {
 					for _, extracted := range dataFlow.Edges {
 						if extracted.From == edge.To && extracted.Kind == "value.transform" && isResourceValue(resourceValues[extracted.To]) {
 							acquiredValues[operation.node] = append(acquiredValues[operation.node], extracted.To)
@@ -741,10 +741,14 @@ func countResourceOperations(operations []gosemantic.Operation) int {
 }
 
 func isResourceValue(value goanalyzer.DataFlowValue) bool {
-	if value.ID == "" || value.Type == "" || strings.HasPrefix(value.Type, "tuple{") || strings.Contains(value.Type, "error") {
+	if value.ID == "" || value.Type == "" || isTupleValueType(value.Type) || strings.Contains(value.Type, "error") {
 		return false
 	}
 	return strings.HasPrefix(value.Type, "*") || strings.Contains(value.Type, ".") || strings.Contains(value.Type, "interface{")
+}
+
+func isTupleValueType(typeName string) bool {
+	return strings.HasPrefix(typeName, "(") && strings.HasSuffix(typeName, ")") && strings.Contains(typeName, ",")
 }
 
 func semanticCallSiteKey(file string, line, column int, caller, target string) string {
