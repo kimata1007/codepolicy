@@ -55,6 +55,7 @@ func TestSEC01FromGoSource(t *testing.T) {
 			if result.Status != test.want {
 				t.Fatalf("SEC-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
+			assertSecurityResultEvidence(t, result)
 		})
 	}
 }
@@ -100,6 +101,17 @@ func Update(db *sql.DB, ctx context.Context) error {
 			want: evaluator.StatusFail,
 		},
 		{
+			name: "unchecked authorization error is unknown",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	_ = Authorize()
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			classifyAuth: true,
+			want:         evaluator.StatusUnknown,
+		},
+		{
 			name: "unclassified preceding call is unknown",
 			body: `func Check() error { return nil }
 func Update(db *sql.DB, ctx context.Context) error {
@@ -132,6 +144,28 @@ func Update(db *sql.DB, ctx context.Context) error {
 			if result.Status != test.want {
 				t.Fatalf("SEC-02 from source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
+			assertSecurityResultEvidence(t, result)
 		})
+	}
+}
+
+func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
+	t.Helper()
+	findings := append(append([]evaluator.Finding(nil), result.Violations...), result.Unknowns...)
+	if result.Status == evaluator.StatusPass && len(findings) != 0 {
+		t.Fatalf("PASS result has findings: %#v", findings)
+	}
+	if result.Status != evaluator.StatusPass && len(findings) == 0 {
+		t.Fatalf("%s result has no findings", result.Status)
+	}
+	for _, finding := range findings {
+		if len(finding.Evidence) == 0 {
+			t.Fatalf("finding has no evidence: %#v", finding)
+		}
+		for _, evidence := range finding.Evidence {
+			if evidence.Location == nil || evidence.Location.Path == "" || evidence.Location.StartLine == 0 {
+				t.Fatalf("finding evidence has no source location: %#v", evidence)
+			}
+		}
 	}
 }

@@ -9,3 +9,6 @@ requires:
   - feature: semantic_operations
     scope: repository
     coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete
