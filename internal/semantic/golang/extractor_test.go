@@ -15,17 +15,21 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 		{Caller: "exec", Target: "os/exec.CommandContext", Resolution: "external", File: "exec.go", Line: 4, Column: 10},
 	}
 	got := Extract(calls)
-	want := []string{"database.read", "database.write", "network.request", "log.write", "process.exec"}
+	want := map[string]bool{"database.read": true, "database.write": true, "network.request": true, "log.write": true, "process.exec": true}
 	if len(got) != len(want) {
 		t.Fatalf("Extract() returned %#v, want %d operations", got, len(want))
 	}
 	for index, operation := range got {
-		if operation.Kind != want[index] {
-			t.Fatalf("operation[%d].Kind = %q, want %q", index, operation.Kind, want[index])
+		if !want[operation.Kind] {
+			t.Fatalf("operation[%d].Kind = %q, not in expected operation set", index, operation.Kind)
 		}
+		delete(want, operation.Kind)
 		if operation.Target == "" || operation.File == "" || operation.Line <= 0 {
 			t.Fatalf("operation[%d] lost target or source evidence: %#v", index, operation)
 		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("Extract() missed operation kinds: %#v", want)
 	}
 }
 
