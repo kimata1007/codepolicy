@@ -82,6 +82,9 @@ that `Begin` is excluded because no transaction was created on that path.
 Cross-function outcomes, error values that cannot be tied to the begin result,
 and paths that return without an outcome remain unproven. The attribute means
 an outcome is attempted or registered; it does not assert that commit succeeds.
+If `os.Exit` or `syscall.Exit` is reachable after a deferred outcome
+registration, the analyzer leaves the outcome unproven because process exit
+does not run deferred calls.
 For a repository, `transaction_state` remains partial while any relevant
 operation is unproven; its unresolved count excludes operations covered by this
 same-function successful-path proof.
