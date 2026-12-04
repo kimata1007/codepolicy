@@ -1146,8 +1146,31 @@ func TestBuildLinksMutexLockAndUnlockAcrossStaticCalls(t *testing.T) {
 		t.Fatalf("interprocedural lock facts are not linked: acquire=%#v release=%#v", acquire, release)
 	}
 	for _, fact := range []*model.Fact{acquire, release} {
-		if fact.Attributes["codepolicy"]["release_guarantee"] != nil {
-			t.Fatalf("cross-function lock pair should not receive a local CFG guarantee: %#v", fact)
+		if fact.Attributes["codepolicy"]["release_guarantee"] != "all_exit_paths" {
+			t.Fatalf("cross-function lock pair lacks its interprocedural guarantee: %#v", fact)
+		}
+	}
+}
+
+func TestBuildLeavesInterproceduralLockUnprovenWhenCallerReturnsEarly(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc acquire(mu *sync.Mutex) { mu.Lock() }\nfunc release(mu *sync.Mutex) { mu.Unlock() }\nfunc Run(mu *sync.Mutex, stop bool) { acquire(mu); if stop { return }; release(mu) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range got.Facts {
+		if (fact.Kind == "lock.acquire" || fact.Kind == "lock.release") && fact.Attributes["codepolicy"]["release_guarantee"] != nil {
+			t.Fatalf("caller early return received a lock release guarantee: %#v", fact)
 		}
 	}
 }
