@@ -260,6 +260,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 						continue
 					}
 					parameterID := calleeValueIDs[parameter]
+					addInterproceduralMemoryAliases(&graph, callerID, calleeID, roots, []string{parameterID})
 					parameterPrefix := fmt.Sprintf("%s#field:%s:", calleeID, parameterID)
 					for _, value := range graph.Values {
 						if value.Function != calleeID || value.Kind != "field" || !strings.HasPrefix(value.ID, parameterPrefix) {
@@ -310,6 +311,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 								if _, isPointer := result.Type().Underlying().(*types.Pointer); isPointer {
 									roots := localFieldRootIDs(calleeID, result, calleeValueIDs, localPointerAliasesByFunction[calleeID])
 									addInterproceduralFieldAliases(&graph, callerID, calleeID, []string{to}, roots)
+									addInterproceduralMemoryAliases(&graph, callerID, calleeID, []string{to}, roots)
 								}
 							}
 						}
@@ -473,6 +475,46 @@ func addInterproceduralFieldAliases(graph *DataFlowGraph, callerID, calleeID str
 			}
 		}
 	}
+}
+
+func addInterproceduralMemoryAliases(graph *DataFlowGraph, callerID, calleeID string, callerRoots, calleeRoots []string) {
+	calleeCells := append([]DataFlowValue(nil), graph.Values...)
+	for _, calleeRoot := range calleeRoots {
+		calleeCellID := fmt.Sprintf("%s#memory:%s", calleeID, calleeRoot)
+		var target *DataFlowValue
+		for index := range calleeCells {
+			if calleeCells[index].ID == calleeCellID && calleeCells[index].Kind == "memory_cell" {
+				value := calleeCells[index]
+				target = &value
+				break
+			}
+		}
+		if target == nil {
+			continue
+		}
+		for _, callerRoot := range callerRoots {
+			callerCellID := fmt.Sprintf("%s#memory:%s", callerID, callerRoot)
+			addAliasedMemoryCell(graph, callerCellID, callerID, callerRoot, *target)
+			graph.Edges = append(graph.Edges,
+				DataFlowEdge{From: callerCellID, To: calleeCellID, Kind: "memory.alias"},
+				DataFlowEdge{From: calleeCellID, To: callerCellID, Kind: "memory.alias"},
+			)
+		}
+	}
+}
+
+func addAliasedMemoryCell(graph *DataFlowGraph, id, functionID, rootID string, target DataFlowValue) {
+	if hasDataFlowValue(graph.Values, id) {
+		return
+	}
+	value := DataFlowValue{ID: id, Function: functionID, Kind: "memory_cell", Type: target.Type, File: target.File, Line: target.Line}
+	for _, root := range graph.Values {
+		if root.ID == rootID {
+			value.File, value.Line = root.File, root.Line
+			break
+		}
+	}
+	graph.Values = append(graph.Values, value)
 }
 
 func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {
