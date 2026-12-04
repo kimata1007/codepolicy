@@ -236,7 +236,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		operationNode := addNodeWithKey("operation", operation.Kind, source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
-			"go":         {"resolution": operation.Resolution, "caller": operation.Caller},
+			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+source, []string{evidenceID}, nil)
 		var related []string
@@ -475,12 +475,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		unclassifiedExternalCalls = 0
 	}
 	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
-	for _, feature := range []string{"component_communication", "resource_state", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
+	for _, feature := range []string{"component_communication", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction boundary calls are extracted, but transaction identity, outcome pairing, and control-flow completion are not yet modeled", countTransactionOperations(semanticOperations))
+	addCoverage("resource_state", "partial", "resource_state_partial", "resource release calls and defer registration are extracted, but acquisition-to-release pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -620,6 +621,16 @@ func countTransactionOperations(operations []gosemantic.Operation) int {
 	count := 0
 	for _, operation := range operations {
 		if strings.HasPrefix(operation.Kind, "transaction.") {
+			count++
+		}
+	}
+	return count
+}
+
+func countResourceOperations(operations []gosemantic.Operation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "resource.release" || operation.Kind == "resource.acquire" {
 			count++
 		}
 	}
