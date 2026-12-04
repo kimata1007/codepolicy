@@ -122,7 +122,28 @@
     },
     {
       "id": "I10",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i10-go-semantic-operations",
+      "pull_request": 52,
+      "stacked_pull_requests": [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ]
     },
     {
       "id": "I11",
