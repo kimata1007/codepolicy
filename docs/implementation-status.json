@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-04",
+  "updated_at": "2026-12-05",
   "source_of_truth": "docs/implementation-plan.md",
   "work_items": [
     {
@@ -254,10 +254,11 @@
     {
       "id": "I15",
       "status": "in_progress",
-      "pull_request": 97,
-      "branch": "codex/i15-evaluator-resource-limits",
+      "pull_request": 98,
+      "branch": "codex/i15-evaluator-process-isolation",
       "stacked_pull_requests": [
-        97
+        97,
+        98
       ]
     },
     {
