@@ -47,6 +47,7 @@ type Call struct {
 	DurationResolution     string
 	ResponseStatus         int64
 	ResponseResolution     string
+	SSAOperationID         string
 }
 
 type ssaFunctionFlow struct {
@@ -544,13 +545,14 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				continue
 			}
 			item := Call{
-				Caller:     callerID,
-				Target:     ssaFunctionName(target, functionIDs),
-				Kind:       ssaCallKind(edge.Site),
-				Resolution: "exact",
-				File:       relativePathForPosition(analysis, position.Filename),
-				Line:       position.Line,
-				Column:     position.Column,
+				Caller:         callerID,
+				Target:         ssaFunctionName(target, functionIDs),
+				Kind:           ssaCallKind(edge.Site),
+				Resolution:     "exact",
+				File:           relativePathForPosition(analysis, position.Filename),
+				Line:           position.Line,
+				Column:         position.Column,
+				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
 			}
 			common := edge.Site.Common()
 			if common != nil && common.Method != nil {
@@ -672,6 +674,20 @@ func ssaCallKind(site ssa.CallInstruction) string {
 	}
 }
 
+func ssaOperationID(function *ssa.Function, site ssa.CallInstruction, functionID string) string {
+	if function == nil || site == nil || functionID == "" {
+		return ""
+	}
+	for _, block := range function.Blocks {
+		for index, instruction := range block.Instrs {
+			if instruction == site {
+				return fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, index)
+			}
+		}
+	}
+	return ""
+}
+
 func ssaDeclaredFunctionID(analysis Analysis, object types.Object) string {
 	function, ok := object.(*types.Func)
 	if !ok || function.Pkg() == nil {
@@ -735,27 +751,34 @@ func isAnalyzedPackage(analysis Analysis, importPath string) bool {
 }
 
 func mergeCalls(existing, added []Call) []Call {
-	seen := make(map[string]bool, len(existing)+len(added))
-	deferredSites := make(map[string]bool)
-	for _, call := range existing {
-		seen[callKey(call)] = true
+	seen := make(map[string]int, len(existing)+len(added))
+	deferredSites := make(map[string]int)
+	for index, call := range existing {
+		seen[callKey(call)] = index
 		if call.Kind == "defer" {
-			deferredSites[deferredCallLineKey(call)] = true
+			deferredSites[deferredCallLineKey(call)] = index
 		}
 	}
 	for _, call := range added {
-		if call.Kind == "defer" && deferredSites[deferredCallLineKey(call)] {
+		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
+			if existing[index].SSAOperationID == "" {
+				existing[index].SSAOperationID = call.SSAOperationID
+			}
 			continue
 		}
 		key := callKey(call)
-		if seen[key] {
+		if index, ok := seen[key]; ok {
+			if existing[index].SSAOperationID == "" {
+				existing[index].SSAOperationID = call.SSAOperationID
+			}
 			continue
 		}
-		seen[key] = true
-		if call.Kind == "defer" {
-			deferredSites[deferredCallLineKey(call)] = true
-		}
+		index := len(existing)
 		existing = append(existing, call)
+		seen[key] = index
+		if call.Kind == "defer" {
+			deferredSites[deferredCallLineKey(call)] = index
+		}
 	}
 	return existing
 }
