@@ -10,6 +10,7 @@ import (
 
 	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
 	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
+	gosemantic "github.com/kimata1007/codepolicy/internal/semantic/golang"
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
 
@@ -109,6 +110,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			Certainty: certainty, EvidenceIDs: unique(evidenceIDs), Attributes: attributes,
 		})
 	}
+	addRelatedFact := func(kind, subject, provenance, certainty, source string, related, evidenceIDs []string, attributes map[string]map[string]any) {
+		id, _ := model.StableID("fact", kind, subject, provenance, certainty, source)
+		result.Facts = append(result.Facts, model.Fact{
+			ID: id, Kind: kind, Subject: subject, Related: unique(related), Provenance: provenance,
+			Certainty: certainty, EvidenceIDs: unique(evidenceIDs), Attributes: attributes,
+		})
+	}
 
 	for _, pkg := range repository.Packages {
 		packageIDs[pkg.ImportPath] = addNode("package", pkg.ImportPath, nil, map[string]map[string]any{
@@ -198,6 +206,34 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addEdge("calls", caller, target, "extracted", certainty,
 			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
 			map[string]map[string]any{"go": {"call_kind": call.Kind, "resolution": call.Resolution}})
+	}
+
+	semanticOperations := gosemantic.Extract(calls.Calls)
+	for _, operation := range semanticOperations {
+		caller := symbolIDs[operation.Caller]
+		if caller == "" {
+			continue
+		}
+		target := symbolIDs[operation.Target]
+		source := fmt.Sprintf("%s:%d:%d:%s", operation.File, operation.Line, operation.Column, operation.Target)
+		evidenceID := addEvidence("source.operation", "go.semantic", operation.File, operation.Line, operation.Column)
+		location := (*model.Location)(nil)
+		if operation.File != "" && operation.Line > 0 {
+			location = &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
+		}
+		operationNode := addNodeWithKey("operation", operation.Kind, source, location, map[string]map[string]any{
+			"codepolicy": {"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target},
+			"go":         {"resolution": operation.Resolution, "caller": operation.Caller},
+		}, evidenceID)
+		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+source, []string{evidenceID}, nil)
+		var related []string
+		if target != "" {
+			related = append(related, target)
+			addEdge("references", operationNode, target, "extracted", "exact", "operation-target:"+source, []string{evidenceID}, nil)
+		}
+		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": {"package": operation.Package, "symbol": operation.Symbol, "target": operation.Target},
+		})
 	}
 
 	controlFlowFunctions := map[string]string{}
@@ -327,7 +363,19 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	addCoverage("call_graph", callStatus, "call_graph_incomplete", "one or more Go call targets could not be resolved", countUnknownCalls(calls.Calls))
 	addCoverage("control_flow", coverageStatus(controlFlow.Coverage), "control_flow_incomplete", "one or more Go functions could not be represented completely", countDiagnosticsWithPrefix(controlFlow.Diagnostics, "control_flow"))
 	addCoverage("data_flow", coverageStatus(dataFlow.Coverage), "data_flow_incomplete", "Go SSA data-flow coverage is partial", countDiagnosticsWithPrefix(dataFlow.Diagnostics, "data_flow"))
-	for _, feature := range []string{"semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	unclassifiedExternalCalls := 0
+	for _, call := range calls.Calls {
+		if call.Resolution == "external" {
+			unclassifiedExternalCalls++
+		}
+	}
+	if unclassifiedExternalCalls >= len(semanticOperations) {
+		unclassifiedExternalCalls -= len(semanticOperations)
+	} else {
+		unclassifiedExternalCalls = 0
+	}
+	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
+	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
 
