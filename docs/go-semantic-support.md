@@ -10,12 +10,17 @@ unclassified external calls.
 |---|---|---|
 | `database/sql` | `Query*`, `QueryRow*` | `database.read` |
 | `database/sql` | `Exec*` | `database.write` |
+| `database/sql` | `Begin`, `BeginTx` | `transaction.begin` |
+| `database/sql` | `Commit` | `transaction.commit` |
+| `database/sql` | `Rollback` | `transaction.rollback` |
 | `database/sql` | `Close` | `resource.release` |
 | `context` | `WithTimeout`, `WithTimeoutCause` | `reliability.timeout` |
 | `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Get`, `GetContext`, `Select`, `SelectContext` | `database.read` |
 | `github.com/jmoiron/sqlx` | `Exec*`, `NamedExec*` | `database.write` |
+| `github.com/jmoiron/sqlx` | `Beginx`, `BeginTxx`, `Commit`, `Rollback` | `transaction.*` |
 | `gorm.io/gorm` | `Find`, `First`, `Last`, `Take`, `Scan`, `Pluck`, `Count` | `database.read` |
 | `gorm.io/gorm` | `Create`, `Save`, `Update*`, `Updates`, `Delete`, `Exec` | `database.write` |
+| `gorm.io/gorm` | `Begin`, `Commit`, `Rollback` | `transaction.*` |
 | `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
 | `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
 | `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
@@ -55,6 +60,12 @@ For selected `net/http` response calls, constant status codes are recorded as
 `api.response` facts. Dynamic status values are unknown and increase the
 unresolved count in `api_contracts` coverage. Response bodies and redirect
 locations are not copied into the model.
+
+For `database/sql`, sqlx, and GORM, resolved transaction begin/commit/rollback
+calls are recorded as individual facts. The extractor does not yet associate
+handles across aliases or prove that a begin reaches a commit/rollback on every
+control-flow path, so `transaction_state` coverage remains partial and each
+unpaired boundary contributes to its unresolved count.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
