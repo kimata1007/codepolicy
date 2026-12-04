@@ -80,6 +80,12 @@ func classify(packagePath, symbol string) string {
 			return "database.write"
 		case symbol == "Close":
 			return "resource.release"
+		case symbol == "Begin", symbol == "BeginTx":
+			return "transaction.begin"
+		case symbol == "Commit":
+			return "transaction.commit"
+		case symbol == "Rollback":
+			return "transaction.rollback"
 		}
 	case "github.com/jmoiron/sqlx":
 		switch {
@@ -89,6 +95,12 @@ func classify(packagePath, symbol string) string {
 			return "database.write"
 		case symbol == "Close":
 			return "resource.release"
+		case symbol == "Beginx", symbol == "BeginTxx":
+			return "transaction.begin"
+		case symbol == "Commit":
+			return "transaction.commit"
+		case symbol == "Rollback":
+			return "transaction.rollback"
 		}
 	case "gorm.io/gorm":
 		switch symbol {
@@ -98,6 +110,12 @@ func classify(packagePath, symbol string) string {
 			return "database.write"
 		case "Close":
 			return "resource.release"
+		case "Begin":
+			return "transaction.begin"
+		case "Commit":
+			return "transaction.commit"
+		case "Rollback":
+			return "transaction.rollback"
 		}
 	case "github.com/redis/go-redis/v9":
 		switch symbol {
