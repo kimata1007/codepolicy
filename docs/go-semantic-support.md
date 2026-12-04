@@ -1,0 +1,95 @@
+# Go semantic operation coverage
+
+The Go semantic extractor classifies only statically resolved external symbols
+from the package and symbol list below. The call-site symbol and source
+location are retained as evidence. Calls outside this list remain unclassified;
+`semantic_operations` coverage stays `partial` and reports the count of
+unclassified external calls.
+
+| Package | Symbols | Operation fact |
+|---|---|---|
+| `database/sql` | `Query*`, `QueryRow*` | `database.read` |
+| `database/sql` | `Exec*` | `database.write` |
+| `database/sql` | `Open`, `OpenDB`, `Query*`, `QueryRow*`, `Begin*` | `resource.acquire` |
+| `database/sql` | `Begin`, `BeginTx` | `transaction.begin` |
+| `database/sql` | `Commit` | `transaction.commit` |
+| `database/sql` | `Rollback` | `transaction.rollback` |
+| `database/sql` | `Close` | `resource.release` |
+| `context` | `WithTimeout`, `WithTimeoutCause` | `reliability.timeout` |
+| `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Get`, `GetContext`, `Select`, `SelectContext` | `database.read` |
+| `github.com/jmoiron/sqlx` | `Exec*`, `NamedExec*` | `database.write` |
+| `github.com/jmoiron/sqlx` | `Beginx`, `BeginTxx`, `Commit`, `Rollback` | `transaction.*` |
+| `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Beginx`, `BeginTxx` | `resource.acquire` |
+| `gorm.io/gorm` | `Find`, `First`, `Last`, `Take`, `Scan`, `Pluck`, `Count` | `database.read` |
+| `gorm.io/gorm` | `Create`, `Save`, `Update*`, `Updates`, `Delete`, `Exec` | `database.write` |
+| `gorm.io/gorm` | `Begin`, `Commit`, `Rollback` | `transaction.*` |
+| `gorm.io/gorm` | `Begin` | `resource.acquire` |
+| `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
+| `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
+| `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
+| `net/http` | `ResponseWriter.WriteHeader`, `Error`, `Redirect`, `NotFound` | `api.response` |
+| `net/http` | `Do`, `Get`, `Head`, `Post`, `PostForm` | `resource.acquire` |
+| `net` | `Dial*` | `network.connect` |
+| `net` | `Listen*` | `network.listen` |
+| `net` | `Dial*`, `Listen*` | `resource.acquire` |
+| `os` | `Open`, `ReadFile` | `file.read` |
+| `os` | `Create`, `WriteFile` | `file.write` |
+| `os` | `Open`, `Create`, `OpenFile` | `resource.acquire` |
+| `sync` | `Mutex.Lock`, `RWMutex.Lock`, `RWMutex.RLock` | `lock.acquire` |
+| `sync` | `Mutex.Unlock`, `RWMutex.Unlock`, `RWMutex.RUnlock` | `lock.release` |
+| `os` | `Remove`, `RemoveAll` | `file.delete` |
+| `os/exec` | `Command`, `CommandContext` | `process.exec` |
+| `log`, `log/slog` | `Print*`, `Fatal*`, `Panic*`, `Debug`, `Info`, `Warn`, `Error` | `log.write` |
+| `net/http` | `Handle`, `HandleFunc` (package functions and `ServeMux` methods) | `api.route` |
+
+The target table deliberately omits operations whose behavior depends on
+runtime values or receiver state. `os.OpenFile` is not classified because its
+flags can select read, write, or create behavior. ORM raw SQL calls are not
+classified unless their symbol has an explicit operation rule. Cache and ORM
+rules are based on resolved package paths, not method names alone.
+
+For `net/http` URL and `net` address arguments that are compile-time string
+constants, the model records only the parsed hostname. It drops URL paths,
+queries, fragments, credentials, and ports. Dynamic destinations, request
+objects passed to `Client.Do`, and invalid addresses are marked unknown and
+increase the unresolved count in `semantic_operations` coverage. A policy that
+requires a known destination must return `UNKNOWN` when this value is absent.
+
+For `net/http` route registrations, constant patterns are recorded with their
+method and path. Go 1.22 method patterns such as `GET /items/{id}` retain the
+method; older path-only patterns use `ANY`. Direct references to local handler
+functions and inline function literals are linked to their function nodes.
+Dynamic patterns and handlers that cannot be resolved are marked unknown and
+increase the unresolved count in `api_contracts` coverage. Other routing
+frameworks and response/authentication contracts are not inferred by this
+extractor.
+
+For selected `net/http` response calls, constant status codes are recorded as
+`api.response` facts. Dynamic status values are unknown and increase the
+unresolved count in `api_contracts` coverage. Response bodies and redirect
+locations are not copied into the model.
+
+For `database/sql`, sqlx, and GORM, resolved transaction begin/commit/rollback
+calls are recorded as facts. SSA-linked commit and rollback facts refer to a
+unique begin fact when the transaction handle is unambiguous. The analyzer does
+not yet prove that every control-flow path reaches an allowed outcome, so
+`transaction_state` coverage remains partial even when transaction identity is
+known.
+
+Supported `Close` calls preserve whether the source used `defer` in the Go
+operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
+selected HTTP response-producing calls are also recorded as resource
+acquisitions. When SSA links a unique acquisition value to a release receiver,
+the corresponding `resource.acquire` and `resource.release` facts refer to each
+other. Direct `sync.Mutex` and `sync.RWMutex` lock/unlock calls are paired by
+receiver identity as `lock.acquire` and `lock.release`. Ambiguous or unresolved
+aliases remain unlinked. The analyzer does not yet prove release or unlock on
+every exit path, so `resource_state` coverage remains partial even when a
+handle pair is known. `TryLock` and `TryRLock` are not inferred because their
+acquisition depends on the returned boolean.
+
+For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
+durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
+values are marked unknown and increase the unresolved count in `reliability`
+coverage. This records the timeout scope; it does not prove that returned
+cancellation functions are called or that the context reaches downstream work.

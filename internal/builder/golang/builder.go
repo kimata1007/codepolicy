@@ -10,12 +10,21 @@ import (
 
 	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
 	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
+	gosemantic "github.com/kimata1007/codepolicy/internal/semantic/golang"
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
+
+type handleOperationNode struct {
+	kind  string
+	ssaID string
+	node  string
+}
 
 // Build combines repository, syntax, type, dependency, and call-graph results.
 // Features without an implementation are explicitly marked unsupported.
 func Build(metadata model.Metadata, repository goloader.Result, analysis goanalyzer.Analysis, calls goanalyzer.CallGraph) (model.Model, error) {
+	controlFlow := goanalyzer.BuildControlFlow(analysis, calls)
+	dataFlow := goanalyzer.BuildDataFlow(analysis, calls)
 	if metadata.SchemaVersion == "" {
 		metadata.SchemaVersion = model.SchemaVersion
 	} else if metadata.SchemaVersion != model.SchemaVersion {
@@ -104,6 +113,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		id, _ := model.StableID("fact", kind, subject, provenance, certainty, source)
 		result.Facts = append(result.Facts, model.Fact{
 			ID: id, Kind: kind, Subject: subject, Related: []string{}, Provenance: provenance,
+			Certainty: certainty, EvidenceIDs: unique(evidenceIDs), Attributes: attributes,
+		})
+	}
+	addRelatedFact := func(kind, subject, provenance, certainty, source string, related, evidenceIDs []string, attributes map[string]map[string]any) {
+		id, _ := model.StableID("fact", kind, subject, provenance, certainty, source)
+		result.Facts = append(result.Facts, model.Fact{
+			ID: id, Kind: kind, Subject: subject, Related: unique(related), Provenance: provenance,
 			Certainty: certainty, EvidenceIDs: unique(evidenceIDs), Attributes: attributes,
 		})
 	}
@@ -198,6 +214,325 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			map[string]map[string]any{"go": {"call_kind": call.Kind, "resolution": call.Resolution}})
 	}
 
+	semanticOperations := gosemantic.Extract(calls.Calls)
+	var handleOperationNodes []handleOperationNode
+	for _, operation := range semanticOperations {
+		caller := symbolIDs[operation.Caller]
+		if caller == "" {
+			continue
+		}
+		target := symbolIDs[operation.Target]
+		source := fmt.Sprintf("%s:%d:%d:%s", operation.File, operation.Line, operation.Column, operation.Target)
+		evidenceID := addEvidence("source.operation", "go.semantic", operation.File, operation.Line, operation.Column)
+		location := (*model.Location)(nil)
+		if operation.File != "" && operation.Line > 0 {
+			location = &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
+		}
+		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
+		if strings.HasPrefix(operation.Kind, "network.") {
+			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
+			if operation.Destination != "" {
+				codepolicyAttributes["destination"] = operation.Destination
+			}
+		}
+		if operation.Kind == "reliability.timeout" {
+			codepolicyAttributes["duration_resolution"] = operation.DurationResolution
+			if operation.DurationResolution == "exact" {
+				codepolicyAttributes["duration_ns"] = operation.DurationNanos
+			}
+		}
+		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
+			"codepolicy": codepolicyAttributes,
+			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
+		}, evidenceID)
+		if isHandleOperationKind(operation.Kind) {
+			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode})
+		}
+		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
+		var related []string
+		if target != "" {
+			related = append(related, target)
+			addEdge("references", operationNode, target, "extracted", "exact", "operation-target:"+operation.Kind+":"+source, []string{evidenceID}, nil)
+		}
+		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": codepolicyAttributes,
+		})
+	}
+
+	apiRouteUnresolved := 0
+	for _, call := range calls.Calls {
+		if call.RouteResolution == "" {
+			continue
+		}
+		caller := symbolIDs[call.Caller]
+		if caller == "" {
+			apiRouteUnresolved++
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Target, call.RoutePath)
+		evidenceID := addEvidence("source.api_route", "go.net_http", call.File, call.Line, call.Column)
+		location := (*model.Location)(nil)
+		if call.File != "" && call.Line > 0 {
+			location = &model.Location{Path: call.File, StartLine: call.Line, StartColumn: call.Column}
+		}
+		attributes := map[string]any{
+			"resolution":         call.RouteResolution,
+			"handler_resolution": call.RouteHandlerResolution,
+			"target":             call.Target,
+		}
+		if call.RouteMethod != "" {
+			attributes["method"] = call.RouteMethod
+		}
+		if call.RoutePath != "" {
+			attributes["path"] = call.RoutePath
+		}
+		if call.RouteHandler != "" {
+			attributes["handler"] = call.RouteHandler
+		}
+		routeNode := addNodeWithKey("operation", "api.route", source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"go":         {"caller": call.Caller, "resolution": call.Resolution},
+		}, evidenceID)
+		addEdge("contains", caller, routeNode, "extracted", call.RouteResolution, "route:"+source, []string{evidenceID}, nil)
+		related := []string{}
+		if handlerNode := symbolIDs[call.RouteHandler]; handlerNode != "" {
+			related = append(related, handlerNode)
+			addEdge("references", routeNode, handlerNode, "extracted", call.RouteHandlerResolution, "route-handler:"+source, []string{evidenceID}, nil)
+		}
+		addRelatedFact("api.route", routeNode, "extracted", call.RouteResolution, source, related, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": attributes,
+		})
+		if call.RouteResolution != "exact" || call.RouteHandlerResolution != "exact" {
+			apiRouteUnresolved++
+		}
+	}
+	apiResponseUnresolved := 0
+	for _, call := range calls.Calls {
+		if call.ResponseResolution == "" {
+			continue
+		}
+		caller := symbolIDs[call.Caller]
+		if caller == "" {
+			apiResponseUnresolved++
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target)
+		evidenceID := addEvidence("source.api_response", "go.net_http", call.File, call.Line, call.Column)
+		location := (*model.Location)(nil)
+		if call.File != "" && call.Line > 0 {
+			location = &model.Location{Path: call.File, StartLine: call.Line, StartColumn: call.Column}
+		}
+		certainty := call.ResponseResolution
+		attributes := map[string]any{"resolution": certainty, "target": call.Target}
+		if certainty == "exact" {
+			attributes["status"] = call.ResponseStatus
+		}
+		responseNode := addNodeWithKey("operation", "api.response", source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"go":         {"caller": call.Caller},
+		}, evidenceID)
+		addEdge("contains", caller, responseNode, "extracted", certainty, "response:"+source, []string{evidenceID}, nil)
+		addFact("api.response", responseNode, "extracted", certainty, source, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": attributes,
+		})
+		if certainty != "exact" {
+			apiResponseUnresolved++
+		}
+	}
+
+	controlFlowFunctions := map[string]string{}
+	for _, function := range controlFlow.Functions {
+		functionNode := symbolIDs[function.ID]
+		if functionNode == "" {
+			location := &model.Location{Path: function.File, StartLine: function.Line}
+			functionNode = addNodeWithKey("function", function.Name, function.ID, location,
+				map[string]map[string]any{"go": {"synthetic": true, "function_id": function.ID}})
+			symbolIDs[function.ID] = functionNode
+		}
+		controlFlowFunctions[function.ID] = functionNode
+	}
+	controlFlowBlocks := map[string]string{}
+	for _, block := range controlFlow.Blocks {
+		var location *model.Location
+		var evidenceIDs []string
+		if block.File != "" && block.Line > 0 {
+			location = &model.Location{Path: block.File, StartLine: block.Line}
+			evidenceIDs = append(evidenceIDs, addEvidence("source.control_flow", "go.cfg", block.File, block.Line, 0))
+		}
+		node := addNodeWithKey("language_specific.go_basic_block", block.ID, block.ID, location, map[string]map[string]any{
+			"go": {"function_id": block.Function, "index": block.Index, "kind": block.Kind, "return": block.Return, "actions": block.Actions},
+		}, evidenceIDs...)
+		if block.CallContext != "" {
+			modelNode := result.Nodes[node]
+			modelNode.Attributes["go"]["call_context"] = block.CallContext
+			result.Nodes[node] = modelNode
+		}
+		controlFlowBlocks[block.ID] = node
+		if functionNode := controlFlowFunctions[block.Function]; functionNode != "" {
+			addEdge("contains", functionNode, node, "extracted", "exact", "cfg:"+block.ID, nil, nil)
+		}
+	}
+	for _, function := range controlFlow.Functions {
+		functionNode := controlFlowFunctions[function.ID]
+		if functionNode == "" {
+			continue
+		}
+		node := result.Nodes[functionNode]
+		if node.Attributes == nil {
+			node.Attributes = map[string]map[string]any{}
+		}
+		if node.Attributes["go"] == nil {
+			node.Attributes["go"] = map[string]any{}
+		}
+		node.Attributes["go"]["cfg_entry_block"] = function.EntryBlock
+		node.Attributes["go"]["ssa_entry_block"] = function.SSAEntryBlock
+		node.Attributes["go"]["ssa_exit_blocks"] = function.SSAExitBlocks
+		result.Nodes[functionNode] = node
+		if entry := controlFlowBlocks[function.SSAEntryBlock]; entry != "" {
+			addEdge("control_flow_entry", functionNode, entry, "extracted", "exact", "ssa:"+function.ID, nil, nil)
+		}
+		for _, exitBlock := range function.SSAExitBlocks {
+			if exit := controlFlowBlocks[exitBlock]; exit != "" {
+				addEdge("control_flow_exit", functionNode, exit, "extracted", "exact", "ssa:"+function.ID+":"+exitBlock, nil, nil)
+			}
+		}
+	}
+	for _, edge := range controlFlow.Edges {
+		from, to := controlFlowBlocks[edge.From], controlFlowBlocks[edge.To]
+		if from == "" || to == "" {
+			continue
+		}
+		attributes := map[string]map[string]any{"go": {"control_flow_kind": edge.Kind}}
+		if edge.Condition != "" {
+			attributes["go"]["control_flow_condition"] = edge.Condition
+		}
+		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, nil,
+			attributes)
+	}
+	dataFlowValueIDs := make(map[string]string, len(dataFlow.Values))
+	for _, value := range dataFlow.Values {
+		var location *model.Location
+		var evidenceIDs []string
+		if value.File != "" && value.Line > 0 {
+			location = &model.Location{Path: value.File, StartLine: value.Line}
+			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", value.File, value.Line, 0))
+		}
+		dataFlowValueIDs[value.ID] = addNodeWithKey("language_specific.go_value", value.Kind, value.ID, location,
+			map[string]map[string]any{"go": {"function_id": value.Function, "value_kind": value.Kind, "type": value.Type}}, evidenceIDs...)
+	}
+	controlFlowByID := make(map[string]goanalyzer.ControlFlowBlock, len(controlFlow.Blocks))
+	for _, block := range controlFlow.Blocks {
+		controlFlowByID[block.ID] = block
+	}
+	for _, edge := range dataFlow.Edges {
+		from, to := dataFlowValueIDs[edge.From], dataFlowValueIDs[edge.To]
+		if from == "" {
+			from = controlFlowBlocks[edge.From]
+		}
+		if to == "" {
+			to = controlFlowBlocks[edge.To]
+		}
+		if from == "" || to == "" {
+			continue
+		}
+		var evidenceIDs []string
+		if block := controlFlowByID[edge.From]; block.File != "" && block.Line > 0 {
+			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", block.File, block.Line, 0))
+		}
+		if block := controlFlowByID[edge.To]; block.File != "" && block.Line > 0 {
+			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", block.File, block.Line, 0))
+		}
+		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, evidenceIDs,
+			map[string]map[string]any{"go": {"data_flow_kind": edge.Kind}})
+	}
+	resourceValues := make(map[string]goanalyzer.DataFlowValue, len(dataFlow.Values))
+	for _, value := range dataFlow.Values {
+		resourceValues[value.ID] = value
+	}
+	acquiredValues := make(map[string][]string)
+	releasedValues := make(map[string][]string)
+	for _, operation := range handleOperationNodes {
+		if operation.ssaID == "" {
+			continue
+		}
+		for _, edge := range dataFlow.Edges {
+			if operation.kind == "lock.acquire" && edge.To == operation.ssaID && edge.Kind == "value.use" && isResourceValue(resourceValues[edge.From]) {
+				acquiredValues[operation.node] = append(acquiredValues[operation.node], edge.From)
+			}
+			if isHandleAcquisitionKind(operation.kind) && edge.From == operation.ssaID && edge.Kind == "value.definition" {
+				value := resourceValues[edge.To]
+				if isTupleValueType(value.Type) {
+					for _, extracted := range dataFlow.Edges {
+						if extracted.From == edge.To && extracted.Kind == "value.transform" && isResourceValue(resourceValues[extracted.To]) {
+							acquiredValues[operation.node] = append(acquiredValues[operation.node], extracted.To)
+						}
+					}
+				} else if isResourceValue(value) {
+					acquiredValues[operation.node] = append(acquiredValues[operation.node], edge.To)
+				}
+			}
+			if isHandleTerminalKind(operation.kind) && edge.To == operation.ssaID && edge.Kind == "value.use" && isResourceValue(resourceValues[edge.From]) {
+				releasedValues[operation.node] = append(releasedValues[operation.node], edge.From)
+			}
+		}
+	}
+	resourceAliases := make(map[string][]string)
+	for _, edge := range dataFlow.Edges {
+		switch edge.Kind {
+		case "value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias":
+			resourceAliases[edge.From] = append(resourceAliases[edge.From], edge.To)
+			resourceAliases[edge.To] = append(resourceAliases[edge.To], edge.From)
+		}
+	}
+	reachable := func(starts []string) map[string]bool {
+		seen := make(map[string]bool)
+		queue := append([]string(nil), starts...)
+		for len(queue) > 0 {
+			current := queue[0]
+			queue = queue[1:]
+			if seen[current] {
+				continue
+			}
+			seen[current] = true
+			queue = append(queue, resourceAliases[current]...)
+		}
+		return seen
+	}
+	for _, release := range handleOperationNodes {
+		if !isHandleTerminalKind(release.kind) || len(releasedValues[release.node]) == 0 {
+			continue
+		}
+		matches := make([]string, 0, 1)
+		for _, acquire := range handleOperationNodes {
+			if !canLinkHandleKinds(acquire.kind, release.kind) || len(acquiredValues[acquire.node]) == 0 {
+				continue
+			}
+			aliases := reachable(acquiredValues[acquire.node])
+			linked := false
+			for _, valueID := range releasedValues[release.node] {
+				if aliases[valueID] {
+					linked = true
+					break
+				}
+			}
+			if linked {
+				matches = append(matches, acquire.node)
+			}
+		}
+		if len(matches) != 1 {
+			continue
+		}
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject == release.node && fact.Kind == release.kind {
+				fact.Related = unique(append(fact.Related, matches[0]))
+			}
+			if fact.Subject == matches[0] && (fact.Kind == "resource.acquire" || fact.Kind == "transaction.begin" || fact.Kind == "lock.acquire") {
+				fact.Related = unique(append(fact.Related, release.node))
+			}
+		}
+	}
+
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
 		item := model.Coverage{Feature: feature, Scope: "repository", Status: status, UnresolvedCount: unresolved}
 		if status != "complete" {
@@ -217,9 +552,43 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	addCoverage("dependencies", dependencyStatus, "dependencies_incomplete", "one or more Go imports could not be resolved", countUnresolved(analysis.Dependencies))
 	callStatus := coverageStatus(calls.Coverage)
 	addCoverage("call_graph", callStatus, "call_graph_incomplete", "one or more Go call targets could not be resolved", countUnknownCalls(calls.Calls))
-	for _, feature := range []string{"control_flow", "data_flow", "semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	addCoverage("control_flow", coverageStatus(controlFlow.Coverage), "control_flow_incomplete", "one or more Go functions could not be represented completely", countDiagnosticsWithPrefix(controlFlow.Diagnostics, "control_flow"))
+	addCoverage("data_flow", coverageStatus(dataFlow.Coverage), "data_flow_incomplete", "Go SSA data-flow coverage is partial", countDiagnosticsWithPrefix(dataFlow.Diagnostics, "data_flow"))
+	externalCallSites := map[string]bool{}
+	for _, call := range calls.Calls {
+		if call.Resolution == "external" {
+			externalCallSites[semanticCallSiteKey(call.File, call.Line, call.Column, call.Caller, call.Target)] = true
+		}
+	}
+	classifiedExternalSites := map[string]bool{}
+	unresolvedExternalSites := map[string]bool{}
+	for _, operation := range semanticOperations {
+		key := semanticCallSiteKey(operation.File, operation.Line, operation.Column, operation.Caller, operation.Target)
+		classifiedExternalSites[key] = true
+		if (strings.HasPrefix(operation.Kind, "network.") && operation.DestinationResolution != "exact") ||
+			(operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact") {
+			unresolvedExternalSites[key] = true
+		}
+	}
+	unclassifiedExternalCalls := len(externalCallSites)
+	for key := range classifiedExternalSites {
+		if externalCallSites[key] {
+			unclassifiedExternalCalls--
+		}
+	}
+	for key := range unresolvedExternalSites {
+		if externalCallSites[key] {
+			unclassifiedExternalCalls++
+		}
+	}
+	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
+	for _, feature := range []string{"component_communication", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
+	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
+	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
+	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction boundary calls are extracted, but transaction identity, outcome pairing, and control-flow completion are not yet modeled", countTransactionOperations(semanticOperations))
+	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock acquisitions, releases, and defer registration are extracted, but handle pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -246,6 +615,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
 	}
 	for _, diagnostic := range calls.Diagnostics {
+		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
+	}
+	for _, diagnostic := range controlFlow.Diagnostics {
+		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
+	}
+	for _, diagnostic := range dataFlow.Diagnostics {
 		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
 	}
 
@@ -309,6 +684,16 @@ func countDiagnostics(diagnostics []goanalyzer.Diagnostic, code string) int {
 	return count
 }
 
+func countDiagnosticsWithPrefix(diagnostics []goanalyzer.Diagnostic, prefix string) int {
+	count := 0
+	for _, diagnostic := range diagnostics {
+		if strings.HasPrefix(diagnostic.Code, prefix) {
+			count++
+		}
+	}
+	return count
+}
+
 func countUnresolved(dependencies []goanalyzer.Dependency) int {
 	count := 0
 	for _, dependency := range dependencies {
@@ -327,6 +712,69 @@ func countUnknownCalls(calls []goanalyzer.Call) int {
 		}
 	}
 	return count
+}
+
+func countUnknownDurations(operations []gosemantic.Operation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact" {
+			count++
+		}
+	}
+	return count
+}
+
+func countTransactionOperations(operations []gosemantic.Operation) int {
+	count := 0
+	for _, operation := range operations {
+		if strings.HasPrefix(operation.Kind, "transaction.") {
+			count++
+		}
+	}
+	return count
+}
+
+func countResourceOperations(operations []gosemantic.Operation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "resource.release" || operation.Kind == "resource.acquire" || operation.Kind == "lock.acquire" || operation.Kind == "lock.release" {
+			count++
+		}
+	}
+	return count
+}
+
+func isResourceValue(value goanalyzer.DataFlowValue) bool {
+	if value.ID == "" || value.Type == "" || isTupleValueType(value.Type) || strings.Contains(value.Type, "error") {
+		return false
+	}
+	return strings.HasPrefix(value.Type, "*") || strings.Contains(value.Type, ".") || strings.Contains(value.Type, "interface{")
+}
+
+func isHandleOperationKind(kind string) bool {
+	return isHandleAcquisitionKind(kind) || isHandleTerminalKind(kind)
+}
+
+func isHandleAcquisitionKind(kind string) bool {
+	return kind == "resource.acquire" || kind == "transaction.begin" || kind == "lock.acquire"
+}
+
+func isHandleTerminalKind(kind string) bool {
+	return kind == "resource.release" || kind == "transaction.commit" || kind == "transaction.rollback" || kind == "lock.release"
+}
+
+func canLinkHandleKinds(acquisition, terminal string) bool {
+	return acquisition == "resource.acquire" && terminal == "resource.release" ||
+		acquisition == "transaction.begin" && (terminal == "transaction.commit" || terminal == "transaction.rollback") ||
+		acquisition == "lock.acquire" && terminal == "lock.release"
+}
+
+func isTupleValueType(typeName string) bool {
+	return strings.HasPrefix(typeName, "(") && strings.HasSuffix(typeName, ")") && strings.Contains(typeName, ",")
+}
+
+func semanticCallSiteKey(file string, line, column int, caller, target string) string {
+	return fmt.Sprintf("%s:%d:%d:%s:%s", file, line, column, caller, target)
 }
 
 func unique(values []string) []string {
