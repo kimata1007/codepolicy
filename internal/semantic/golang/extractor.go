@@ -25,6 +25,7 @@ type Operation struct {
 	DestinationResolution string
 	DurationNanos         int64
 	DurationResolution    string
+	SSAOperationID        string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -53,6 +54,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
 				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
+				SSAOperationID: call.SSAOperationID,
 			})
 		}
 	}
