@@ -456,6 +456,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			continue
 		}
 		for _, edge := range dataFlow.Edges {
+			if operation.kind == "lock.acquire" && edge.To == operation.ssaID && edge.Kind == "value.use" && isResourceValue(resourceValues[edge.From]) {
+				acquiredValues[operation.node] = append(acquiredValues[operation.node], edge.From)
+			}
 			if isHandleAcquisitionKind(operation.kind) && edge.From == operation.ssaID && edge.Kind == "value.definition" {
 				value := resourceValues[edge.To]
 				if isTupleValueType(value.Type) {
@@ -585,7 +588,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction boundary calls are extracted, but transaction identity, outcome pairing, and control-flow completion are not yet modeled", countTransactionOperations(semanticOperations))
-	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource acquisitions, releases, and defer registration are extracted, but handle pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
+	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock acquisitions, releases, and defer registration are extracted, but handle pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -734,7 +737,7 @@ func countTransactionOperations(operations []gosemantic.Operation) int {
 func countResourceOperations(operations []gosemantic.Operation) int {
 	count := 0
 	for _, operation := range operations {
-		if operation.Kind == "resource.release" || operation.Kind == "resource.acquire" {
+		if operation.Kind == "resource.release" || operation.Kind == "resource.acquire" || operation.Kind == "lock.acquire" || operation.Kind == "lock.release" {
 			count++
 		}
 	}
@@ -753,16 +756,17 @@ func isHandleOperationKind(kind string) bool {
 }
 
 func isHandleAcquisitionKind(kind string) bool {
-	return kind == "resource.acquire" || kind == "transaction.begin"
+	return kind == "resource.acquire" || kind == "transaction.begin" || kind == "lock.acquire"
 }
 
 func isHandleTerminalKind(kind string) bool {
-	return kind == "resource.release" || kind == "transaction.commit" || kind == "transaction.rollback"
+	return kind == "resource.release" || kind == "transaction.commit" || kind == "transaction.rollback" || kind == "lock.release"
 }
 
 func canLinkHandleKinds(acquisition, terminal string) bool {
 	return acquisition == "resource.acquire" && terminal == "resource.release" ||
-		acquisition == "transaction.begin" && (terminal == "transaction.commit" || terminal == "transaction.rollback")
+		acquisition == "transaction.begin" && (terminal == "transaction.commit" || terminal == "transaction.rollback") ||
+		acquisition == "lock.acquire" && terminal == "lock.release"
 }
 
 func isTupleValueType(typeName string) bool {
