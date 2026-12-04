@@ -144,6 +144,8 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 							graph.Edges = append(graph.Edges, DataFlowEdge{From: sourceID, To: resultID, Kind: "value.merge"})
 						}
 					}
+				case *ssa.BinOp, *ssa.Convert, *ssa.ChangeType, *ssa.ChangeInterface, *ssa.MakeInterface, *ssa.TypeAssert, *ssa.Slice, *ssa.Field, *ssa.Index, *ssa.Lookup, *ssa.Extract:
+					addSSAValueTransformation(&graph, instruction, valueIDs)
 				case *ssa.Store:
 					cellIDs := localFieldCellIDs(functionID, instruction.Addr, valueIDs, localPointerAliases)
 					valueID := valueIDs[instruction.Val]
@@ -248,9 +250,28 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	return graph
 }
 
+func addSSAValueTransformation(graph *DataFlowGraph, instruction ssa.Instruction, valueIDs map[ssa.Value]string) {
+	result, ok := instruction.(ssa.Value)
+	if !ok {
+		return
+	}
+	resultID := valueIDs[result]
+	if resultID == "" {
+		return
+	}
+	for _, operand := range instruction.Operands(nil) {
+		if operand == nil || *operand == nil {
+			continue
+		}
+		if sourceID := valueIDs[*operand]; sourceID != "" {
+			graph.Edges = append(graph.Edges, DataFlowEdge{From: sourceID, To: resultID, Kind: "value.transform"})
+		}
+	}
+}
+
 // localFieldCellIDs identifies fields reached through function-local stack
-// allocation sites, including pointers stored in local pointer slots and merged by
-// SSA phi nodes. It refuses global, parameter, and unknown roots.
+// allocation sites, including pointers stored in local pointer slots and merged
+// by SSA phi nodes. It refuses global, parameter, and unknown roots.
 func localFieldCellIDs(functionID string, address ssa.Value, valueIDs map[ssa.Value]string, aliases map[ssa.Value][]ssa.Value) []string {
 	switch address := address.(type) {
 	case *ssa.FieldAddr:

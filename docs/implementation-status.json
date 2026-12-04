@@ -76,7 +76,7 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-local-pointer-aliases-verified",
+      "branch": "codex/i08-value-transformations-verified",
       "stacked_pull_requests": [
         34,
         35,
@@ -84,9 +84,10 @@
         37,
         38,
         39,
-        42
+        42,
+        43
       ],
-      "pull_request": 42
+      "pull_request": 43
     },
     {
       "id": "I09",
