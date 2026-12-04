@@ -154,8 +154,12 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					valueID := valueIDs[instruction.Val]
 					if valueID != "" {
 						for _, cellID := range cellIDs {
-							addFieldCell(&graph, cellID, functionID, instruction.Addr, function, fset, analysis)
-							graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: "field.store"})
+							addDataFlowCell(&graph, cellID, functionID, instruction.Addr, function, fset, analysis)
+							kind := "field.store"
+							if strings.Contains(cellID, "#memory:") {
+								kind = "memory.store"
+							}
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: kind})
 						}
 					}
 				case *ssa.UnOp:
@@ -166,8 +170,12 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					resultID := valueIDs[instruction]
 					if resultID != "" {
 						for _, cellID := range cellIDs {
-							addFieldCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
-							graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: "field.load"})
+							addDataFlowCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
+							kind := "field.load"
+							if strings.Contains(cellID, "#memory:") {
+								kind = "memory.load"
+							}
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: kind})
 						}
 					}
 				}
@@ -199,6 +207,26 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					from, to := callerValueIDs[binding], calleeValueIDs[callee.FreeVars[index]]
 					if from != "" && to != "" {
 						graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "closure.capture"})
+					}
+					if _, pointer := binding.Type().Underlying().(*types.Pointer); !pointer {
+						continue
+					}
+					calleeID := functionIDs[callee]
+					callerRoots := localFieldRootIDs(callerID, binding, callerValueIDs, localPointerAliasesByFunction[callerID])
+					calleeRoots := localFieldRootIDs(calleeID, callee.FreeVars[index], calleeValueIDs, localPointerAliasesByFunction[calleeID])
+					for _, callerRoot := range callerRoots {
+						callerCell := fmt.Sprintf("%s#memory:%s", callerID, callerRoot)
+						addMemoryCell(&graph, callerCell, callerID, binding, caller, fset, analysis)
+						for _, calleeRoot := range calleeRoots {
+							calleeCell := fmt.Sprintf("%s#memory:%s", calleeID, calleeRoot)
+							if !hasDataFlowValue(graph.Values, calleeCell) {
+								continue
+							}
+							graph.Edges = append(graph.Edges,
+								DataFlowEdge{From: callerCell, To: calleeCell, Kind: "memory.alias"},
+								DataFlowEdge{From: calleeCell, To: callerCell, Kind: "memory.alias"},
+							)
+						}
 					}
 				}
 			}
@@ -344,7 +372,14 @@ func localFieldCellIDs(functionID string, address ssa.Value, valueIDs map[ssa.Va
 		}
 		return uniqueIDs(cells)
 	default:
-		return nil
+		if _, pointer := address.Type().Underlying().(*types.Pointer); !pointer {
+			return nil
+		}
+		var cells []string
+		for _, root := range localFieldRootIDs(functionID, address, valueIDs, aliases) {
+			cells = append(cells, fmt.Sprintf("%s#memory:%s", functionID, root))
+		}
+		return uniqueIDs(cells)
 	}
 }
 
@@ -359,6 +394,10 @@ func localFieldRootIDs(functionID string, value ssa.Value, valueIDs map[ssa.Valu
 			return []string{id}
 		}
 	case *ssa.Parameter:
+		if id := valueIDs[value]; id != "" {
+			return []string{id}
+		}
+	case *ssa.FreeVar:
 		if id := valueIDs[value]; id != "" {
 			return []string{id}
 		}
@@ -451,6 +490,42 @@ func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value
 		file, line = functionSourceLocation(function, fset, analysis)
 	}
 	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: address.Type().String(), File: file, Line: line})
+}
+
+func addDataFlowCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {
+	if !strings.Contains(id, "#memory:") {
+		addFieldCell(graph, id, functionID, address, function, fset, analysis)
+		return
+	}
+	addMemoryCell(graph, id, functionID, address, function, fset, analysis)
+}
+
+func addMemoryCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {
+	if hasDataFlowValue(graph.Values, id) {
+		return
+	}
+	position := fset.Position(address.Pos())
+	file, line := "", 0
+	if position.IsValid() {
+		file, line = relativePathForPosition(analysis, position.Filename), position.Line
+	}
+	if file == "" {
+		file, line = functionSourceLocation(function, fset, analysis)
+	}
+	typeName := address.Type().String()
+	if pointer, ok := address.Type().Underlying().(*types.Pointer); ok {
+		typeName = pointer.Elem().String()
+	}
+	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "memory_cell", Type: typeName, File: file, Line: line})
+}
+
+func hasDataFlowValue(values []DataFlowValue, id string) bool {
+	for _, value := range values {
+		if value.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func functionSourceLocation(function *ssa.Function, fset *token.FileSet, analysis Analysis) (string, int) {
