@@ -234,7 +234,12 @@
     },
     {
       "id": "I13",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i13-policy-manifest",
+      "pull_request": 83,
+      "stacked_pull_requests": [
+        83
+      ]
     },
     {
       "id": "I14",
