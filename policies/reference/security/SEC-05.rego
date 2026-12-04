@@ -126,9 +126,9 @@ same_external_parameter_used_by(validation_call_id, operation_node) if {
 	object.get(object.get(value.attributes, "go", {}), "value_kind", "") == "parameter"
 	some operation_use in input.edges
 	operation_use.kind == "flows_to"
-	operation_use.from == value.id
 	operation_use.to == operation_node.id
 	object.get(object.get(operation_use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
+	operation_use.from == value.id or dataflow_reaches(value.id, operation_use.from)
 }
 
 call_has_no_result(call_node_id) if {
@@ -178,6 +178,24 @@ validation_error_check_guards_update(call_node_id, operation_node_id) if {
 	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
 	object.get(object.get(allowed.attributes, "go", {}), "control_flow_kind", "") == "branch.false"
 	reachable(allowed.to, operation_node_id)
+}
+
+dataflow_reaches(from, to) if {
+	reachable_values := graph.reachable(value_merge_graph, {from})
+	to in reachable_values
+}
+
+value_merge_graph := {source: destinations |
+	some edge in input.edges
+	edge.kind == "flows_to"
+	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "value.merge"
+	source := edge.from
+	destinations := {candidate.to |
+		some candidate in input.edges
+		candidate.kind == "flows_to"
+		object.get(object.get(candidate.attributes, "go", {}), "data_flow_kind", "") == "value.merge"
+		candidate.from == source
+	}
 }
 
 control_flow_node(ssa_id) := node if {
