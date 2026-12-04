@@ -74,19 +74,50 @@ calls are recorded as facts. SSA-linked commit and rollback facts refer to a
 unique begin fact when the transaction handle is unambiguous. The analyzer does
 not yet prove that every control-flow path reaches an allowed outcome, so
 `transaction_state` coverage remains partial even when transaction identity is
-known.
+known. For a same-function `Begin`, it can mark
+`outcome_attempt_guarantee: all_success_paths` when the CFG proves that every
+successful-begin path reaches a paired commit or rollback call (including a
+deferred rollback registration). A branch returning the error associated with
+that `Begin` is excluded because no transaction was created on that path.
+Cross-function outcomes, error values that cannot be tied to the begin result,
+and paths that return without an outcome remain unproven. The attribute means
+an outcome is attempted or registered; it does not assert that commit succeeds.
+If `os.Exit` or `syscall.Exit` is reachable after a deferred outcome
+registration, the analyzer leaves the outcome unproven because process exit
+does not run deferred calls.
+For a repository, `transaction_state` remains partial while any relevant
+operation is unproven; its unresolved count excludes operations covered by this
+same-function successful-path proof.
 
 Supported `Close` calls preserve whether the source used `defer` in the Go
 operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
 selected HTTP response-producing calls are also recorded as resource
-acquisitions. When SSA links a unique acquisition value to a release receiver,
-the corresponding `resource.acquire` and `resource.release` facts refer to each
+acquisitions. SSA links a unique acquisition value to a release receiver within
+a function and across statically resolved argument and return edges; the
+corresponding `resource.acquire` and `resource.release` facts refer to each
 other. Direct `sync.Mutex` and `sync.RWMutex` lock/unlock calls are paired by
-receiver identity as `lock.acquire` and `lock.release`. Ambiguous or unresolved
-aliases remain unlinked. The analyzer does not yet prove release or unlock on
-every exit path, so `resource_state` coverage remains partial even when a
-handle pair is known. `TryLock` and `TryRLock` are not inferred because their
-acquisition depends on the returned boolean.
+receiver identity as `lock.acquire` and `lock.release`; the `lock_mode` fact
+attribute distinguishes `read` and `write` locks. Receiver identity follows
+static argument and return edges, so lock/unlock calls in separate functions
+can be linked when the alias is unique. Ambiguous or unresolved aliases remain
+unlinked. The analyzer does not yet prove release or unlock on every exit
+path, so `resource_state` coverage remains partial even when a handle pair is
+known. For same-function pairs, the analyzer marks
+`release_guarantee: all_exit_paths` on an acquisition only when its SSA
+control-flow graph proves that every path after acquisition reaches a matching
+release call or defer registration. When alternative release sites cover
+different branches, each release fact carries
+`release_set_guarantee: all_exit_paths` to identify its role in the proven set.
+Early returns, reachable cycles, process exits, and missing CFG nodes keep the
+pair unresolved. This proves that a release is attempted or registered on
+every modeled path; it does not prove that `Close` succeeds or that panic
+recovery and runtime behavior are modeled. Direct releases before `os.Exit` are
+counted as attempts; a process exit reachable after a defer registration keeps
+that pair unresolved because the defer will not run. The selected process exit
+set includes `os.Exit`, `syscall.Exit`, and `log.Fatal*` calls. Cross-function
+pairs remain linked by identity but do not receive this guarantee. `TryLock` and
+`TryRLock` are not inferred because their acquisition depends on the returned
+boolean.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration

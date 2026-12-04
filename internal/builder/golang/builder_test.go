@@ -760,6 +760,103 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 	}
 }
 
+func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
+	tests := []struct {
+		name           string
+		source         string
+		wantGuarantee  bool
+		wantReleaseSet bool
+		wantUnresolved int
+	}{
+		{
+			name:          "unconditional defer",
+			source:        `package app; import "os"; func Run(path string) { file, _ := os.Open(path); defer file.Close() }`,
+			wantGuarantee: true,
+		},
+		{
+			name:           "alternative releases cover both branches",
+			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { _ = file.Close() } else { _ = file.Close() } }`,
+			wantGuarantee:  true,
+			wantReleaseSet: true,
+		},
+		{
+			name:          "direct close before process exit",
+			source:        `package app; import "os"; func Run(path string) { file, _ := os.Open(path); _ = file.Close(); os.Exit(1) }`,
+			wantGuarantee: true,
+		},
+		{
+			name:           "process exit skips deferred close",
+			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); defer file.Close(); os.Exit(1) }`,
+			wantUnresolved: 2,
+		},
+		{
+			name:           "log fatal skips deferred close",
+			source:         `package app; import ("log"; "os"); func Run(path string) { file, _ := os.Open(path); defer file.Close(); log.Fatal("failure") }`,
+			wantUnresolved: 2,
+		},
+		{
+			name:           "early return bypasses close",
+			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { return }; _ = file.Close() }`,
+			wantUnresolved: 2,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+			write(t, root, "main.go", test.source+"\n")
+			loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := got.Validate(); err != nil {
+				t.Fatalf("Build() returned an invalid model: %v", err)
+			}
+			for _, kind := range []string{"resource.acquire", "resource.release"} {
+				found := false
+				for _, fact := range got.Facts {
+					if fact.Kind != kind {
+						continue
+					}
+					found = true
+					guarantee := fact.Attributes["codepolicy"]["release_guarantee"] == "all_exit_paths"
+					wantFactGuarantee := test.wantGuarantee && (kind == "resource.acquire" || !test.wantReleaseSet)
+					if guarantee != wantFactGuarantee {
+						t.Fatalf("%s release guarantee = %v, want %v: %#v", kind, guarantee, wantFactGuarantee, fact)
+					}
+				}
+				if !found {
+					t.Fatalf("missing %s fact", kind)
+				}
+			}
+			if test.wantReleaseSet {
+				releaseSetCount := 0
+				for _, fact := range got.Facts {
+					if fact.Kind == "resource.release" && fact.Attributes["codepolicy"]["release_set_guarantee"] == "all_exit_paths" {
+						releaseSetCount++
+					}
+				}
+				if releaseSetCount != 2 {
+					t.Fatalf("release set guarantees = %d, want two contributing release sites: %#v", releaseSetCount, got.Facts)
+				}
+			}
+			for _, coverage := range got.Coverage {
+				if coverage.Feature == "resource_state" && coverage.UnresolvedCount != test.wantUnresolved {
+					t.Fatalf("resource-state coverage = %#v, want unresolved count %d", coverage, test.wantUnresolved)
+				}
+			}
+		})
+	}
+}
+
 func TestBuildLeavesAmbiguousResourceAliasesUnlinked(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
@@ -842,9 +939,116 @@ func TestBuildLinksTransactionOutcomesToUniqueBegin(t *testing.T) {
 		if (fact.Kind == "transaction.commit" || fact.Kind == "transaction.rollback") && !contains(fact.Related, subjects["transaction.begin"]) {
 			t.Fatalf("%s does not reference its begin: %#v", fact.Kind, fact)
 		}
+		if strings.HasPrefix(fact.Kind, "transaction.") && fact.Attributes["codepolicy"]["outcome_attempt_guarantee"] != "all_success_paths" {
+			t.Fatalf("%s lacks the successful-path outcome guarantee: %#v", fact.Kind, fact)
+		}
 	}
 	if coverageStatusFor(got.Coverage, "transaction_state") != "partial" {
-		t.Fatalf("transaction-state coverage = %#v, want partial until control-flow outcome proof", got.Coverage)
+		t.Fatalf("transaction-state coverage = %#v, want partial because cross-function and unsupported flows remain", got.Coverage)
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "transaction_state" && coverage.UnresolvedCount != 0 {
+			t.Fatalf("transaction-state coverage = %#v, want zero unresolved operations for the proven local flow", coverage)
+		}
+	}
+}
+
+func TestBuildDoesNotGuaranteeTransactionOutcomeOnUnfinishedSuccessPath(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc Run(db *sql.DB, stop bool) error { tx, err := db.Begin(); if err != nil { return err }; if stop { return nil }; return tx.Commit() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	for _, fact := range got.Facts {
+		if strings.HasPrefix(fact.Kind, "transaction.") && fact.Attributes["codepolicy"]["outcome_attempt_guarantee"] != nil {
+			t.Fatalf("unfinished successful-begin path received an outcome guarantee: %#v", fact)
+		}
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "transaction_state" && coverage.UnresolvedCount != 2 {
+			t.Fatalf("transaction-state coverage = %#v, want two unresolved operations", coverage)
+		}
+	}
+}
+
+func TestBuildDoesNotGuaranteeDeferredRollbackBeforeProcessExit(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport (\"database/sql\"; \"os\")\nfunc Run(db *sql.DB) { tx, err := db.Begin(); if err != nil { return }; defer tx.Rollback(); os.Exit(1) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	for _, fact := range got.Facts {
+		if strings.HasPrefix(fact.Kind, "transaction.") && fact.Attributes["codepolicy"]["outcome_attempt_guarantee"] != nil {
+			t.Fatalf("deferred rollback bypassed by process exit received a guarantee: %#v", fact)
+		}
+	}
+}
+
+func TestBuildLinksTransactionOutcomesAcrossStaticCalls(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc beginTx(db *sql.DB) (*sql.Tx, error) { return db.Begin() }\nfunc commitTx(tx *sql.Tx) error { return tx.Commit() }\nfunc rollbackTx(tx *sql.Tx) error { return tx.Rollback() }\nfunc Run(db *sql.DB) error { tx, err := beginTx(db); if err != nil { return err }; defer rollbackTx(tx); return commitTx(tx) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	subjects := make(map[string]string)
+	for _, fact := range got.Facts {
+		if strings.HasPrefix(fact.Kind, "transaction.") {
+			subjects[fact.Kind] = fact.Subject
+		}
+	}
+	for _, kind := range []string{"transaction.begin", "transaction.commit", "transaction.rollback"} {
+		if subjects[kind] == "" {
+			t.Fatalf("missing %s fact: %#v", kind, got.Facts)
+		}
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "transaction.begin" && fact.Subject == subjects[fact.Kind] {
+			if !contains(fact.Related, subjects["transaction.commit"]) || !contains(fact.Related, subjects["transaction.rollback"]) {
+				t.Fatalf("interprocedural begin does not reference both outcomes: %#v", fact)
+			}
+		}
+		if (fact.Kind == "transaction.commit" || fact.Kind == "transaction.rollback") && !contains(fact.Related, subjects["transaction.begin"]) {
+			t.Fatalf("interprocedural %s does not reference its begin: %#v", fact.Kind, fact)
+		}
 	}
 }
 
@@ -882,6 +1086,145 @@ func TestBuildLinksMutexLockAndUnlockByReceiver(t *testing.T) {
 		}
 		if fact.Kind == "lock.release" && fact.Subject == subjects[fact.Kind] && !contains(fact.Related, subjects["lock.acquire"]) {
 			t.Fatalf("unlock does not reference its lock: %#v", fact)
+		}
+	}
+}
+
+func TestBuildLinksMutexLockAndUnlockAcrossStaticCalls(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc acquire(mu *sync.Mutex) { mu.Lock() }\nfunc release(mu *sync.Mutex) { mu.Unlock() }\nfunc Run(mu *sync.Mutex) { acquire(mu); release(mu) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var acquire, release *model.Fact
+	for index := range got.Facts {
+		fact := &got.Facts[index]
+		switch fact.Kind {
+		case "lock.acquire":
+			acquire = fact
+		case "lock.release":
+			release = fact
+		}
+	}
+	if acquire == nil || release == nil {
+		t.Fatalf("lock facts missing: %#v", got.Facts)
+	}
+	if !contains(acquire.Related, release.Subject) || !contains(release.Related, acquire.Subject) {
+		t.Fatalf("interprocedural lock facts are not linked: acquire=%#v release=%#v", acquire, release)
+	}
+	for _, fact := range []*model.Fact{acquire, release} {
+		if fact.Attributes["codepolicy"]["release_guarantee"] != nil {
+			t.Fatalf("cross-function lock pair should not receive a local CFG guarantee: %#v", fact)
+		}
+	}
+}
+
+func TestBuildMatchesRWMutexUnlockByLockMode(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc Run(mu *sync.RWMutex, read bool) { if read { mu.RLock(); defer mu.RUnlock() } else { mu.Lock(); defer mu.Unlock() } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	acquisitions := make(map[string]string)
+	releases := make(map[string]string)
+	for _, fact := range got.Facts {
+		if fact.Kind != "lock.acquire" && fact.Kind != "lock.release" {
+			continue
+		}
+		mode, ok := fact.Attributes["codepolicy"]["lock_mode"].(string)
+		if !ok || (mode != "read" && mode != "write") {
+			t.Fatalf("lock fact lost its mode: %#v", fact)
+		}
+		if fact.Kind == "lock.acquire" {
+			acquisitions[mode] = fact.Subject
+		} else {
+			releases[mode] = fact.Subject
+		}
+	}
+	for _, mode := range []string{"read", "write"} {
+		if acquisitions[mode] == "" || releases[mode] == "" {
+			t.Fatalf("missing %s lock facts: acquisitions=%v releases=%v", mode, acquisitions, releases)
+		}
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "lock.acquire" {
+			mode := fact.Attributes["codepolicy"]["lock_mode"].(string)
+			if !contains(fact.Related, releases[mode]) {
+				t.Fatalf("%s lock points to the wrong unlock: %#v", mode, fact)
+			}
+		}
+		if fact.Kind == "lock.release" {
+			mode := fact.Attributes["codepolicy"]["lock_mode"].(string)
+			if !contains(fact.Related, acquisitions[mode]) {
+				t.Fatalf("%s unlock points to the wrong lock: %#v", mode, fact)
+			}
+		}
+	}
+}
+
+func TestBuildLinksResourceHandlesAcrossStaticCalls(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"os\"\nfunc openResource(path string) (*os.File, error) { return os.Open(path) }\nfunc closeResource(file *os.File) { _ = file.Close() }\nfunc Run(path string) { file, _ := openResource(path); if file != nil { defer closeResource(file) } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var acquire, release string
+	for _, fact := range got.Facts {
+		switch fact.Kind {
+		case "resource.acquire":
+			acquire = fact.Subject
+		case "resource.release":
+			release = fact.Subject
+		}
+	}
+	if acquire == "" || release == "" {
+		t.Fatalf("resource facts = acquire %q, release %q; want both", acquire, release)
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "resource.acquire" && fact.Subject == acquire && !contains(fact.Related, release) {
+			t.Fatalf("interprocedural acquisition does not reference its release: %#v", fact)
+		}
+		if fact.Kind == "resource.release" && fact.Subject == release && !contains(fact.Related, acquire) {
+			t.Fatalf("interprocedural release does not reference its acquisition: %#v", fact)
 		}
 	}
 }

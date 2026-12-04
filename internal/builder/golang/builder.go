@@ -15,9 +15,11 @@ import (
 )
 
 type handleOperationNode struct {
-	kind  string
-	ssaID string
-	node  string
+	kind     string
+	ssaID    string
+	node     string
+	mode     string
+	callKind string
 }
 
 // Build combines repository, syntax, type, dependency, and call-graph results.
@@ -241,12 +243,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				codepolicyAttributes["duration_ns"] = operation.DurationNanos
 			}
 		}
+		if strings.HasPrefix(operation.Kind, "lock.") {
+			codepolicyAttributes["lock_mode"] = operation.LockMode
+		}
 		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
 		if isHandleOperationKind(operation.Kind) {
-			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode})
+			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode, callKind: operation.CallKind})
 		}
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		var related []string
@@ -479,7 +484,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	resourceAliases := make(map[string][]string)
 	for _, edge := range dataFlow.Edges {
 		switch edge.Kind {
-		case "value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias":
+		case "value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias", "argument", "return":
 			resourceAliases[edge.From] = append(resourceAliases[edge.From], edge.To)
 			resourceAliases[edge.To] = append(resourceAliases[edge.To], edge.From)
 		}
@@ -498,13 +503,17 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		return seen
 	}
+	provenResourceHandles := make(map[string]bool)
+	resourceReleaseSitesByAcquisition := make(map[string][]handleOperationNode)
+	provenTransactionOperations := make(map[string]bool)
+	transactionOutcomesByAcquisition := make(map[string][]handleOperationNode)
 	for _, release := range handleOperationNodes {
 		if !isHandleTerminalKind(release.kind) || len(releasedValues[release.node]) == 0 {
 			continue
 		}
 		matches := make([]string, 0, 1)
 		for _, acquire := range handleOperationNodes {
-			if !canLinkHandleKinds(acquire.kind, release.kind) || len(acquiredValues[acquire.node]) == 0 {
+			if !canLinkHandleOperations(acquire, release) || len(acquiredValues[acquire.node]) == 0 {
 				continue
 			}
 			aliases := reachable(acquiredValues[acquire.node])
@@ -522,14 +531,79 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if len(matches) != 1 {
 			continue
 		}
+		acquisition := findHandleOperation(handleOperationNodes, matches[0])
+		if acquisition != nil && acquisition.kind == "transaction.begin" && strings.HasPrefix(release.kind, "transaction.") {
+			transactionOutcomesByAcquisition[acquisition.node] = append(transactionOutcomesByAcquisition[acquisition.node], release)
+		}
+		if acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") {
+			resourceReleaseSitesByAcquisition[acquisition.node] = append(resourceReleaseSitesByAcquisition[acquisition.node], release)
+		}
+		releaseProven := acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") &&
+			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls)
 		for index := range result.Facts {
 			fact := &result.Facts[index]
 			if fact.Subject == release.node && fact.Kind == release.kind {
 				fact.Related = unique(append(fact.Related, matches[0]))
+				if releaseProven {
+					setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+				}
 			}
 			if fact.Subject == matches[0] && (fact.Kind == "resource.acquire" || fact.Kind == "transaction.begin" || fact.Kind == "lock.acquire") {
 				fact.Related = unique(append(fact.Related, release.node))
+				if releaseProven {
+					setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+				}
 			}
+		}
+		if releaseProven {
+			provenResourceHandles[release.node] = true
+			provenResourceHandles[matches[0]] = true
+		}
+	}
+	for acquisitionNode, releases := range resourceReleaseSitesByAcquisition {
+		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
+		if acquisition == nil || !handleReleaseSitesOnAllReturns(*acquisition, releases, controlFlow, calls.Calls) {
+			continue
+		}
+		provenResourceHandles[acquisitionNode] = true
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject == acquisitionNode && (fact.Kind == "resource.acquire" || fact.Kind == "lock.acquire") {
+				setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+			}
+		}
+		for _, release := range releases {
+			provenResourceHandles[release.node] = true
+			for index := range result.Facts {
+				fact := &result.Facts[index]
+				if fact.Subject != release.node || fact.Kind != release.kind {
+					continue
+				}
+				if len(releases) == 1 {
+					setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+				} else {
+					setCodepolicyAttribute(fact, "release_set_guarantee", "all_exit_paths")
+				}
+			}
+		}
+	}
+	for acquisitionNode, outcomes := range transactionOutcomesByAcquisition {
+		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
+		if acquisition == nil || !transactionOutcomeAttemptedOnAllSuccessPaths(*acquisition, outcomes, controlFlow, dataFlow, calls.Calls) {
+			continue
+		}
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject != acquisitionNode && !contains(fact.Related, acquisitionNode) {
+				continue
+			}
+			if fact.Kind == "transaction.begin" || fact.Kind == "transaction.commit" || fact.Kind == "transaction.rollback" {
+				setCodepolicyAttribute(fact, "outcome_attempt_guarantee", "all_success_paths")
+			}
+		}
+		provenTransactionOperations[acquisitionNode] = true
+		for _, outcome := range outcomes {
+			provenTransactionOperations[outcome.node] = true
 		}
 	}
 
@@ -587,8 +661,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
-	addCoverage("transaction_state", "partial", "transaction_state_partial", "database transaction boundary calls are extracted, but transaction identity, outcome pairing, and control-flow completion are not yet modeled", countTransactionOperations(semanticOperations))
-	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock acquisitions, releases, and defer registration are extracted, but handle pairing and path completeness are not modeled", countResourceOperations(semanticOperations))
+	addCoverage("transaction_state", "partial", "transaction_state_partial", "transaction identity and successful-path outcome attempts are proven only for supported same-function flows; cross-function outcomes, ambiguous error values, and unfinished paths remain unresolved", countUnprovenTransactionOperations(handleOperationNodes, provenTransactionOperations))
+	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock handles are paired; unsupported APIs, process exits, and paths without a proven release remain unresolved", countUnprovenResourceOperations(handleOperationNodes, provenResourceHandles))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -724,10 +798,10 @@ func countUnknownDurations(operations []gosemantic.Operation) int {
 	return count
 }
 
-func countTransactionOperations(operations []gosemantic.Operation) int {
+func countUnprovenTransactionOperations(operations []handleOperationNode, proven map[string]bool) int {
 	count := 0
 	for _, operation := range operations {
-		if strings.HasPrefix(operation.Kind, "transaction.") {
+		if strings.HasPrefix(operation.kind, "transaction.") && !proven[operation.node] {
 			count++
 		}
 	}
@@ -763,10 +837,308 @@ func isHandleTerminalKind(kind string) bool {
 	return kind == "resource.release" || kind == "transaction.commit" || kind == "transaction.rollback" || kind == "lock.release"
 }
 
-func canLinkHandleKinds(acquisition, terminal string) bool {
-	return acquisition == "resource.acquire" && terminal == "resource.release" ||
-		acquisition == "transaction.begin" && (terminal == "transaction.commit" || terminal == "transaction.rollback") ||
-		acquisition == "lock.acquire" && terminal == "lock.release"
+func canLinkHandleOperations(acquisition, terminal handleOperationNode) bool {
+	return acquisition.kind == "resource.acquire" && terminal.kind == "resource.release" ||
+		acquisition.kind == "transaction.begin" && (terminal.kind == "transaction.commit" || terminal.kind == "transaction.rollback") ||
+		acquisition.kind == "lock.acquire" && terminal.kind == "lock.release" && acquisition.mode != "" && acquisition.mode == terminal.mode
+}
+
+func findHandleOperation(operations []handleOperationNode, node string) *handleOperationNode {
+	for index := range operations {
+		if operations[index].node == node {
+			return &operations[index]
+		}
+	}
+	return nil
+}
+
+func setCodepolicyAttribute(fact *model.Fact, key, value string) {
+	if fact.Attributes == nil {
+		fact.Attributes = map[string]map[string]any{}
+	}
+	if fact.Attributes["codepolicy"] == nil {
+		fact.Attributes["codepolicy"] = map[string]any{}
+	}
+	fact.Attributes["codepolicy"][key] = value
+}
+
+// handleReleaseOnAllReturns proves that a selected release call or defer
+// registration is reached after acquisition on every modeled exit path in
+// the same function. Cycles and process exits are treated conservatively.
+func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls)
+}
+
+func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || len(releases) == 0 {
+		return false
+	}
+	functionID := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
+	if functionID == "" {
+		return false
+	}
+	terminals := make(map[string]bool, len(releases))
+	for _, release := range releases {
+		if release.ssaID == "" || !strings.HasPrefix(release.ssaID, functionID+"#ssa:") {
+			return false
+		}
+		terminals[release.ssaID] = true
+	}
+	processExitNodes := map[string]bool{}
+	for _, call := range calls {
+		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
+			processExitNodes[call.SSAOperationID] = true
+		}
+	}
+
+	blocks := make(map[string]goanalyzer.ControlFlowBlock)
+	adjacency := make(map[string][]string)
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[acquisition.ssaID]; !ok {
+		return false
+	}
+	for terminal := range terminals {
+		if _, ok := blocks[terminal]; !ok {
+			return false
+		}
+	}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	for _, release := range releases {
+		if release.callKind == "defer" && canReachAny(release.ssaID, processExitNodes, adjacency) {
+			return false
+		}
+	}
+
+	state := make(map[string]uint8)
+	var reachesRelease func(string) bool
+	reachesRelease = func(node string) bool {
+		if terminals[node] {
+			return true
+		}
+		switch state[node] {
+		case 1, 3: // A reachable cycle or a previously unsafe continuation.
+			return false
+		case 2:
+			return true
+		}
+		if processExitNodes[node] {
+			state[node] = 3
+			return false
+		}
+		state[node] = 1
+		block := blocks[node]
+		if block.Return || contains(block.Actions, "panic") {
+			state[node] = 3
+			return false
+		}
+		next := adjacency[node]
+		if len(next) == 0 {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range next {
+			if !reachesRelease(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesRelease(acquisition.ssaID)
+}
+
+func canReachAny(start string, targets map[string]bool, adjacency map[string][]string) bool {
+	seen := map[string]bool{}
+	queue := []string{start}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if seen[current] {
+			continue
+		}
+		seen[current] = true
+		if targets[current] {
+			return true
+		}
+		queue = append(queue, adjacency[current]...)
+	}
+	return false
+}
+
+func isProcessExitTarget(target string) bool {
+	if target == "os.Exit" || target == "syscall.Exit" {
+		return true
+	}
+	return strings.HasPrefix(target, "log.Fatal") || strings.HasPrefix(target, "log.(*Logger).Fatal")
+}
+
+func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.kind != "resource.acquire" && operation.kind != "resource.release" && operation.kind != "lock.acquire" && operation.kind != "lock.release" {
+			continue
+		}
+		if !proven[operation.node] {
+			count++
+		}
+	}
+	return count
+}
+
+func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNode, outcomes []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, dataFlow goanalyzer.DataFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || len(outcomes) == 0 {
+		return false
+	}
+	functionID := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
+	if functionID == "" {
+		return false
+	}
+	terminals := map[string]bool{}
+	for _, outcome := range outcomes {
+		if outcome.ssaID == "" || !strings.HasPrefix(outcome.ssaID, functionID+"#ssa:") {
+			return false
+		}
+		terminals[outcome.ssaID] = true
+	}
+
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[acquisition.ssaID]; !ok {
+		return false
+	}
+	for terminal := range terminals {
+		if _, ok := blocks[terminal]; !ok {
+			return false
+		}
+	}
+
+	// Exclude only the error-return branch whose tested error value is derived
+	// from this Begin result. That branch has no transaction to finalize.
+	beginErrorValues := map[string]bool{}
+	for _, edge := range dataFlow.Edges {
+		if edge.From != acquisition.ssaID || edge.Kind != "value.definition" {
+			continue
+		}
+		for _, extract := range dataFlow.Edges {
+			if extract.From == edge.To && extract.Kind == "value.transform" {
+				for _, value := range dataFlow.Values {
+					if value.ID == extract.To && strings.Contains(value.Type, "error") {
+						beginErrorValues[value.ID] = true
+					}
+				}
+			}
+		}
+	}
+	unsafeEdges := map[string]bool{}
+	for _, edge := range controlFlow.Edges {
+		if edge.Condition != "error_nil" && edge.Condition != "error_non_nil" {
+			continue
+		}
+		block, ok := blocks[edge.From]
+		if !ok || block.Kind != "ssa.If" {
+			continue
+		}
+		conditionValues := map[string]bool{}
+		for _, use := range dataFlow.Edges {
+			if use.To == edge.From && use.Kind == "value.use" {
+				conditionValues[use.From] = true
+			}
+		}
+		guardsBeginError := false
+		for _, transform := range dataFlow.Edges {
+			if transform.Kind == "value.transform" && beginErrorValues[transform.From] && conditionValues[transform.To] {
+				guardsBeginError = true
+			}
+		}
+		if !guardsBeginError {
+			continue
+		}
+		isFailureBranch := edge.Condition == "error_non_nil" && edge.Kind == "branch.true" ||
+			edge.Condition == "error_nil" && edge.Kind == "branch.false"
+		if isFailureBranch {
+			unsafeEdges[edge.From+"\x00"+edge.To] = true
+		}
+	}
+
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK || unsafeEdges[edge.From+"\x00"+edge.To] {
+			continue
+		}
+		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	processExitNodes := map[string]bool{}
+	for _, call := range calls {
+		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
+			processExitNodes[call.SSAOperationID] = true
+		}
+	}
+	for _, outcome := range outcomes {
+		if outcome.callKind == "defer" && canReachAny(outcome.ssaID, processExitNodes, adjacency) {
+			return false
+		}
+	}
+	state := map[string]uint8{}
+	var reachesOutcome func(string) bool
+	reachesOutcome = func(node string) bool {
+		if terminals[node] {
+			return true
+		}
+		if state[node] == 1 || state[node] == 3 {
+			return false
+		}
+		if state[node] == 2 {
+			return true
+		}
+		if processExitNodes[node] {
+			state[node] = 3
+			return false
+		}
+		state[node] = 1
+		block := blocks[node]
+		if block.Return || contains(block.Actions, "panic") {
+			state[node] = 3
+			return false
+		}
+		next := adjacency[node]
+		if len(next) == 0 {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range next {
+			if !reachesOutcome(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesOutcome(acquisition.ssaID)
 }
 
 func isTupleValueType(typeName string) bool {
