@@ -294,6 +294,30 @@ func TestBuildSerializesPointerReturnFieldAliases(t *testing.T) {
 	}
 }
 
+func TestBuildSerializesClosureCaptureDataFlow(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nfunc ReadCaptured(input string) string { read := func() string { return input }; return read() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	if !hasDataFlowKind(got.Edges, "closure.capture") {
+		t.Fatalf("model flow edges = %#v, want serialized closure capture edge", got.Edges)
+	}
+}
+
 func TestBuildSerializesMultipleCallResultPropagation(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
