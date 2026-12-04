@@ -84,10 +84,12 @@ a function and across statically resolved argument and return edges; the
 corresponding `resource.acquire` and `resource.release` facts refer to each
 other. Direct `sync.Mutex` and `sync.RWMutex` lock/unlock calls are paired by
 receiver identity as `lock.acquire` and `lock.release`; the `lock_mode` fact
-attribute distinguishes `read` and `write` locks. Ambiguous or unresolved
-aliases remain unlinked. The analyzer does not yet prove release or unlock on
-every exit path, so `resource_state` coverage remains partial even when a
-handle pair is known. For same-function pairs, the analyzer marks
+attribute distinguishes `read` and `write` locks. Receiver identity follows
+static argument and return edges, so lock/unlock calls in separate functions
+can be linked when the alias is unique. Ambiguous or unresolved aliases remain
+unlinked. The analyzer does not yet prove release or unlock on every exit
+path, so `resource_state` coverage remains partial even when a handle pair is
+known. For same-function pairs, the analyzer marks
 `release_guarantee: all_exit_paths` only when its SSA control-flow graph proves
 that every path after acquisition reaches the matching release call or defer
 registration. Early returns, reachable cycles, process exits, and missing CFG

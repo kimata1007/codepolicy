@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-resource-path-guarantees",
-      "pull_request": 69,
+      "branch": "codex/i31-interprocedural-lock-pairs",
+      "pull_request": 70,
       "stacked_pull_requests": [
         34,
         35,
@@ -221,7 +221,8 @@
         66,
         67,
         68,
-        69
+        69,
+        70
       ]
     },
     {
