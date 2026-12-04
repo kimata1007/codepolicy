@@ -898,17 +898,26 @@ func handleInterproceduralReleasePair(acquisition, release handleOperationNode, 
 	if acquireFunction == "" || releaseFunction == "" || acquireFunction == releaseFunction {
 		return false
 	}
-	var acquireSites, releaseSites []goanalyzer.Call
+	acquireSitesByID := map[string]goanalyzer.Call{}
+	releaseSitesByID := map[string]goanalyzer.Call{}
 	for _, call := range calls {
-		if call.Kind != "direct" || call.Resolution != "exact" {
+		if call.Kind != "direct" || call.Resolution != "exact" || call.SSAOperationID == "" {
 			continue
 		}
 		if call.Target == acquireFunction {
-			acquireSites = append(acquireSites, call)
+			acquireSitesByID[call.SSAOperationID] = call
 		}
 		if call.Target == releaseFunction {
-			releaseSites = append(releaseSites, call)
+			releaseSitesByID[call.SSAOperationID] = call
 		}
+	}
+	acquireSites := make([]goanalyzer.Call, 0, len(acquireSitesByID))
+	for _, call := range acquireSitesByID {
+		acquireSites = append(acquireSites, call)
+	}
+	releaseSites := make([]goanalyzer.Call, 0, len(releaseSitesByID))
+	for _, call := range releaseSitesByID {
+		releaseSites = append(releaseSites, call)
 	}
 	if len(acquireSites) != 1 || len(releaseSites) != 1 || acquireSites[0].Caller != releaseSites[0].Caller {
 		return false
@@ -920,7 +929,90 @@ func handleInterproceduralReleasePair(acquisition, release handleOperationNode, 
 	callerAcquisition := handleOperationNode{ssaID: acquireSites[0].SSAOperationID}
 	callerRelease := handleOperationNode{ssaID: releaseSites[0].SSAOperationID, callKind: releaseSites[0].Kind}
 	return callerAcquisition.ssaID != "" && callerRelease.ssaID != "" &&
-		handleReleaseOnAllReturns(callerAcquisition, callerRelease, controlFlow, calls, dataFlow)
+		handleReleaseAcrossExpandedCalls(callerAcquisition, callerRelease, controlFlow, calls)
+}
+
+// handleReleaseAcrossExpandedCalls proves that every interprocedural CFG path
+// from the acquisition helper call reaches the release helper call. The
+// context-sensitive CFG replaces ordinary sequence edges at statically
+// resolved in-repository calls with call.target/call.return edges.
+func handleReleaseAcrossExpandedCalls(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || release.ssaID == "" {
+		return false
+	}
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if strings.Contains(block.ID, "#ssa:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[acquisition.ssaID]; !ok {
+		return false
+	}
+	if _, ok := blocks[release.ssaID]; !ok {
+		return false
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		switch edge.Kind {
+		case "sequence", "successor", "branch.true", "branch.false", "call.target", "call.return", "defer.target", "defer.return":
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	nonReturning := map[string]bool{}
+	for _, call := range calls {
+		if call.SSAOperationID == "" || !isNonReturningTarget(call.Target) {
+			continue
+		}
+		for id := range blocks {
+			if id == call.SSAOperationID || strings.HasPrefix(id, call.SSAOperationID+"#ctx:") {
+				nonReturning[id] = true
+			}
+		}
+	}
+	state := map[string]uint8{}
+	var reachesRelease func(string) bool
+	reachesRelease = func(node string) bool {
+		if node == release.ssaID {
+			return true
+		}
+		switch state[node] {
+		case 1, 3:
+			return false
+		case 2:
+			return true
+		}
+		if nonReturning[node] {
+			state[node] = 3
+			return false
+		}
+		state[node] = 1
+		block := blocks[node]
+		if contains(block.Actions, "panic") {
+			state[node] = 3
+			return false
+		}
+		next := adjacency[node]
+		if len(next) == 0 || (block.Return && len(next) == 0) {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range next {
+			if !reachesRelease(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesRelease(acquisition.ssaID)
 }
 
 func allFunctionPathsReachOperation(functionID, terminalID string, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
