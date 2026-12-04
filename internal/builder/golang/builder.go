@@ -234,15 +234,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				codepolicyAttributes["duration_ns"] = operation.DurationNanos
 			}
 		}
-		operationNode := addNodeWithKey("operation", operation.Kind, source, location, map[string]map[string]any{
+		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
-		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+source, []string{evidenceID}, nil)
+		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		var related []string
 		if target != "" {
 			related = append(related, target)
-			addEdge("references", operationNode, target, "extracted", "exact", "operation-target:"+source, []string{evidenceID}, nil)
+			addEdge("references", operationNode, target, "extracted", "exact", "operation-target:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		}
 		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
