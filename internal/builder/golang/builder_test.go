@@ -715,7 +715,8 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	calls := goanalyzer.BuildCallGraph(analysis)
+	got, err := Build(model.Metadata{}, loaded, analysis, calls)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -746,7 +747,7 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 	}
 	for _, fact := range got.Facts {
 		if fact.Kind == "resource.release" && fact.Subject == releaseSubject && !contains(fact.Related, acquireSubject) {
-			t.Fatalf("resource release does not reference its acquisition: %#v", fact)
+			t.Fatalf("resource release does not reference its acquisition: fact=%#v calls=%#v values=%#v edges=%#v", fact, calls.Calls, goanalyzer.BuildDataFlow(analysis, calls).Values, goanalyzer.BuildDataFlow(analysis, calls).Edges)
 		}
 		if fact.Kind == "resource.acquire" && fact.Subject == acquireSubject && !contains(fact.Related, releaseSubject) {
 			t.Fatalf("resource acquisition does not reference its release: %#v", fact)
