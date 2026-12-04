@@ -44,7 +44,9 @@ result := {
 }
 
 func TestEvaluateCoverageAndErrorOutcomes(t *testing.T) {
-	policy := evaluatorPolicy(`result := {"violations": [], "unknowns": []}`)
+	policy := evaluatorPolicy(`package codepolicy.test
+import rego.v1
+result := {"violations": [], "unknowns": []}`)
 
 	incomplete := evaluatorModel()
 	incomplete.Coverage[0].Status = "partial"
@@ -58,7 +60,7 @@ func TestEvaluateCoverageAndErrorOutcomes(t *testing.T) {
 	missing := evaluatorModel()
 	missing.Coverage = []model.Coverage{}
 	got = Evaluate(context.Background(), policy, missing)
-	if got.Status != StatusUnknown || got.CoverageDiagnostics[0].Reason != "required_coverage_missing" {
+	if got.Status != StatusUnknown || len(got.CoverageDiagnostics) != 1 || got.CoverageDiagnostics[0].Reason != "required_coverage_missing" {
 		t.Fatalf("missing coverage result = %#v, want UNKNOWN", got)
 	}
 
@@ -89,10 +91,10 @@ func TestEvaluateRejectsUntrustedFindingShapes(t *testing.T) {
 		"missing unknown reason":     `{"violations": [], "unknowns": [{"message":"x", "subject":"edge:import"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			policy := evaluatorPolicy("result := " + result)
+			policy := evaluatorPolicy("package codepolicy.test\nimport rego.v1\nresult := " + result)
 			got := Evaluate(context.Background(), policy, evaluatorModel())
-			if got.Status != StatusError {
-				t.Fatalf("Evaluate() = %#v, want ERROR", got)
+			if got.Status != StatusError || !strings.Contains(got.Error, "policy result") {
+				t.Fatalf("Evaluate() = %#v, want policy result ERROR", got)
 			}
 		})
 	}
