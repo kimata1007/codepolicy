@@ -942,6 +942,47 @@ func TestBuildMatchesRWMutexUnlockByLockMode(t *testing.T) {
 	}
 }
 
+func TestBuildLinksResourceHandlesAcrossStaticCalls(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"os\"\nfunc openResource(path string) (*os.File, error) { return os.Open(path) }\nfunc closeResource(file *os.File) { _ = file.Close() }\nfunc Run(path string) { file, _ := openResource(path); if file != nil { defer closeResource(file) } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var acquire, release string
+	for _, fact := range got.Facts {
+		switch fact.Kind {
+		case "resource.acquire":
+			acquire = fact.Subject
+		case "resource.release":
+			release = fact.Subject
+		}
+	}
+	if acquire == "" || release == "" {
+		t.Fatalf("resource facts = acquire %q, release %q; want both", acquire, release)
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "resource.acquire" && fact.Subject == acquire && !contains(fact.Related, release) {
+			t.Fatalf("interprocedural acquisition does not reference its release: %#v", fact)
+		}
+		if fact.Kind == "resource.release" && fact.Subject == release && !contains(fact.Related, acquire) {
+			t.Fatalf("interprocedural release does not reference its acquisition: %#v", fact)
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
