@@ -660,9 +660,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
           "evidence": "not_run"
         },
         "typescript": {
@@ -678,9 +678,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
           "evidence": "not_run"
         },
         "typescript": {
@@ -696,9 +696,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
           "evidence": "not_run"
         },
         "typescript": {
@@ -711,7 +711,7 @@
     },
     {
       "id": "ARCH-04",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -729,7 +729,7 @@
     },
     {
       "id": "ARCH-05",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -783,7 +783,7 @@
     },
     {
       "id": "ARCH-08",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -804,9 +804,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
           "evidence": "not_run"
         },
         "typescript": {

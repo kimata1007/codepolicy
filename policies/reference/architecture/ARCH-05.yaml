@@ -1,0 +1,8 @@
+id: ARCH-05
+title: Domain packages do not perform file operations
+query: data.codepolicy.architecture.arch05.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

@@ -49,6 +49,14 @@ func TestArchitectureReferencePolicies(t *testing.T) {
 		{"ARCH-03", evaluator.StatusPass, callModel("handler", "use_case", "exact", false)},
 		{"ARCH-03", evaluator.StatusFail, callModel("handler", "", "exact", false)},
 		{"ARCH-03", evaluator.StatusUnknown, callModel("handler", "", "exact", true)},
+		{"ARCH-04", evaluator.StatusPass, operationModel("domain", "", "log.write")},
+		{"ARCH-04", evaluator.StatusFail, operationModel("domain", "", "network.request")},
+		{"ARCH-04", evaluator.StatusUnknown, operationModel("", "", "network.request")},
+		{"ARCH-05", evaluator.StatusPass, operationModel("domain", "", "network.request")},
+		{"ARCH-05", evaluator.StatusFail, operationModel("domain", "", "file.write")},
+		{"ARCH-05", evaluator.StatusUnknown, operationModel("", "", "file.read")},
+		{"ARCH-08", evaluator.StatusPass, operationModel("", "allowed", "database.read")},
+		{"ARCH-08", evaluator.StatusFail, operationModel("", "forbidden", "database.write")},
 		{"ARCH-09", evaluator.StatusPass, dependencyModel("application", "allowed", "exact", "")},
 		{"ARCH-09", evaluator.StatusFail, dependencyModel("application", "", "exact", "forbidden")},
 		{"ARCH-09", evaluator.StatusUnknown, dependencyModel("application", "", "possible", "forbidden")},
@@ -240,6 +248,57 @@ func TestForbiddenPackagePolicyFromGoSource(t *testing.T) {
 	}
 }
 
+func TestLayerSideEffectPoliciesFromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	byID := make(map[string]manifest.Policy, len(policies))
+	for _, policy := range policies {
+		byID[policy.Manifest.ID] = policy
+	}
+	tests := []struct {
+		id             string
+		name           string
+		source         string
+		classification map[string]string
+		want           string
+	}{
+		{"ARCH-04", "domain has no network operation", "func Run() {}", map[string]string{"layer": "domain"}, evaluator.StatusPass},
+		{"ARCH-04", "domain performs HTTP request", "import \"net/http\"\nfunc Run() { _, _ = http.Get(\"https://example.test\") }", map[string]string{"layer": "domain"}, evaluator.StatusFail},
+		{"ARCH-04", "network owner layer is unknown", "import \"net/http\"\nfunc Run() { _, _ = http.Get(\"https://example.test\") }", nil, evaluator.StatusUnknown},
+		{"ARCH-05", "domain has no file operation", "func Run() {}", map[string]string{"layer": "domain"}, evaluator.StatusPass},
+		{"ARCH-05", "domain writes a file", "import \"os\"\nfunc Run() { _ = os.WriteFile(\"x\", []byte(\"x\"), 0600) }", map[string]string{"layer": "domain"}, evaluator.StatusFail},
+		{"ARCH-05", "file owner layer is unknown", "import \"os\"\nfunc Run() { _ = os.WriteFile(\"x\", []byte(\"x\"), 0600) }", nil, evaluator.StatusUnknown},
+		{"ARCH-08", "side effects allowed by classification", "func Run() {}", map[string]string{"side_effects": "allowed"}, evaluator.StatusPass},
+		{"ARCH-08", "side effects forbidden by classification", "import \"os\"\nfunc Run() { _ = os.WriteFile(\"x\", []byte(\"x\"), 0600) }", map[string]string{"side_effects": "forbidden"}, evaluator.StatusFail},
+	}
+	for _, test := range tests {
+		t.Run(test.id+"/"+test.name, func(t *testing.T) {
+			policy, ok := byID[test.id]
+			if !ok {
+				t.Fatalf("policy %s is missing", test.id)
+			}
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/domain/domain.go", "package domain\n"+test.source+"\n")
+			var declarations []map[string]any
+			if test.classification != nil {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "package", "name": "example.test/app/internal/domain"},
+					"values":   test.classification,
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("%s from source = %s, want %s; result: %#v", test.id, result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
 	args := []string{"analyze"}
@@ -296,6 +355,29 @@ func dependencyModel(sourceLayer, targetLayer, certainty, targetPolicy string) m
 		[]model.Edge{{ID: "edge:dependency", Kind: "depends_on", From: "node:source", To: "node:target", Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{"evidence:dependency"}, Attributes: map[string]map[string]any{}}},
 		[]model.Fact{},
 	)
+}
+
+func operationModel(layer, sideEffects, operation string) model.Model {
+	classification := map[string]any{}
+	if layer != "" {
+		classification["layer"] = layer
+	}
+	if sideEffects != "" {
+		classification["side_effects"] = sideEffects
+	}
+	nodes := map[string]model.Node{
+		"node:package":   {ID: "node:package", Kind: "package", Name: "package", Attributes: map[string]map[string]any{"codepolicy": classification}, EvidenceIDs: []string{}},
+		"node:function":  {ID: "node:function", Kind: "function", Name: "Run", Attributes: map[string]map[string]any{}, EvidenceIDs: []string{"evidence:source"}},
+		"node:operation": {ID: "node:operation", Kind: "operation", Name: operation, Attributes: map[string]map[string]any{}, EvidenceIDs: []string{"evidence:call"}},
+	}
+	edges := []model.Edge{
+		{ID: "edge:contains-function", Kind: "contains", From: "node:package", To: "node:function", Provenance: "extracted", Certainty: "exact", EvidenceIDs: []string{"evidence:source"}, Attributes: map[string]map[string]any{}},
+		{ID: "edge:contains-operation", Kind: "contains", From: "node:function", To: "node:operation", Provenance: "extracted", Certainty: "exact", EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{}},
+	}
+	facts := []model.Fact{{ID: "fact:operation", Kind: operation, Subject: "node:operation", Related: []string{}, Provenance: "extracted", Certainty: "exact", EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{}}}
+	result := referenceModel(nodes, edges, facts)
+	result.Coverage = append(result.Coverage, model.Coverage{Feature: "semantic_operations", Scope: "repository", Status: "complete"})
+	return result
 }
 
 func callModel(sourceRole, targetRole, certainty string, unresolved bool) model.Model {

@@ -24,6 +24,10 @@
     {
       "selector": {"kind": "package", "name": "example.com/legacy/sql"},
       "values": {"policy": "forbidden"}
+    },
+    {
+      "selector": {"kind": "package", "name": "example.com/app/internal/domain"},
+      "values": {"side_effects": "forbidden"}
     }
   ]
 }
