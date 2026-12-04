@@ -76,14 +76,15 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-local-fields",
+      "branch": "codex/i08-ssa-value-merges",
       "stacked_pull_requests": [
         34,
         35,
         36,
-        37
+        37,
+        38
       ],
-      "pull_request": 37
+      "pull_request": 38
     },
     {
       "id": "I09",

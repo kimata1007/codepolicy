@@ -293,6 +293,30 @@ func Copy() string {
 	}
 }
 
+func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Choose(flag bool, left, right string) string {
+	selected := left
+	if flag {
+		selected = right
+	}
+	return selected
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	for _, edge := range graph.Edges {
+		if edge.Kind == "value.merge" {
+			return
+		}
+	}
+	t.Fatalf("data-flow edges = %#v, want SSA phi input-to-merge edges", graph.Edges)
+}
+
 func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app/app.go", `package app
