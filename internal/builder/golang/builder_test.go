@@ -848,6 +848,44 @@ func TestBuildLinksTransactionOutcomesToUniqueBegin(t *testing.T) {
 	}
 }
 
+func TestBuildLinksMutexLockAndUnlockByReceiver(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc Run(mu *sync.Mutex) { mu.Lock(); defer mu.Unlock() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	subjects := make(map[string]string)
+	for _, fact := range got.Facts {
+		if fact.Kind == "lock.acquire" || fact.Kind == "lock.release" {
+			subjects[fact.Kind] = fact.Subject
+		}
+	}
+	if subjects["lock.acquire"] == "" || subjects["lock.release"] == "" {
+		t.Fatalf("lock facts = %#v, want acquire and release", got.Facts)
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "lock.acquire" && fact.Subject == subjects[fact.Kind] && !contains(fact.Related, subjects["lock.release"]) {
+			t.Fatalf("lock acquisition does not reference its unlock: %#v", fact)
+		}
+		if fact.Kind == "lock.release" && fact.Subject == subjects[fact.Kind] && !contains(fact.Related, subjects["lock.acquire"]) {
+			t.Fatalf("unlock does not reference its lock: %#v", fact)
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
