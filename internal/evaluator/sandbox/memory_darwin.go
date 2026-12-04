@@ -29,7 +29,7 @@ func ApplyMemoryLimit(limit uint64) error {
 		return fmt.Errorf("read process data limit: %w", err)
 	}
 	if current.Cur > limit || current.Max > limit {
-		return errors.New("process data limit was not applied before worker startup")
+		return fmt.Errorf("process data limit was not applied before worker startup (soft %d, hard %d, requested %d)", current.Cur, current.Max, limit)
 	}
 	return nil
 }
