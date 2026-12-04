@@ -197,6 +197,13 @@ func classify(packagePath, symbol string) string {
 		if symbol == "WithTimeout" || symbol == "WithTimeoutCause" {
 			return "reliability.timeout"
 		}
+	case "sync":
+		switch symbol {
+		case "Lock", "RLock":
+			return "lock.acquire"
+		case "Unlock", "RUnlock":
+			return "lock.release"
+		}
 	}
 	return ""
 }
