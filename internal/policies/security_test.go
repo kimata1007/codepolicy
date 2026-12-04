@@ -351,6 +351,119 @@ func Update(db *sql.DB, ctx context.Context) error {
 	}
 }
 
+func TestSEC05FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-05 policy is missing")
+	}
+	if _, err := rego.New(
+		rego.Query(policy.Manifest.Query),
+		rego.Module(policy.Path, policy.Module),
+		rego.Capabilities(ast.CapabilitiesForThisVersion()),
+	).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-05: %v", err)
+	}
+	tests := []struct {
+		name string
+		body string
+		classifyValidator bool
+		want string
+	}{
+		{
+			name: "validated external value reaches database update",
+			body: `func ValidateInput(input string) error { if input == "" { return errors.New("empty") }; return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	if err := ValidateInput(input); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			classifyValidator: true,
+			want: evaluator.StatusPass,
+		},
+		{
+			name: "external value reaches update without validation",
+			body: `func Update(input string, db *sql.DB, ctx context.Context) error {
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unchecked validation result is unknown",
+			body: `func ValidateInput(input string) error { if input == "" { return errors.New("empty") }; return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	_ = ValidateInput(input)
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			classifyValidator: true,
+			want: evaluator.StatusUnknown,
+		},
+		{
+			name: "validation call checks a different value",
+			body: `func ValidateInput(input string) error { if input == "" { return errors.New("empty") }; return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	if err := ValidateInput("fixed"); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			classifyValidator: true,
+			want: evaluator.StatusUnknown,
+		},
+		{
+			name: "unclassified preceding call is unknown",
+			body: `func Check(input string) error { return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	if err := Check(input); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package updates\nimport (\"context\"; \"database/sql\"; \"errors\")\n" + test.body + "\n"
+			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
+				"values": map[string]string{"external_input_validation_required": "true"},
+			}}
+			if test.classifyValidator {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "ValidateInput", "path": "internal/updates/updates.go"},
+					"values": map[string]string{"security_role": "input_validator"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-05 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
 	t.Helper()
 	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})

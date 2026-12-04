@@ -8,6 +8,7 @@ This directory contains the security reference policies from I18 as they are imp
 | SEC-02 | Data updates in classified protected functions must follow an authorization call. |
 | SEC-03 | An authorization failure path must not reach a protected data update. |
 | SEC-04 | Administrator-only updates require the designated permission check. |
+| SEC-05 | Classified external values reaching database updates must pass a classified validator on the same direct parameter. |
 
 Classify protected handler functions with `authentication_required: "true"`
 and authentication functions with `security_role: "authentication"`. Exact
@@ -22,3 +23,6 @@ whose purpose is unclassified, or incomplete call or operation evidence,
 produces UNKNOWN. When the authorization function returns an `error`, the error
 branch must return before the update and the nil branch must reach the update;
 an unchecked result produces UNKNOWN.
+
+
+SEC-05 proves same-function, direct-parameter flow from a classified external-input function parameter through a classified validator and into a database update. The validator's error path must return before the update. Aliases, field-based inputs, and interprocedural transformations are not inferred by this policy and remain UNKNOWN when the required relationship cannot be established.
