@@ -256,6 +256,12 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 							if from != "" && to != "" {
 								graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "return"})
 							}
+							if to != "" {
+								if _, isPointer := result.Type().Underlying().(*types.Pointer); isPointer {
+									roots := localFieldRootIDs(calleeID, result, calleeValueIDs, localPointerAliasesByFunction[calleeID])
+									addInterproceduralFieldAliases(&graph, callerID, calleeID, []string{to}, roots)
+								}
+							}
 						}
 					}
 				}
@@ -326,6 +332,10 @@ func localFieldRootIDs(functionID string, value ssa.Value, valueIDs map[ssa.Valu
 		if id := valueIDs[value]; id != "" {
 			return []string{id}
 		}
+	case *ssa.Call, *ssa.Extract:
+		if id := valueIDs[value]; id != "" {
+			return []string{id}
+		}
 	case *ssa.Parameter:
 		if id := valueIDs[value]; id != "" {
 			return []string{id}
@@ -383,6 +393,25 @@ func addAliasedFieldCell(graph *DataFlowGraph, id, functionID, rootID string, ta
 		}
 	}
 	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: target.File, Line: target.Line})
+}
+
+func addInterproceduralFieldAliases(graph *DataFlowGraph, callerID, calleeID string, callerRoots, calleeRoots []string) {
+	calleeFields := append([]DataFlowValue(nil), graph.Values...)
+	for _, calleeRoot := range calleeRoots {
+		prefix := fmt.Sprintf("%s#field:%s:", calleeID, calleeRoot)
+		for _, value := range calleeFields {
+			if value.Function != calleeID || value.Kind != "field" || !strings.HasPrefix(value.ID, prefix) {
+				continue
+			}
+			suffix := strings.TrimPrefix(value.ID, prefix)
+			for _, callerRoot := range callerRoots {
+				callerFieldID := fmt.Sprintf("%s#field:%s:%s", callerID, callerRoot, suffix)
+				addAliasedFieldCell(graph, callerFieldID, callerID, callerRoot, value, graph.Values)
+				graph.Edges = append(graph.Edges, DataFlowEdge{From: callerFieldID, To: value.ID, Kind: "field.alias"})
+				graph.Edges = append(graph.Edges, DataFlowEdge{From: value.ID, To: callerFieldID, Kind: "field.alias"})
+			}
+		}
+	}
 }
 
 func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {

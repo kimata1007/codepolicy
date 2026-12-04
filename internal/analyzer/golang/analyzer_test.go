@@ -376,6 +376,54 @@ func ReadName() string {
 	}
 }
 
+func TestBuildDataFlowLinksFieldsAcrossStaticPointerReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Record struct { Name string }
+func NewRecord() *Record {
+	record := new(Record)
+	record.Name = "value"
+	return record
+}
+func ReadName() string { return NewRecord().Name }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	fields := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		if value.Kind == "field" {
+			fields[value.ID] = value
+		}
+	}
+	var callerCell, calleeCell string
+	for _, edge := range graph.Edges {
+		if edge.Kind != "field.alias" {
+			continue
+		}
+		from, fromOK := fields[edge.From]
+		to, toOK := fields[edge.To]
+		if fromOK && toOK && strings.Contains(from.Function, ":function:NewRecord") && strings.Contains(to.Function, ":function:ReadName") {
+			calleeCell, callerCell = edge.From, edge.To
+			break
+		}
+	}
+	var calleeStore, callerLoad bool
+	for _, edge := range graph.Edges {
+		if edge.Kind == "field.store" && edge.To == calleeCell {
+			calleeStore = true
+		}
+		if edge.Kind == "field.load" && edge.From == callerCell {
+			callerLoad = true
+		}
+	}
+	if callerCell == "" || calleeCell == "" || !calleeStore || !callerLoad {
+		t.Fatalf("pointer return field flow caller=%q callee=%q store=%t load=%t; values=%#v edges=%#v", callerCell, calleeCell, calleeStore, callerLoad, graph.Values, graph.Edges)
+	}
+}
+
 func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
