@@ -504,6 +504,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		return seen
 	}
 	provenResourceHandles := make(map[string]bool)
+	resourceReleaseSitesByAcquisition := make(map[string][]handleOperationNode)
 	provenTransactionOperations := make(map[string]bool)
 	transactionOutcomesByAcquisition := make(map[string][]handleOperationNode)
 	for _, release := range handleOperationNodes {
@@ -534,6 +535,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if acquisition != nil && acquisition.kind == "transaction.begin" && strings.HasPrefix(release.kind, "transaction.") {
 			transactionOutcomesByAcquisition[acquisition.node] = append(transactionOutcomesByAcquisition[acquisition.node], release)
 		}
+		if acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") {
+			resourceReleaseSitesByAcquisition[acquisition.node] = append(resourceReleaseSitesByAcquisition[acquisition.node], release)
+		}
 		releaseProven := acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") &&
 			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls)
 		for index := range result.Facts {
@@ -554,6 +558,33 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if releaseProven {
 			provenResourceHandles[release.node] = true
 			provenResourceHandles[matches[0]] = true
+		}
+	}
+	for acquisitionNode, releases := range resourceReleaseSitesByAcquisition {
+		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
+		if acquisition == nil || !handleReleaseSitesOnAllReturns(*acquisition, releases, controlFlow, calls.Calls) {
+			continue
+		}
+		provenResourceHandles[acquisitionNode] = true
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject == acquisitionNode && (fact.Kind == "resource.acquire" || fact.Kind == "lock.acquire") {
+				setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+			}
+		}
+		for _, release := range releases {
+			provenResourceHandles[release.node] = true
+			for index := range result.Facts {
+				fact := &result.Facts[index]
+				if fact.Subject != release.node || fact.Kind != release.kind {
+					continue
+				}
+				if len(releases) == 1 {
+					setCodepolicyAttribute(fact, "release_guarantee", "all_exit_paths")
+				} else {
+					setCodepolicyAttribute(fact, "release_set_guarantee", "all_exit_paths")
+				}
+			}
 		}
 	}
 	for acquisitionNode, outcomes := range transactionOutcomesByAcquisition {
@@ -835,12 +866,23 @@ func setCodepolicyAttribute(fact *model.Fact, key, value string) {
 // registration is reached after acquisition on every modeled exit path in
 // the same function. Cycles and process exits are treated conservatively.
 func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
-	if acquisition.ssaID == "" || release.ssaID == "" {
+	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls)
+}
+
+func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || len(releases) == 0 {
 		return false
 	}
 	functionID := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
-	if functionID == "" || !strings.HasPrefix(release.ssaID, functionID+"#ssa:") {
+	if functionID == "" {
 		return false
+	}
+	terminals := make(map[string]bool, len(releases))
+	for _, release := range releases {
+		if release.ssaID == "" || !strings.HasPrefix(release.ssaID, functionID+"#ssa:") {
+			return false
+		}
+		terminals[release.ssaID] = true
 	}
 	for _, call := range calls {
 		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") {
@@ -858,8 +900,10 @@ func handleReleaseOnAllReturns(acquisition, release handleOperationNode, control
 	if _, ok := blocks[acquisition.ssaID]; !ok {
 		return false
 	}
-	if _, ok := blocks[release.ssaID]; !ok {
-		return false
+	for terminal := range terminals {
+		if _, ok := blocks[terminal]; !ok {
+			return false
+		}
 	}
 	for _, edge := range controlFlow.Edges {
 		if _, fromOK := blocks[edge.From]; !fromOK {
@@ -876,7 +920,7 @@ func handleReleaseOnAllReturns(acquisition, release handleOperationNode, control
 	state := make(map[string]uint8)
 	var reachesRelease func(string) bool
 	reachesRelease = func(node string) bool {
-		if node == release.ssaID {
+		if terminals[node] {
 			return true
 		}
 		switch state[node] {
