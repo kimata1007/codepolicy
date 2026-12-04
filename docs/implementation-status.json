@@ -76,7 +76,7 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-pointer-return-fields",
+      "branch": "codex/i08-closure-captures",
       "stacked_pull_requests": [
         34,
         35,
@@ -87,9 +87,10 @@
         42,
         43,
         44,
-        45
+        45,
+        46
       ],
-      "pull_request": 45
+      "pull_request": 46
     },
     {
       "id": "I09",
