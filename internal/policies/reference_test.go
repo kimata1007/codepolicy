@@ -9,6 +9,8 @@ import (
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
+	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/open-policy-agent/opa/v1/rego"
 )
 
 func TestArchitectureReferencePolicies(t *testing.T) {
@@ -21,6 +23,13 @@ func TestArchitectureReferencePolicies(t *testing.T) {
 	byID := make(map[string]manifest.Policy, len(policies))
 	for _, policy := range policies {
 		byID[policy.Manifest.ID] = policy
+		if _, err := rego.New(
+			rego.Query(policy.Manifest.Query),
+			rego.Module(policy.Path, policy.Module),
+			rego.Capabilities(ast.CapabilitiesForThisVersion()),
+		).PrepareForEval(context.Background()); err != nil {
+			t.Fatalf("compile %s: %v", policy.Manifest.ID, err)
+		}
 	}
 	tests := []struct {
 		id     string
