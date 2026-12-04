@@ -243,6 +243,54 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		})
 	}
 
+	apiRouteUnresolved := 0
+	for _, call := range calls.Calls {
+		if call.RouteResolution == "" {
+			continue
+		}
+		caller := symbolIDs[call.Caller]
+		if caller == "" {
+			apiRouteUnresolved++
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Target, call.RoutePath)
+		evidenceID := addEvidence("source.api_route", "go.net_http", call.File, call.Line, call.Column)
+		location := (*model.Location)(nil)
+		if call.File != "" && call.Line > 0 {
+			location = &model.Location{Path: call.File, StartLine: call.Line, StartColumn: call.Column}
+		}
+		attributes := map[string]any{
+			"resolution":         call.RouteResolution,
+			"handler_resolution": call.RouteHandlerResolution,
+			"target":             call.Target,
+		}
+		if call.RouteMethod != "" {
+			attributes["method"] = call.RouteMethod
+		}
+		if call.RoutePath != "" {
+			attributes["path"] = call.RoutePath
+		}
+		if call.RouteHandler != "" {
+			attributes["handler"] = call.RouteHandler
+		}
+		routeNode := addNodeWithKey("operation", "api.route", source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"go":         {"caller": call.Caller, "resolution": call.Resolution},
+		}, evidenceID)
+		addEdge("contains", caller, routeNode, "extracted", call.RouteResolution, "route:"+source, []string{evidenceID}, nil)
+		related := []string{}
+		if handlerNode := symbolIDs[call.RouteHandler]; handlerNode != "" {
+			related = append(related, handlerNode)
+			addEdge("references", routeNode, handlerNode, "extracted", call.RouteHandlerResolution, "route-handler:"+source, []string{evidenceID}, nil)
+		}
+		addRelatedFact("api.route", routeNode, "extracted", call.RouteResolution, source, related, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": attributes,
+		})
+		if call.RouteResolution != "exact" || call.RouteHandlerResolution != "exact" {
+			apiRouteUnresolved++
+		}
+	}
+
 	controlFlowFunctions := map[string]string{}
 	for _, function := range controlFlow.Functions {
 		functionNode := symbolIDs[function.ID]
@@ -387,9 +435,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		unclassifiedExternalCalls = 0
 	}
 	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
-	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
+	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc route registrations are currently extracted; other frameworks and unresolved routes remain unknown", apiRouteUnresolved)
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
