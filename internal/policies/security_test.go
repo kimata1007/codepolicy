@@ -445,7 +445,7 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			contents := "package updates\nimport (\"context\"; \"database/sql\"; \"errors\")\n" + test.body + "\n"
+			contents := "package updates\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
 			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
