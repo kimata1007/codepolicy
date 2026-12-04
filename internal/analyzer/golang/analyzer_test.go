@@ -248,7 +248,7 @@ func Register() {
 			known = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
 		}
 		if call.RoutePath == "/mux" {
-			methodRoute = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.Target, "ServeMux")
+			methodRoute = call.RouteMethod == "GET" && call.RouteResolution == "exact" && call.RouteHandlerResolution == "exact"
 		}
 		if call.RouteResolution == "unknown" {
 			dynamic = call.RoutePath == "" && call.RouteHandlerResolution == "unknown"
