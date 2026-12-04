@@ -3,6 +3,7 @@ package golang
 import (
 	"fmt"
 	"go/token"
+	"go/types"
 	"sort"
 
 	"golang.org/x/tools/go/ssa"
@@ -46,7 +47,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	graph := DataFlowGraph{Coverage: "partial"}
 	graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
 		Code:    "data_flow_interprocedural_unmodeled",
-		Message: "static in-repository arguments, single return values, and function-local field loads and stores are linked; heap aliases, transformations, multiple results, and unresolved dispatch remain incomplete",
+		Message: "static in-repository call arguments and returns, SSA merges, and fields rooted in local allocations are linked; heap aliases, path-sensitive memory state, transformations, and unresolved dispatch remain incomplete",
 	})
 	valueIDsByFunction := make(map[string]map[ssa.Value]string)
 	for _, function := range functions {
@@ -89,6 +90,22 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 				}
 			}
 		}
+		localPointerAliases := make(map[ssa.Value][]ssa.Value)
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				store, ok := instruction.(*ssa.Store)
+				if !ok {
+					continue
+				}
+				slot, ok := store.Addr.(*ssa.Alloc)
+				if !ok || slot.Heap {
+					continue
+				}
+				if _, isPointer := store.Val.Type().Underlying().(*types.Pointer); isPointer {
+					localPointerAliases[slot] = append(localPointerAliases[slot], store.Val)
+				}
+			}
+		}
 		for _, block := range function.Blocks {
 			for instructionIndex, instruction := range block.Instrs {
 				operationID := fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, instructionIndex)
@@ -128,21 +145,25 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 						}
 					}
 				case *ssa.Store:
-					cellID, ok := localFieldCellID(functionID, instruction.Addr, valueIDs)
+					cellIDs := localFieldCellIDs(functionID, instruction.Addr, valueIDs, localPointerAliases)
 					valueID := valueIDs[instruction.Val]
-					if ok && valueID != "" {
-						addFieldCell(&graph, cellID, functionID, instruction.Addr, function, fset, analysis)
-						graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: "field.store"})
+					if valueID != "" {
+						for _, cellID := range cellIDs {
+							addFieldCell(&graph, cellID, functionID, instruction.Addr, function, fset, analysis)
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: "field.store"})
+						}
 					}
 				case *ssa.UnOp:
 					if instruction.Op != token.MUL {
 						continue
 					}
-					cellID, ok := localFieldCellID(functionID, instruction.X, valueIDs)
+					cellIDs := localFieldCellIDs(functionID, instruction.X, valueIDs, localPointerAliases)
 					resultID := valueIDs[instruction]
-					if ok && resultID != "" {
-						addFieldCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
-						graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: "field.load"})
+					if resultID != "" {
+						for _, cellID := range cellIDs {
+							addFieldCell(&graph, cellID, functionID, instruction.X, function, fset, analysis)
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: cellID, To: resultID, Kind: "field.load"})
+						}
 					}
 				}
 			}
@@ -227,48 +248,76 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	return graph
 }
 
-// localFieldCellID identifies a field reached through a function-local
-// allocation. It intentionally refuses global, parameter, and unknown roots:
-// proving their alias identity needs interprocedural points-to analysis.
-func localFieldCellID(functionID string, address ssa.Value, valueIDs map[ssa.Value]string) (string, bool) {
+// localFieldCellIDs identifies fields reached through function-local stack
+// allocations, including pointers stored in local pointer slots and merged by
+// SSA phi nodes. It refuses heap, global, parameter, and unknown roots.
+func localFieldCellIDs(functionID string, address ssa.Value, valueIDs map[ssa.Value]string, aliases map[ssa.Value][]ssa.Value) []string {
 	switch address := address.(type) {
 	case *ssa.FieldAddr:
-		root, ok := localFieldRootID(functionID, address.X, valueIDs)
-		if !ok {
-			return "", false
+		var cells []string
+		for _, root := range localFieldRootIDs(functionID, address.X, valueIDs, aliases) {
+			cells = append(cells, fmt.Sprintf("%s#field:%s:%d", functionID, root, address.Field))
 		}
-		return fmt.Sprintf("%s#field:%s:%d", functionID, root, address.Field), true
+		return uniqueIDs(cells)
 	case *ssa.IndexAddr:
-		root, ok := localFieldRootID(functionID, address.X, valueIDs)
-		if !ok {
-			return "", false
-		}
 		index := "*"
 		if constant, ok := address.Index.(*ssa.Const); ok && constant.Value != nil {
 			index = constant.Value.ExactString()
 		}
-		return fmt.Sprintf("%s#index:%s:%s", functionID, root, index), true
+		var cells []string
+		for _, root := range localFieldRootIDs(functionID, address.X, valueIDs, aliases) {
+			cells = append(cells, fmt.Sprintf("%s#index:%s:%s", functionID, root, index))
+		}
+		return uniqueIDs(cells)
 	default:
-		return "", false
+		return nil
 	}
 }
 
-func localFieldRootID(functionID string, value ssa.Value, valueIDs map[ssa.Value]string) (string, bool) {
+func localFieldRootIDs(functionID string, value ssa.Value, valueIDs map[ssa.Value]string, aliases map[ssa.Value][]ssa.Value) []string {
 	switch value := value.(type) {
 	case *ssa.Alloc:
 		if id := valueIDs[value]; id != "" && !value.Heap {
-			return id, true
+			return []string{id}
 		}
 	case *ssa.FieldAddr:
-		if parent, ok := localFieldCellID(functionID, value, valueIDs); ok {
-			return parent, true
-		}
+		return localFieldCellIDs(functionID, value, valueIDs, aliases)
 	case *ssa.IndexAddr:
-		if parent, ok := localFieldCellID(functionID, value, valueIDs); ok {
-			return parent, true
+		return localFieldCellIDs(functionID, value, valueIDs, aliases)
+	case *ssa.Phi:
+		var roots []string
+		for _, incoming := range value.Edges {
+			roots = append(roots, localFieldRootIDs(functionID, incoming, valueIDs, aliases)...)
+		}
+		return uniqueIDs(roots)
+	case *ssa.ChangeType:
+		return localFieldRootIDs(functionID, value.X, valueIDs, aliases)
+	case *ssa.ChangeInterface:
+		return localFieldRootIDs(functionID, value.X, valueIDs, aliases)
+	case *ssa.UnOp:
+		if value.Op == token.MUL {
+			var roots []string
+			for _, target := range aliases[value.X] {
+				roots = append(roots, localFieldRootIDs(functionID, target, valueIDs, aliases)...)
+			}
+			return uniqueIDs(roots)
 		}
 	}
-	return "", false
+	return nil
+}
+
+func uniqueIDs(values []string) []string {
+	if len(values) < 2 {
+		return values
+	}
+	sort.Strings(values)
+	result := values[:1]
+	for _, value := range values[1:] {
+		if value != result[len(result)-1] {
+			result = append(result, value)
+		}
+	}
+	return result
 }
 
 func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {
