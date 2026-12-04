@@ -46,8 +46,9 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	graph := DataFlowGraph{Coverage: "partial"}
 	graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
 		Code:    "data_flow_interprocedural_unmodeled",
-		Message: "only SSA def-use edges within each function are modeled; field aliases, transformations, and interprocedural propagation remain incomplete",
+		Message: "static in-repository arguments and single return values are linked; field aliases, transformations, multiple results, and unresolved dispatch remain incomplete",
 	})
+	valueIDsByFunction := make(map[string]map[ssa.Value]string)
 	for _, function := range functions {
 		functionID := functionIDs[function]
 		if functionID == "" || len(function.Blocks) == 0 {
@@ -116,6 +117,57 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 				if value, ok := instruction.(ssa.Value); ok {
 					if valueID := valueIDs[value]; valueID != "" {
 						graph.Edges = append(graph.Edges, DataFlowEdge{From: operationID, To: valueID, Kind: "value.definition"})
+					}
+				}
+			}
+		}
+		valueIDsByFunction[functionID] = valueIDs
+	}
+	for _, caller := range functions {
+		callerID := functionIDs[caller]
+		callerValueIDs := valueIDsByFunction[callerID]
+		if callerID == "" || callerValueIDs == nil {
+			continue
+		}
+		for _, block := range caller.Blocks {
+			for _, instruction := range block.Instrs {
+				site, ok := instruction.(ssa.CallInstruction)
+				if !ok || site.Common() == nil {
+					continue
+				}
+				callee := site.Common().StaticCallee()
+				calleeID := functionIDs[callee]
+				calleeValueIDs := valueIDsByFunction[calleeID]
+				if callee == nil || calleeID == "" || calleeValueIDs == nil {
+					continue
+				}
+				for index, argument := range site.Common().Args {
+					if index >= len(callee.Params) {
+						break
+					}
+					from, to := callerValueIDs[argument], calleeValueIDs[callee.Params[index]]
+					if from != "" && to != "" {
+						graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "argument"})
+					}
+				}
+				callResult, isValue := instruction.(ssa.Value)
+				if !isValue || callee.Signature == nil || callee.Signature.Results().Len() != 1 {
+					continue
+				}
+				to := callerValueIDs[callResult]
+				if to == "" {
+					continue
+				}
+				for _, returnBlock := range callee.Blocks {
+					for _, returnInstruction := range returnBlock.Instrs {
+						ret, ok := returnInstruction.(*ssa.Return)
+						if !ok || len(ret.Results) != 1 {
+							continue
+						}
+						from := calleeValueIDs[ret.Results[0]]
+						if from != "" {
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "return"})
+						}
 					}
 				}
 			}
