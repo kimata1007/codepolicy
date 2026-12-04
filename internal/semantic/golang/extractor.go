@@ -12,6 +12,7 @@ import (
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
 	Kind                  string
+	CallKind              string
 	Caller                string
 	Target                string
 	Resolution            string
@@ -22,6 +23,9 @@ type Operation struct {
 	Symbol                string
 	Destination           string
 	DestinationResolution string
+	DurationNanos         int64
+	DurationResolution    string
+	SSAOperationID        string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -34,14 +38,25 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		}
 		packagePath, symbol := splitTarget(call.Target)
 		kind := classify(packagePath, symbol)
-		if kind == "" {
+		var kinds []string
+		if kind != "" {
+			kinds = append(kinds, kind)
+		}
+		if acquiresResource(packagePath, symbol) {
+			kinds = append(kinds, "resource.acquire")
+		}
+		if len(kinds) == 0 {
 			continue
 		}
-		operations = append(operations, Operation{
-			Kind: kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
-			File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
-			Destination: call.Destination, DestinationResolution: call.DestinationResolution,
-		})
+		for _, operationKind := range kinds {
+			operations = append(operations, Operation{
+				Kind: operationKind, CallKind: call.Kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
+				File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
+				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
+				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
+				SSAOperationID: call.SSAOperationID,
+			})
+		}
 	}
 	sort.Slice(operations, func(i, j int) bool {
 		left, right := operations[i], operations[j]
@@ -57,6 +72,25 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		return left.Kind < right.Kind
 	})
 	return operations
+}
+
+func acquiresResource(packagePath, symbol string) bool {
+	switch packagePath {
+	case "database/sql":
+		return symbol == "Open" || symbol == "OpenDB" || strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || symbol == "Begin" || symbol == "BeginTx"
+	case "github.com/jmoiron/sqlx":
+		return strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || symbol == "Beginx" || symbol == "BeginTxx"
+	case "gorm.io/gorm":
+		return symbol == "Begin"
+	case "os":
+		return symbol == "Open" || symbol == "Create" || symbol == "OpenFile"
+	case "net":
+		return strings.HasPrefix(symbol, "Dial") || strings.HasPrefix(symbol, "Listen")
+	case "net/http":
+		return symbol == "Do" || symbol == "Get" || symbol == "Head" || symbol == "Post" || symbol == "PostForm"
+	default:
+		return false
+	}
 }
 
 func splitTarget(target string) (string, string) {
@@ -77,6 +111,12 @@ func classify(packagePath, symbol string) string {
 			return "database.write"
 		case symbol == "Close":
 			return "resource.release"
+		case symbol == "Begin", symbol == "BeginTx":
+			return "transaction.begin"
+		case symbol == "Commit":
+			return "transaction.commit"
+		case symbol == "Rollback":
+			return "transaction.rollback"
 		}
 	case "github.com/jmoiron/sqlx":
 		switch {
@@ -86,6 +126,12 @@ func classify(packagePath, symbol string) string {
 			return "database.write"
 		case symbol == "Close":
 			return "resource.release"
+		case symbol == "Beginx", symbol == "BeginTxx":
+			return "transaction.begin"
+		case symbol == "Commit":
+			return "transaction.commit"
+		case symbol == "Rollback":
+			return "transaction.rollback"
 		}
 	case "gorm.io/gorm":
 		switch symbol {
@@ -95,6 +141,12 @@ func classify(packagePath, symbol string) string {
 			return "database.write"
 		case "Close":
 			return "resource.release"
+		case "Begin":
+			return "transaction.begin"
+		case "Commit":
+			return "transaction.commit"
+		case "Rollback":
+			return "transaction.rollback"
 		}
 	case "github.com/redis/go-redis/v9":
 		switch symbol {
@@ -140,6 +192,17 @@ func classify(packagePath, symbol string) string {
 	case "os/exec":
 		if symbol == "Command" || symbol == "CommandContext" {
 			return "process.exec"
+		}
+	case "context":
+		if symbol == "WithTimeout" || symbol == "WithTimeoutCause" {
+			return "reliability.timeout"
+		}
+	case "sync":
+		switch symbol {
+		case "Lock", "RLock":
+			return "lock.acquire"
+		case "Unlock", "RUnlock":
+			return "lock.release"
 		}
 	}
 	return ""

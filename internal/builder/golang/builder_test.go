@@ -475,6 +475,417 @@ func TestBuildPreservesNetworkDestinationUncertaintyWithoutURLSecrets(t *testing
 	}
 }
 
+func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc listItems(http.ResponseWriter, *http.Request) {}\nfunc Auth(next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) { return next }\nfunc Register() { http.HandleFunc(\"GET /items/{id}\", listItems); http.HandleFunc(\"/converted\", http.HandlerFunc(listItems)); http.HandleFunc(\"/wrapped\", Auth(listItems)); pattern := \"/dynamic\"; http.HandleFunc(pattern, listItems) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var exact, wrappedUnknown, unknown bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "api.route" {
+			continue
+		}
+		attributes := fact.Attributes["codepolicy"]
+		if attributes["method"] == "GET" && attributes["path"] == "/items/{id}" && attributes["resolution"] == "exact" && attributes["handler_resolution"] == "exact" {
+			exact = len(fact.EvidenceIDs) > 0 && len(fact.Related) == 1
+		}
+		if attributes["resolution"] == "unknown" {
+			unknown = true
+		}
+		if attributes["path"] == "/wrapped" {
+			_, hasHandler := attributes["handler"]
+			wrappedUnknown = attributes["resolution"] == "exact" && attributes["handler_resolution"] == "unknown" && !hasHandler && len(fact.Related) == 0
+		}
+	}
+	if !exact || !wrappedUnknown || !unknown {
+		t.Fatalf("api.route facts = %#v; want direct and wrapped handler certainty preserved", got.Facts)
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "api_contracts" && coverage.Status != "partial" {
+			t.Fatalf("api-contract coverage = %#v, want partial", coverage)
+		}
+	}
+}
+
+func TestBuildPreservesConstantAndUnknownContextTimeouts(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport (\"context\"; \"time\")\nfunc Fixed(ctx context.Context) { _, _ = context.WithTimeout(ctx, 3*time.Second) }\nfunc Dynamic(ctx context.Context, timeout time.Duration) { _, _ = context.WithTimeout(ctx, timeout) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var exact, unknown bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "reliability.timeout" {
+			continue
+		}
+		attributes := fact.Attributes["codepolicy"]
+		if attributes["duration_ns"] == int64(3000000000) && attributes["duration_resolution"] == "exact" {
+			exact = true
+		}
+		if _, hasDuration := attributes["duration_ns"]; !hasDuration && attributes["duration_resolution"] == "unknown" {
+			unknown = true
+		}
+	}
+	if !exact || !unknown {
+		t.Fatalf("timeout facts = %#v; want exact constant and unknown dynamic durations", got.Facts)
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "reliability" && (coverage.Status != "partial" || coverage.UnresolvedCount == 0) {
+			t.Fatalf("reliability coverage = %#v, want partial coverage with unknown duration count", coverage)
+		}
+	}
+}
+
+func TestBuildExtractsHTTPResponseStatusesWithoutBodyText(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc Respond(w http.ResponseWriter, r *http.Request, status int) { w.WriteHeader(http.StatusForbidden); http.Error(w, \"private message\", http.StatusUnauthorized); http.Redirect(w, r, \"/\", http.StatusFound); http.NotFound(w, r); w.WriteHeader(status) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	want := map[int64]bool{403: false, 401: false, 302: false, 404: false}
+	var unknown bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "api.response" {
+			continue
+		}
+		attributes := fact.Attributes["codepolicy"]
+		if status, ok := attributes["status"].(int64); ok && attributes["resolution"] == "exact" {
+			want[status] = true
+		}
+		if _, hasStatus := attributes["status"]; !hasStatus && attributes["resolution"] == "unknown" {
+			unknown = true
+		}
+	}
+	for status, found := range want {
+		if !found {
+			t.Fatalf("api.response facts = %#v; missing exact status %d", got.Facts, status)
+		}
+	}
+	if !unknown {
+		t.Fatalf("api.response facts = %#v; want unknown dynamic status", got.Facts)
+	}
+	encoded, err := model.CanonicalJSON(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private message") {
+		t.Fatal("System Model leaked response body text while retaining status evidence")
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "api_contracts" && (coverage.Status != "partial" || coverage.UnresolvedCount == 0) {
+			t.Fatalf("api-contract coverage = %#v, want partial with unresolved response status", coverage)
+		}
+	}
+}
+
+func TestBuildExtractsSQLTransactionBoundariesWithPartialStateCoverage(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc Use(db *sql.DB) { tx, _ := db.Begin(); if tx != nil { _ = tx.Commit(); _ = tx.Rollback() } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	want := map[string]int{"transaction.begin": 1, "transaction.commit": 1, "transaction.rollback": 1}
+	for _, fact := range got.Facts {
+		if _, ok := want[fact.Kind]; !ok {
+			continue
+		}
+		if fact.Provenance != "extracted" || fact.Certainty != "exact" || len(fact.EvidenceIDs) == 0 {
+			t.Fatalf("transaction fact lost source evidence or certainty: %#v", fact)
+		}
+		want[fact.Kind]--
+	}
+	for kind, count := range want {
+		if count != 0 {
+			t.Errorf("%s count = %d, want 0", kind, count)
+		}
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "transaction_state" && (coverage.Status != "partial" || coverage.UnresolvedCount != 3) {
+			t.Fatalf("transaction-state coverage = %#v, want partial with three unpaired boundaries", coverage)
+		}
+	}
+}
+
+func TestBuildPreservesDeferredResourceReleaseAndPartialCoverage(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc CloseRows(rows *sql.Rows) { defer rows.Close() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := goanalyzer.BuildCallGraph(analysis)
+	var closeCalls []goanalyzer.Call
+	for _, call := range callGraph.Calls {
+		if strings.HasSuffix(call.Target, ".Close") {
+			closeCalls = append(closeCalls, call)
+		}
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, callGraph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var release bool
+	for _, fact := range got.Facts {
+		if fact.Kind != "resource.release" {
+			continue
+		}
+		node := got.Nodes[fact.Subject]
+		release = node.Attributes["go"]["call_kind"] == "defer" && len(fact.EvidenceIDs) > 0
+	}
+	if !release {
+		t.Fatalf("resource.release facts = %#v; want deferred release evidence", got.Facts)
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "resource_state" && (coverage.Status != "partial" || coverage.UnresolvedCount != 1) {
+			t.Fatalf("resource-state coverage = %#v, want partial with one unpaired release; Close calls = %#v", coverage, closeCalls)
+		}
+	}
+}
+
+func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"os\"\nfunc OpenFile(path string) { file, _ := os.Open(path); if file != nil { defer file.Close() } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := goanalyzer.BuildCallGraph(analysis)
+	got, err := Build(model.Metadata{}, loaded, analysis, calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	want := map[string]int{"file.read": 1, "resource.acquire": 1, "resource.release": 1}
+	var acquireSubject, releaseSubject string
+	for _, fact := range got.Facts {
+		if _, ok := want[fact.Kind]; !ok {
+			continue
+		}
+		if fact.Provenance != "extracted" || len(fact.EvidenceIDs) == 0 {
+			t.Fatalf("resource operation fact lost evidence: %#v", fact)
+		}
+		want[fact.Kind]--
+		if fact.Kind == "resource.acquire" {
+			acquireSubject = fact.Subject
+		}
+		if fact.Kind == "resource.release" {
+			releaseSubject = fact.Subject
+		}
+	}
+	for kind, count := range want {
+		if count != 0 {
+			t.Errorf("%s count = %d, want 0", kind, count)
+		}
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "resource.release" && fact.Subject == releaseSubject && !contains(fact.Related, acquireSubject) {
+			t.Fatalf("resource release does not reference its acquisition: %#v", fact)
+		}
+		if fact.Kind == "resource.acquire" && fact.Subject == acquireSubject && !contains(fact.Related, releaseSubject) {
+			t.Fatalf("resource acquisition does not reference its release: %#v", fact)
+		}
+	}
+	for _, coverage := range got.Coverage {
+		if coverage.Feature == "resource_state" && (coverage.Status != "partial" || coverage.UnresolvedCount != 2) {
+			t.Fatalf("resource-state coverage = %#v, want partial with unpaired acquire/release", coverage)
+		}
+	}
+}
+
+func TestBuildLeavesAmbiguousResourceAliasesUnlinked(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"os\"\nfunc OpenFile(path string, alternate bool) { var file *os.File; if alternate { file, _ = os.Open(path) } else { file, _ = os.Open(path) }; if file != nil { _ = file.Close() } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var acquisitions []string
+	var release string
+	for _, fact := range got.Facts {
+		switch fact.Kind {
+		case "resource.acquire":
+			acquisitions = append(acquisitions, fact.Subject)
+		case "resource.release":
+			release = fact.Subject
+		}
+	}
+	if len(acquisitions) != 2 || release == "" {
+		t.Fatalf("resource facts = acquisitions %v, release %q; want two acquisitions and one release", acquisitions, release)
+	}
+	for _, fact := range got.Facts {
+		if fact.Subject == release && fact.Kind == "resource.release" {
+			for _, acquisition := range acquisitions {
+				if contains(fact.Related, acquisition) {
+					t.Fatalf("ambiguous release was linked to acquisition %s: %#v", acquisition, fact)
+				}
+			}
+		}
+	}
+}
+
+func TestBuildLinksTransactionOutcomesToUniqueBegin(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc Run(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; defer tx.Rollback(); return tx.Commit() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	subjects := make(map[string]string)
+	for _, fact := range got.Facts {
+		if strings.HasPrefix(fact.Kind, "transaction.") {
+			subjects[fact.Kind] = fact.Subject
+		}
+	}
+	for _, kind := range []string{"transaction.begin", "transaction.commit", "transaction.rollback"} {
+		if subjects[kind] == "" {
+			t.Fatalf("missing %s fact: %#v", kind, got.Facts)
+		}
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "transaction.begin" && fact.Subject == subjects[fact.Kind] {
+			if !contains(fact.Related, subjects["transaction.commit"]) || !contains(fact.Related, subjects["transaction.rollback"]) {
+				t.Fatalf("transaction begin does not reference both outcomes: %#v", fact)
+			}
+		}
+		if (fact.Kind == "transaction.commit" || fact.Kind == "transaction.rollback") && !contains(fact.Related, subjects["transaction.begin"]) {
+			t.Fatalf("%s does not reference its begin: %#v", fact.Kind, fact)
+		}
+	}
+	if coverageStatusFor(got.Coverage, "transaction_state") != "partial" {
+		t.Fatalf("transaction-state coverage = %#v, want partial until control-flow outcome proof", got.Coverage)
+	}
+}
+
+func TestBuildLinksMutexLockAndUnlockByReceiver(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc Run(mu *sync.Mutex) { mu.Lock(); defer mu.Unlock() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	subjects := make(map[string]string)
+	for _, fact := range got.Facts {
+		if fact.Kind == "lock.acquire" || fact.Kind == "lock.release" {
+			subjects[fact.Kind] = fact.Subject
+		}
+	}
+	if subjects["lock.acquire"] == "" || subjects["lock.release"] == "" {
+		t.Fatalf("lock facts = %#v, want acquire and release", got.Facts)
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "lock.acquire" && fact.Subject == subjects[fact.Kind] && !contains(fact.Related, subjects["lock.release"]) {
+			t.Fatalf("lock acquisition does not reference its unlock: %#v", fact)
+		}
+		if fact.Kind == "lock.release" && fact.Subject == subjects[fact.Kind] && !contains(fact.Related, subjects["lock.acquire"]) {
+			t.Fatalf("unlock does not reference its lock: %#v", fact)
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))

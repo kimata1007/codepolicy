@@ -189,6 +189,88 @@ func RequestDynamic(endpoint string) { _, _ = http.Get(endpoint) }
 	}
 }
 
+func TestBuildCallGraphExtractsResolvedNetHTTPRoutes(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func listItems(http.ResponseWriter, *http.Request) {}
+func Auth(handler func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) { return handler }
+func Register() {
+	http.HandleFunc("GET /items/{id}", listItems)
+	http.HandleFunc("BREW /coffee", listItems)
+	http.HandleFunc("/converted", http.HandlerFunc(listItems))
+	http.HandleFunc("/wrapped", Auth(listItems))
+	pattern := "/dynamic"
+	http.HandleFunc(pattern, listItems)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	var known, custom, converted, wrapped, dynamic bool
+	for _, call := range calls {
+		if call.RouteResolution == "" {
+			continue
+		}
+		if call.RoutePath == "/items/{id}" {
+			known = call.RouteMethod == "GET" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RouteResolution == "unknown" {
+			dynamic = call.RoutePath == "" && call.RouteHandlerResolution == "unknown"
+		}
+		if call.RouteMethod == "BREW" && call.RoutePath == "/coffee" {
+			custom = call.RouteResolution == "exact"
+		}
+		if call.RoutePath == "/converted" {
+			converted = call.RouteResolution == "exact" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RoutePath == "/wrapped" {
+			wrapped = call.RouteResolution == "exact" && call.RouteHandlerResolution == "unknown" && call.RouteHandler == ""
+		}
+	}
+	if !known || !custom || !converted || !wrapped || !dynamic {
+		t.Fatalf("HTTP routes = %#v; want exact constant route and unknown dynamic pattern", calls)
+	}
+}
+
+func TestBuildCallGraphExtractsHTTPResponseStatusCertainty(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func Respond(w http.ResponseWriter, r *http.Request, status int) {
+	w.WriteHeader(http.StatusForbidden)
+	http.Error(w, "private message", http.StatusUnauthorized)
+	http.Redirect(w, r, "/", http.StatusFound)
+	http.NotFound(w, r)
+	w.WriteHeader(status)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	want := map[string]int64{"WriteHeader": 403, "Error": 401, "Redirect": 302, "NotFound": 404}
+	var dynamic bool
+	for _, call := range calls {
+		if !strings.HasPrefix(call.Target, "net/http.") {
+			continue
+		}
+		symbol := call.Target[strings.LastIndexByte(call.Target, '.')+1:]
+		if status, ok := want[symbol]; ok && call.ResponseResolution == "exact" && call.ResponseStatus == status {
+			delete(want, symbol)
+		}
+		if symbol == "WriteHeader" && call.ResponseResolution == "unknown" && call.ResponseStatus == 0 {
+			dynamic = true
+		}
+	}
+	if len(want) != 0 || !dynamic {
+		t.Fatalf("HTTP response calls = %#v; missing exact statuses %v or dynamic unknown", calls, want)
+	}
+}
+
 func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
