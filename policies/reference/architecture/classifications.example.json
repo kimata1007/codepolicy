@@ -22,6 +22,18 @@
       "values": {"role": "repository"}
     },
     {
+      "selector": {"kind": "function", "name": "Charge", "path": "internal/payment/service.go"},
+      "values": {"external_feature": "payment"}
+    },
+    {
+      "selector": {"kind": "function", "name": "ProcessPayment", "path": "internal/payment/service.go"},
+      "values": {"required_interface": "payment"}
+    },
+    {
+      "selector": {"kind": "method", "name": "Charge", "path": "internal/payment/adapter.go"},
+      "values": {"interface_port": "payment"}
+    },
+    {
       "selector": {"kind": "package", "name": "example.com/legacy/sql"},
       "values": {"policy": "forbidden"}
     },

@@ -60,6 +60,9 @@ func TestArchitectureReferencePolicies(t *testing.T) {
 		{"ARCH-07", evaluator.StatusPass, internalDependencyModel("example.test/app/pkg/one/consumer", "example.test/app/pkg/one/internal/secret", "exact")},
 		{"ARCH-07", evaluator.StatusFail, internalDependencyModel("example.test/app/pkg/two", "example.test/app/pkg/one/internal/secret", "exact")},
 		{"ARCH-07", evaluator.StatusUnknown, internalDependencyModel("example.test/app/pkg/two", "example.test/app/pkg/one/internal/secret", "unknown")},
+		{"ARCH-06", evaluator.StatusPass, interfaceCallModel("interface", false, true)},
+		{"ARCH-06", evaluator.StatusFail, interfaceCallModel("direct", false, true)},
+		{"ARCH-06", evaluator.StatusUnknown, interfaceCallModel("", true, false)},
 		{"ARCH-09", evaluator.StatusPass, dependencyModel("application", "allowed", "exact", "")},
 		{"ARCH-09", evaluator.StatusFail, dependencyModel("application", "", "exact", "forbidden")},
 		{"ARCH-09", evaluator.StatusUnknown, dependencyModel("application", "", "possible", "forbidden")},
@@ -352,6 +355,61 @@ func TestGoInternalPackagePolicyFromSource(t *testing.T) {
 	}
 }
 
+func TestExternalFeatureInterfacePolicyFromSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "ARCH-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("ARCH-06 policy is missing")
+	}
+	for _, test := range []struct {
+		name    string
+		source  string
+		port    string
+		feature string
+		want    string
+	}{
+		{name: "external feature uses interface dispatch", source: "type Gateway interface { Charge() }\ntype adapter struct{}\nfunc (adapter) Charge() {}\nfunc Process(gateway Gateway) { gateway.Charge() }", port: "payment", want: evaluator.StatusPass},
+		{name: "external feature uses concrete method", source: "type adapter struct{}\nfunc (adapter) Charge() {}\nfunc Process(gateway adapter) { gateway.Charge() }", feature: "payment", want: evaluator.StatusFail},
+		{name: "unresolved external feature call is unknown", source: "func Process(callback func()) { callback() }", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/feature/feature.go", "package feature\n"+test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Process", "path": "internal/feature/feature.go"},
+				"values":   map[string]string{"required_interface": "payment"},
+			}}
+			if test.port != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "method", "name": "Charge", "path": "internal/feature/feature.go"},
+					"values":   map[string]string{"interface_port": test.port},
+				})
+			}
+			if test.feature != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "method", "name": "Charge", "path": "internal/feature/feature.go"},
+					"values":   map[string]string{"external_feature": test.feature},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-06 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
 	args := []string{"analyze"}
@@ -442,6 +500,41 @@ func internalDependencyModel(sourceName, targetName, certainty string) model.Mod
 		[]model.Edge{{ID: "edge:internal", Kind: "depends_on", From: "node:source", To: "node:target", Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{"evidence:dependency"}, Attributes: map[string]map[string]any{}}},
 		[]model.Fact{},
 	)
+}
+
+func interfaceCallModel(callKind string, unresolved, classifyPort bool) model.Model {
+	caller := model.Node{ID: "node:caller", Kind: "function", Name: "Process", Attributes: map[string]map[string]any{"codepolicy": {"required_interface": "payment"}}, EvidenceIDs: []string{"evidence:source"}}
+	targetAttributes := map[string]any{}
+	if classifyPort {
+		targetAttributes["interface_port"] = "payment"
+	} else if callKind == "direct" {
+		targetAttributes["external_feature"] = "payment"
+	}
+	target := model.Node{ID: "node:target", Kind: "method", Name: "Charge", Attributes: map[string]map[string]any{"codepolicy": targetAttributes}, EvidenceIDs: []string{"evidence:target"}}
+	modelNodes := map[string]model.Node{"node:caller": caller}
+	var edges []model.Edge
+	if callKind != "" {
+		modelNodes["node:target"] = target
+		certainty := "exact"
+		if callKind == "interface" {
+			certainty = "possible"
+		}
+		edges = append(edges, model.Edge{ID: "edge:call", Kind: "calls", From: "node:caller", To: "node:target", Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{"go": {"call_kind": callKind}}})
+	}
+	facts := []model.Fact{}
+	if unresolved {
+		facts = append(facts, model.Fact{ID: "fact:unresolved", Kind: "call.unresolved", Subject: "node:caller", Related: []string{}, Provenance: "extracted", Certainty: "unknown", EvidenceIDs: []string{"evidence:call"}, Attributes: map[string]map[string]any{}})
+	}
+	result := referenceModel(modelNodes, edges, facts)
+	result.Coverage = append(result.Coverage, model.Coverage{Feature: "types", Scope: "repository", Status: "complete"})
+	if callKind == "interface" || unresolved {
+		for i := range result.Coverage {
+			if result.Coverage[i].Feature == "call_graph" {
+				result.Coverage[i].Status = "partial"
+			}
+		}
+	}
+	return result
 }
 
 func callModel(sourceRole, targetRole, certainty string, unresolved bool) model.Model {
