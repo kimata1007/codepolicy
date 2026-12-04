@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/callgraph"
@@ -43,6 +44,8 @@ type Call struct {
 	RouteHandler           string
 	RouteResolution        string
 	RouteHandlerResolution string
+	DurationNanos          string
+	DurationResolution     string
 }
 
 type ssaFunctionFlow struct {
@@ -163,6 +166,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if item.Resolution == "external" {
 						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
 						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
+						item.DurationNanos, item.DurationResolution = resolveContextTimeout(pkg.typeInfo, call, item.Target)
 					}
 					result.Calls = append(result.Calls, item)
 					return true
@@ -318,6 +322,25 @@ func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target stri
 		return "", "unknown"
 	}
 	return host, "exact"
+}
+
+func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) (string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "context" || (symbol != "WithTimeout" && symbol != "WithTimeoutCause") {
+		return "", ""
+	}
+	if len(call.Args) < 2 {
+		return "", "unknown"
+	}
+	value, ok := info.Types[call.Args[1]]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
+		return "", "unknown"
+	}
+	nanos, ok := constant.Int64Val(value.Value)
+	if !ok {
+		return "", "unknown"
+	}
+	return strconv.FormatInt(nanos, 10), "exact"
 }
 
 func splitQualifiedTarget(target string) (string, string) {

@@ -11,6 +11,7 @@ unclassified external calls.
 | `database/sql` | `Query*`, `QueryRow*` | `database.read` |
 | `database/sql` | `Exec*` | `database.write` |
 | `database/sql` | `Close` | `resource.release` |
+| `context` | `WithTimeout`, `WithTimeoutCause` | `reliability.timeout` |
 | `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Get`, `GetContext`, `Select`, `SelectContext` | `database.read` |
 | `github.com/jmoiron/sqlx` | `Exec*`, `NamedExec*` | `database.write` |
 | `gorm.io/gorm` | `Find`, `First`, `Last`, `Take`, `Scan`, `Pluck`, `Count` | `database.read` |
@@ -48,3 +49,9 @@ Dynamic patterns and handlers that cannot be resolved are marked unknown and
 increase the unresolved count in `api_contracts` coverage. Other routing
 frameworks and response/authentication contracts are not inferred by this
 extractor.
+
+For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
+durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
+values are marked unknown and increase the unresolved count in `reliability`
+coverage. This records the timeout scope; it does not prove that returned
+cancellation functions are called or that the context reaches downstream work.
