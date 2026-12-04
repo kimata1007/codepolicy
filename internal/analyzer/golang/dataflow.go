@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -47,9 +48,10 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	graph := DataFlowGraph{Coverage: "partial"}
 	graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
 		Code:    "data_flow_interprocedural_unmodeled",
-		Message: "static in-repository call arguments and returns, SSA merges, and fields rooted in local allocations are linked; heap aliases, path-sensitive memory state, transformations, and unresolved dispatch remain incomplete",
+		Message: "static in-repository call arguments and returns, SSA merges, local fields, and direct pointer-argument field aliases are linked; heap aliases, path-sensitive memory state, transformations, and unresolved dispatch remain incomplete",
 	})
 	valueIDsByFunction := make(map[string]map[ssa.Value]string)
+	localPointerAliasesByFunction := make(map[string]map[ssa.Value][]ssa.Value)
 	for _, function := range functions {
 		functionID := functionIDs[function]
 		if functionID == "" || len(function.Blocks) == 0 {
@@ -106,6 +108,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 				}
 			}
 		}
+		localPointerAliasesByFunction[functionID] = localPointerAliases
 		for _, block := range function.Blocks {
 			for instructionIndex, instruction := range block.Instrs {
 				operationID := fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, instructionIndex)
@@ -194,9 +197,31 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					if index >= len(callee.Params) {
 						break
 					}
-					from, to := callerValueIDs[argument], calleeValueIDs[callee.Params[index]]
+					parameter := callee.Params[index]
+					from, to := callerValueIDs[argument], calleeValueIDs[parameter]
 					if from != "" && to != "" {
 						graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "argument"})
+					}
+					if _, isPointer := argument.Type().Underlying().(*types.Pointer); !isPointer {
+						continue
+					}
+					roots := localFieldRootIDs(callerID, argument, callerValueIDs, localPointerAliasesByFunction[callerID])
+					if len(roots) == 0 {
+						continue
+					}
+					parameterID := calleeValueIDs[parameter]
+					parameterPrefix := fmt.Sprintf("%s#field:%s:", calleeID, parameterID)
+					for _, value := range graph.Values {
+						if value.Function != calleeID || value.Kind != "field" || !strings.HasPrefix(value.ID, parameterPrefix) {
+							continue
+						}
+						fieldSuffix := strings.TrimPrefix(value.ID, parameterPrefix)
+						for _, rootID := range roots {
+							callerFieldID := fmt.Sprintf("%s#field:%s:%s", callerID, rootID, fieldSuffix)
+							addAliasedFieldCell(&graph, callerFieldID, callerID, rootID, value, graph.Values)
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: callerFieldID, To: value.ID, Kind: "field.alias"})
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: value.ID, To: callerFieldID, Kind: "field.alias"})
+						}
 					}
 				}
 				callResult, isValue := instruction.(ssa.Value)
@@ -301,6 +326,10 @@ func localFieldRootIDs(functionID string, value ssa.Value, valueIDs map[ssa.Valu
 		if id := valueIDs[value]; id != "" {
 			return []string{id}
 		}
+	case *ssa.Parameter:
+		if id := valueIDs[value]; id != "" {
+			return []string{id}
+		}
 	case *ssa.FieldAddr:
 		return localFieldCellIDs(functionID, value, valueIDs, aliases)
 	case *ssa.IndexAddr:
@@ -339,6 +368,21 @@ func uniqueIDs(values []string) []string {
 		}
 	}
 	return result
+}
+
+func addAliasedFieldCell(graph *DataFlowGraph, id, functionID, rootID string, target DataFlowValue, values []DataFlowValue) {
+	for _, value := range values {
+		if value.ID == id {
+			return
+		}
+	}
+	for _, value := range values {
+		if value.ID == rootID {
+			graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: value.File, Line: value.Line})
+			return
+		}
+	}
+	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: target.File, Line: target.Line})
 }
 
 func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {
