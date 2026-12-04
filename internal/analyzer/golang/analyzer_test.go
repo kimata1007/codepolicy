@@ -576,6 +576,38 @@ func Add(input int) int { return input + 1 }
 	t.Fatalf("data-flow edges=%#v values=%#v, want parameter-to-operation transformation edges", graph.Edges, graph.Values)
 }
 
+func TestBuildDataFlowTracksExternalCallsAndUnaryTransformations(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "strings"
+func Normalize(input string) string { return strings.TrimSpace(input) }
+func Negate(input int) int { return -input }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	values := map[string]DataFlowValue{}
+	for _, value := range graph.Values {
+		values[value.ID] = value
+	}
+	for _, functionName := range []string{"Normalize", "Negate"} {
+		var propagated bool
+		for _, edge := range graph.Edges {
+			from, fromOK := values[edge.From]
+			to, toOK := values[edge.To]
+			if edge.Kind == "value.transform" && fromOK && toOK && from.Kind == "parameter" && to.Kind == "instruction_result" && strings.Contains(from.Function, ":function:"+functionName) && strings.Contains(to.Function, ":function:"+functionName) {
+				propagated = true
+				break
+			}
+		}
+		if !propagated {
+			t.Fatalf("value transformation for %s is missing; edges=%#v values=%#v", functionName, graph.Edges, graph.Values)
+		}
+	}
+}
+
 func TestBuildDataFlowLinksMultipleCallResults(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
