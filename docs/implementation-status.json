@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-transaction-process-exit",
-      "pull_request": 75,
+      "branch": "codex/i31-log-fatal-defers",
+      "pull_request": 76,
       "stacked_pull_requests": [
         34,
         35,
@@ -227,7 +227,8 @@
         72,
         73,
         74,
-        75
+        75,
+        76
       ]
     },
     {
