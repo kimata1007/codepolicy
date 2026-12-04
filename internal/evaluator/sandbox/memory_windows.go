@@ -21,7 +21,7 @@ func ApplyMemoryLimit(limit uint64) error {
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_PROCESS_MEMORY
 	info.ProcessMemoryLimit = uintptr(limit)
-	if err := windows.SetInformationJobObject(
+	if _, err := windows.SetInformationJobObject(
 		job,
 		windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)),
