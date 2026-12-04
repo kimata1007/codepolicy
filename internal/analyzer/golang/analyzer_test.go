@@ -3,6 +3,7 @@ package golang
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -178,6 +179,48 @@ func Count(values []int) int { return len(values) }
 	graph := BuildCallGraph(analysis)
 	if graph.Coverage != "complete" || len(graph.Calls) != 0 {
 		t.Fatalf("built-in call graph coverage=%q calls=%#v, want complete with no external target", graph.Coverage, graph.Calls)
+	}
+}
+
+func TestBuildDataFlowRecordsSSAUsesAndDefinitionsDeterministically(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Copy(input int) int {
+	value := input + 1
+	return value
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis)
+	first := BuildDataFlow(analysis, calls)
+	second := BuildDataFlow(analysis, calls)
+	if first.Coverage != "partial" || !reflect.DeepEqual(first, second) {
+		t.Fatalf("data-flow coverage=%q deterministic=%t", first.Coverage, reflect.DeepEqual(first, second))
+	}
+	var parameterID string
+	for _, value := range first.Values {
+		if value.Kind == "parameter" && value.Function != "" {
+			parameterID = value.ID
+			break
+		}
+	}
+	var parameterUsed, valueDefined bool
+	for _, edge := range first.Edges {
+		if edge.From == parameterID && edge.Kind == "value.use" {
+			parameterUsed = true
+		}
+		if edge.Kind == "value.definition" {
+			valueDefined = true
+		}
+	}
+	if parameterID == "" || !parameterUsed || !valueDefined {
+		t.Fatalf("SSA data-flow values=%#v edges=%#v; want parameter uses and result definitions", first.Values, first.Edges)
+	}
+	if len(first.Diagnostics) == 0 || first.Diagnostics[0].Code != "data_flow_interprocedural_unmodeled" {
+		t.Fatalf("data-flow diagnostics = %#v, want explicit unsupported-scope diagnostic", first.Diagnostics)
 	}
 }
 
