@@ -22,6 +22,8 @@ type Operation struct {
 	Symbol                string
 	Destination           string
 	DestinationResolution string
+	DurationNanos         string
+	DurationResolution    string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -41,6 +43,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 			Kind: kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
 			File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
 			Destination: call.Destination, DestinationResolution: call.DestinationResolution,
+			DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 		})
 	}
 	sort.Slice(operations, func(i, j int) bool {
@@ -140,6 +143,10 @@ func classify(packagePath, symbol string) string {
 	case "os/exec":
 		if symbol == "Command" || symbol == "CommandContext" {
 			return "process.exec"
+		}
+	case "context":
+		if symbol == "WithTimeout" || symbol == "WithTimeoutCause" {
+			return "reliability.timeout"
 		}
 	}
 	return ""
