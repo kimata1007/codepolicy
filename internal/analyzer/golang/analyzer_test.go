@@ -251,6 +251,69 @@ func Call() { fmt.Println("x") }
 	}
 }
 
+func TestBuildControlFlowPreservesBranchesLoopsAndReturns(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run(values []int, enabled bool) {
+	defer flush()
+	for _, value := range values {
+		if enabled && value > 0 {
+			continue
+		}
+		if value < 0 {
+			return
+		}
+	}
+	_ = func() { flush() }
+}
+func flush() {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	if graph.Coverage != "complete" {
+		t.Fatalf("coverage = %q, want complete; diagnostics = %#v", graph.Coverage, graph.Diagnostics)
+	}
+	if len(graph.Functions) != 3 {
+		t.Fatalf("functions = %#v, want Run, flush, and one function literal", graph.Functions)
+	}
+	if len(graph.Edges) == 0 {
+		t.Fatal("control-flow graph has no edges")
+	}
+	var hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral bool
+	for _, function := range graph.Functions {
+		if strings.Contains(function.ID, "#literal:") {
+			hasLiteral = true
+		}
+	}
+	for _, block := range graph.Blocks {
+		for _, action := range block.Actions {
+			switch action {
+			case "return":
+				hasReturn = true
+			case "defer":
+				hasDefer = true
+			}
+		}
+	}
+	for _, edge := range graph.Edges {
+		switch edge.Kind {
+		case "loop.body":
+			hasLoopBody = true
+		case "loop.exit":
+			hasLoopExit = true
+		case "branch.true", "branch.false":
+			hasBranch = true
+		}
+	}
+	if !hasLoopBody || !hasLoopExit || !hasBranch || !hasReturn || !hasDefer || !hasLiteral {
+		t.Fatalf("CFG lost a required construct: loop-body=%t loop-exit=%t branch=%t return=%t defer=%t literal=%t; blocks=%#v edges=%#v", hasLoopBody, hasLoopExit, hasBranch, hasReturn, hasDefer, hasLiteral, graph.Blocks, graph.Edges)
+	}
+}
+
 func writeSource(t *testing.T, root, name, source string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))

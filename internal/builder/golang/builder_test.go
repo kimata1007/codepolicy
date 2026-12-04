@@ -14,7 +14,7 @@ import (
 func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
-	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run() { fmt.Println(\"event\") }\n")
+	write(t, root, "main.go", "package app\nimport \"fmt\"\nfunc Run(active bool) { if active { fmt.Println(\"event\") } }\n")
 	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
 	if err != nil {
 		t.Fatal(err)
@@ -34,14 +34,20 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if len(got.Nodes) < 3 || len(got.Evidence) == 0 {
 		t.Fatalf("model nodes/evidence = %d/%d, want source graph and evidence", len(got.Nodes), len(got.Evidence))
 	}
-	if !hasEdge(got.Edges, "depends_on") || !hasEdge(got.Edges, "calls") {
-		t.Fatalf("model edges = %#v, want dependency and call edges", got.Edges)
+	if !hasEdge(got.Edges, "depends_on") || !hasEdge(got.Edges, "calls") || !hasEdge(got.Edges, "flows_to") {
+		t.Fatalf("model edges = %#v, want dependency, call, and control-flow edges", got.Edges)
+	}
+	if !hasNodeKind(got.Nodes, "language_specific.go_basic_block") {
+		t.Fatalf("model nodes = %#v, want language-specific Go basic blocks", got.Nodes)
 	}
 	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
 		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
 	}
 	if coverageStatusFor(got.Coverage, "data_flow") != "unsupported" {
 		t.Fatalf("data-flow coverage = %#v, want explicit unsupported", got.Coverage)
+	}
+	if coverageStatusFor(got.Coverage, "control_flow") != "complete" {
+		t.Fatalf("control-flow coverage = %#v, want complete", got.Coverage)
 	}
 	encoded, err := model.CanonicalJSON(got)
 	if err != nil {
@@ -80,6 +86,15 @@ func write(t *testing.T, root, name, content string) {
 func hasEdge(edges []model.Edge, kind string) bool {
 	for _, edge := range edges {
 		if edge.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNodeKind(nodes map[string]model.Node, kind string) bool {
+	for _, node := range nodes {
+		if node.Kind == kind {
 			return true
 		}
 	}
