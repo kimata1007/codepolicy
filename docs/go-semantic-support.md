@@ -32,7 +32,9 @@ flags can select read, write, or create behavior. ORM raw SQL calls are not
 classified unless their symbol has an explicit operation rule. Cache and ORM
 rules are based on resolved package paths, not method names alone.
 
-Network operation facts currently record the resolved call symbol and source
-site. Destination extraction and classification are a separate I10 slice;
-until it is implemented, policies that require a specific destination must
-return `UNKNOWN` when that fact is unavailable.
+For `net/http` URL and `net` address arguments that are compile-time string
+constants, the model records only the parsed hostname. It drops URL paths,
+queries, fragments, credentials, and ports. Dynamic destinations, request
+objects passed to `Client.Do`, and invalid addresses are marked unknown and
+increase the unresolved count in `semantic_operations` coverage. A policy that
+requires a known destination must return `UNKNOWN` when this value is absent.
