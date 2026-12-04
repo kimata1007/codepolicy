@@ -19,6 +19,7 @@ unclassified external calls.
 | `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
 | `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
 | `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
+| `net/http` | `ResponseWriter.WriteHeader`, `Error`, `Redirect`, `NotFound` | `api.response` |
 | `net` | `Dial*` | `network.connect` |
 | `net` | `Listen*` | `network.listen` |
 | `os` | `Open`, `ReadFile` | `file.read` |
@@ -49,6 +50,11 @@ Dynamic patterns and handlers that cannot be resolved are marked unknown and
 increase the unresolved count in `api_contracts` coverage. Other routing
 frameworks and response/authentication contracts are not inferred by this
 extractor.
+
+For selected `net/http` response calls, constant status codes are recorded as
+`api.response` facts. Dynamic status values are unknown and increase the
+unresolved count in `api_contracts` coverage. Response bodies and redirect
+locations are not copied into the model.
 
 For `context.WithTimeout` and `context.WithTimeoutCause`, compile-time
 durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
