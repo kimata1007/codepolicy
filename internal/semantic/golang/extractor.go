@@ -1,0 +1,108 @@
+// Package golang extracts language-independent operations from resolved Go calls.
+package golang
+
+import (
+	"sort"
+	"strings"
+
+	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
+)
+
+// Operation describes a recognized side-effecting library call. Target retains
+// the resolved symbol for evidence and policy-specific interpretation.
+type Operation struct {
+	Kind       string
+	Caller     string
+	Target     string
+	Resolution string
+	File       string
+	Line       int
+	Column     int
+	Package    string
+	Symbol     string
+}
+
+// Extract recognizes a conservative set of standard-library operations. It
+// requires a resolved external symbol and leaves unknown calls unclassified.
+func Extract(calls []goanalyzer.Call) []Operation {
+	var operations []Operation
+	for _, call := range calls {
+		if call.Resolution != "external" || call.Target == "" {
+			continue
+		}
+		packagePath, symbol := splitTarget(call.Target)
+		kind := classify(packagePath, symbol)
+		if kind == "" {
+			continue
+		}
+		operations = append(operations, Operation{
+			Kind: kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
+			File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
+		})
+	}
+	sort.Slice(operations, func(i, j int) bool {
+		left, right := operations[i], operations[j]
+		if left.File != right.File {
+			return left.File < right.File
+		}
+		if left.Line != right.Line {
+			return left.Line < right.Line
+		}
+		if left.Column != right.Column {
+			return left.Column < right.Column
+		}
+		return left.Kind < right.Kind
+	})
+	return operations
+}
+
+func splitTarget(target string) (string, string) {
+	index := strings.LastIndexByte(target, '.')
+	if index <= 0 || index == len(target)-1 {
+		return "", ""
+	}
+	return target[:index], target[index+1:]
+}
+
+func classify(packagePath, symbol string) string {
+	switch packagePath {
+	case "database/sql":
+		switch {
+		case strings.HasPrefix(symbol, "Query"), strings.HasPrefix(symbol, "QueryRow"):
+			return "database.read"
+		case strings.HasPrefix(symbol, "Exec"):
+			return "database.write"
+		}
+	case "net/http":
+		switch symbol {
+		case "Get", "Head", "Post", "PostForm", "Do", "NewRequest", "NewRequestWithContext":
+			return "network.request"
+		}
+	case "net":
+		switch symbol {
+		case "Dial", "DialTimeout", "DialTCP", "DialUDP", "DialUnix":
+			return "network.connect"
+		case "Listen", "ListenPacket", "ListenTCP", "ListenUDP", "ListenUnix":
+			return "network.listen"
+		}
+	case "os":
+		switch symbol {
+		case "Open", "OpenFile", "ReadFile":
+			return "file.read"
+		case "Create", "WriteFile":
+			return "file.write"
+		case "Remove", "RemoveAll":
+			return "file.delete"
+		}
+	case "log", "log/slog":
+		switch symbol {
+		case "Print", "Printf", "Println", "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln", "Debug", "Info", "Warn", "Error":
+			return "log.write"
+		}
+	case "os/exec":
+		if symbol == "Command" || symbol == "CommandContext" {
+			return "process.exec"
+		}
+	}
+	return ""
+}
