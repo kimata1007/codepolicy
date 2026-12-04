@@ -120,6 +120,13 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 					}
 				}
 				switch instruction := instruction.(type) {
+				case *ssa.Phi:
+					resultID := valueIDs[instruction]
+					for _, incoming := range instruction.Edges {
+						if sourceID := valueIDs[incoming]; sourceID != "" && resultID != "" {
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: sourceID, To: resultID, Kind: "value.merge"})
+						}
+					}
 				case *ssa.Store:
 					cellID, ok := localFieldCellID(functionID, instruction.Addr, valueIDs)
 					valueID := valueIDs[instruction.Val]
