@@ -11,15 +11,17 @@ import (
 // Operation describes a recognized side-effecting library call. Target retains
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
-	Kind       string
-	Caller     string
-	Target     string
-	Resolution string
-	File       string
-	Line       int
-	Column     int
-	Package    string
-	Symbol     string
+	Kind                  string
+	Caller                string
+	Target                string
+	Resolution            string
+	File                  string
+	Line                  int
+	Column                int
+	Package               string
+	Symbol                string
+	Destination           string
+	DestinationResolution string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -38,6 +40,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		operations = append(operations, Operation{
 			Kind: kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
 			File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
+			Destination: call.Destination, DestinationResolution: call.DestinationResolution,
 		})
 	}
 	sort.Slice(operations, func(i, j int) bool {
