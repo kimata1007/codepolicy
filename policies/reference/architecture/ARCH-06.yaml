@@ -1,0 +1,8 @@
+id: ARCH-06
+title: External features are accessed through the classified interface
+query: data.codepolicy.architecture.arch06.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete

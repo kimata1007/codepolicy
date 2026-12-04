@@ -1,0 +1,8 @@
+id: ARCH-09
+title: Forbidden packages are not imported
+query: data.codepolicy.architecture.arch09.result
+model_version: "0.1"
+requires:
+  - feature: dependencies
+    scope: repository
+    coverage: complete

@@ -1,0 +1,8 @@
+id: ARCH-04
+title: Domain packages do not perform network communication
+query: data.codepolicy.architecture.arch04.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
