@@ -40,11 +40,17 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if !hasNodeKind(got.Nodes, "language_specific.go_basic_block") {
 		t.Fatalf("model nodes = %#v, want language-specific Go basic blocks", got.Nodes)
 	}
+	if !hasNodeKind(got.Nodes, "language_specific.go_value") {
+		t.Fatalf("model nodes = %#v, want Go SSA values for data-flow analysis", got.Nodes)
+	}
 	if !hasCallContext(got.Nodes) {
 		t.Fatalf("model nodes = %#v, want call-site-specific Go blocks", got.Nodes)
 	}
 	if !hasFlowKind(got.Edges, "call.target") || !hasFlowKind(got.Edges, "call.return") {
 		t.Fatalf("model flow edges = %#v, want interprocedural call and return edges", got.Edges)
+	}
+	if !hasDataFlowKind(got.Edges, "value.use") || !hasDataFlowKind(got.Edges, "value.definition") {
+		t.Fatalf("model flow edges = %#v, want SSA value-use and value-definition edges", got.Edges)
 	}
 	if !hasFlowCondition(got.Edges, "error_non_nil") {
 		t.Fatalf("model flow edges = %#v, want the non-nil error branch condition", got.Edges)
@@ -55,8 +61,8 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 	if coverageStatusFor(got.Coverage, "call_graph") != "complete" {
 		t.Fatalf("call graph coverage = %#v, want complete", got.Coverage)
 	}
-	if coverageStatusFor(got.Coverage, "data_flow") != "unsupported" {
-		t.Fatalf("data-flow coverage = %#v, want explicit unsupported", got.Coverage)
+	if coverageStatusFor(got.Coverage, "data_flow") != "partial" {
+		t.Fatalf("data-flow coverage = %#v, want explicit partial coverage", got.Coverage)
 	}
 	if coverageStatusFor(got.Coverage, "control_flow") != "complete" {
 		t.Fatalf("control-flow coverage = %#v, want complete", got.Coverage)
@@ -224,6 +230,18 @@ func hasFlowCondition(edges []model.Edge, condition string) bool {
 			continue
 		}
 		if value, ok := edge.Attributes["go"]["control_flow_condition"].(string); ok && value == condition {
+			return true
+		}
+	}
+	return false
+}
+
+func hasDataFlowKind(edges []model.Edge, kind string) bool {
+	for _, edge := range edges {
+		if edge.Kind != "flows_to" {
+			continue
+		}
+		if value, ok := edge.Attributes["go"]["data_flow_kind"].(string); ok && value == kind {
 			return true
 		}
 	}
