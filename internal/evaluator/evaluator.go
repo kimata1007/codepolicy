@@ -144,12 +144,20 @@ func EvaluateWithLimits(ctx context.Context, policy manifest.Policy, system mode
 		rego.UnsafeBuiltins(unsafeBuiltins),
 	).PrepareForEval(evaluationContext)
 	if err != nil {
-		result.Error = fmt.Sprintf("prepare Rego policy %q: %v", policy.Manifest.ID, err)
+		if strings.Contains(strings.ToLower(err.Error()), "unsafe") {
+			result.Error = fmt.Sprintf("prepare Rego policy %q: policy uses a disabled built-in", policy.Manifest.ID)
+		} else {
+			result.Error = fmt.Sprintf("prepare Rego policy %q: policy could not be compiled", policy.Manifest.ID)
+		}
 		return result
 	}
 	evaluated, err := prepared.Eval(evaluationContext)
 	if err != nil {
-		result.Error = fmt.Sprintf("evaluate Rego policy %q: %v", policy.Manifest.ID, err)
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(evaluationContext.Err(), context.DeadlineExceeded) {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: evaluation exceeded its time limit", policy.Manifest.ID)
+		} else {
+			result.Error = fmt.Sprintf("evaluate Rego policy %q: policy evaluation failed", policy.Manifest.ID)
+		}
 		return result
 	}
 	if len(evaluated) != 1 || len(evaluated[0].Expressions) != 1 {
@@ -264,7 +272,7 @@ func validateFindings(raw interface{}, field string, system model.Model, evidenc
 				}
 				source, exists := system.Evidence[id]
 				if !exists {
-					return nil, fmt.Errorf("policy result %s[%d].evidence[%d] references unknown evidence %q", field, index, evidenceIndex, id)
+					return nil, fmt.Errorf("policy result %s[%d].evidence[%d] references unknown evidence", field, index, evidenceIndex)
 				}
 				if !seen[id] {
 					finding.Evidence = append(finding.Evidence, source)
