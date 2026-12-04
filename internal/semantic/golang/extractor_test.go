@@ -54,3 +54,31 @@ func TestExtractLeavesUnknownAndUnresolvedCallsUnclassified(t *testing.T) {
 		t.Fatalf("Extract() = %#v, want no unsupported or unresolved operations", got)
 	}
 }
+
+func TestExtractRecognizesDatabaseTransactionBoundaries(t *testing.T) {
+	calls := []goanalyzer.Call{
+		{Target: "database/sql.Begin", Resolution: "external", File: "db.go", Line: 3},
+		{Target: "database/sql.BeginTx", Resolution: "external", File: "db.go", Line: 4},
+		{Target: "database/sql.Commit", Resolution: "external", File: "db.go", Line: 8},
+		{Target: "database/sql.Rollback", Resolution: "external", File: "db.go", Line: 10},
+		{Target: "github.com/jmoiron/sqlx.BeginTxx", Resolution: "external", File: "sqlx.go", Line: 6},
+		{Target: "gorm.io/gorm.Commit", Resolution: "external", File: "gorm.go", Line: 11},
+		{Target: "database/sql.Commit", Resolution: "possible", File: "unknown.go", Line: 12},
+	}
+	got := Extract(calls)
+	want := map[string]int{"transaction.begin": 3, "transaction.commit": 2, "transaction.rollback": 1}
+	if len(got) != 6 {
+		t.Fatalf("Extract() returned %#v, want 6 resolved transaction operations", got)
+	}
+	for _, operation := range got {
+		if want[operation.Kind] == 0 {
+			t.Fatalf("unexpected transaction operation %#v", operation)
+		}
+		want[operation.Kind]--
+	}
+	for kind, count := range want {
+		if count != 0 {
+			t.Errorf("%s count = %d, want 0", kind, count)
+		}
+	}
+}
