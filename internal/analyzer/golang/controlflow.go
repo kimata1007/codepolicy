@@ -48,9 +48,10 @@ type ControlFlowBlock struct {
 }
 
 type ControlFlowEdge struct {
-	From string
-	To   string
-	Kind string
+	From      string
+	To        string
+	Kind      string
+	Condition string
 }
 
 // BuildControlFlow builds a CFG for each Go function and function literal.
@@ -121,7 +122,10 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 		if result.Edges[i].To != result.Edges[j].To {
 			return result.Edges[i].To < result.Edges[j].To
 		}
-		return result.Edges[i].Kind < result.Edges[j].Kind
+		if result.Edges[i].Kind != result.Edges[j].Kind {
+			return result.Edges[i].Kind < result.Edges[j].Kind
+		}
+		return result.Edges[i].Condition < result.Edges[j].Condition
 	})
 	result.Edges = uniqueControlFlowEdges(result.Edges)
 	sort.Slice(result.Diagnostics, func(i, j int) bool {
@@ -140,7 +144,7 @@ func uniqueControlFlowEdges(edges []ControlFlowEdge) []ControlFlowEdge {
 	result := edges[:1]
 	for _, edge := range edges[1:] {
 		previous := result[len(result)-1]
-		if edge.From == previous.From && edge.To == previous.To && edge.Kind == previous.Kind {
+		if edge.From == previous.From && edge.To == previous.To && edge.Kind == previous.Kind && edge.Condition == previous.Condition {
 			continue
 		}
 		result = append(result, edge)
@@ -252,7 +256,7 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 					}
 				}
 				if ref.last != "" && to != "" {
-					result.Edges = append(result.Edges, ControlFlowEdge{From: ref.last, To: to, Kind: kind})
+					result.Edges = append(result.Edges, ControlFlowEdge{From: ref.last, To: to, Kind: kind, Condition: block.Condition})
 				}
 			}
 		}

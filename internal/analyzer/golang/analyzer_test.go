@@ -401,6 +401,64 @@ func update() {}
 	}
 }
 
+func TestBuildControlFlowLabelsErrorReturnPath(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Serve() error {
+	value, err := load()
+	if err != nil {
+		return err
+	}
+	update(value)
+	return nil
+}
+func load() (string, error) { return "", nil }
+func update(string) {}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callGraph := BuildCallGraph(analysis)
+	graph := BuildControlFlow(analysis, callGraph)
+	functions := map[string]ControlFlowFunction{}
+	blocks := map[string]ControlFlowBlock{}
+	for _, function := range graph.Functions {
+		functions[function.Name] = function
+	}
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+	}
+	serve, update := functions["Serve"], functions["update"]
+	if serve.ID == "" || update.SSAEntryBlock == "" {
+		t.Fatalf("missing function control-flow metadata: %#v", functions)
+	}
+	var errorReturn string
+	for _, edge := range graph.Edges {
+		if edge.Condition == "error_non_nil" && blocks[edge.To].Return {
+			errorReturn = edge.To
+		}
+	}
+	if errorReturn == "" {
+		t.Fatalf("missing labeled non-nil error return edge: %#v", graph.Edges)
+	}
+	var protectedCall string
+	for _, edge := range graph.Edges {
+		if edge.Kind == "call.target" && edge.To == update.SSAEntryBlock {
+			protectedCall = edge.From
+		}
+	}
+	if protectedCall == "" {
+		t.Fatalf("missing update call edge: %#v", graph.Edges)
+	}
+	if !controlFlowReachable(graph.Edges, serve.SSAEntryBlock, protectedCall) {
+		t.Fatal("the successful path cannot reach the protected update call")
+	}
+	if controlFlowReachable(graph.Edges, errorReturn, protectedCall) {
+		t.Fatal("the non-nil error return path can reach the protected update call")
+	}
+}
+
 func controlFlowReachable(edges []ControlFlowEdge, from, to string) bool {
 	if from == to {
 		return true

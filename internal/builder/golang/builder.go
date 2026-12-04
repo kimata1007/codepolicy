@@ -256,8 +256,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if from == "" || to == "" {
 			continue
 		}
+		attributes := map[string]map[string]any{"go": {"control_flow_kind": edge.Kind}}
+		if edge.Condition != "" {
+			attributes["go"]["control_flow_condition"] = edge.Condition
+		}
 		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, nil,
-			map[string]map[string]any{"go": {"control_flow_kind": edge.Kind}})
+			attributes)
 	}
 
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
