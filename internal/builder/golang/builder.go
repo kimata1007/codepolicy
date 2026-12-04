@@ -228,6 +228,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				codepolicyAttributes["destination"] = operation.Destination
 			}
 		}
+		if operation.Kind == "reliability.timeout" {
+			codepolicyAttributes["duration_resolution"] = operation.DurationResolution
+			if operation.DurationNanos != "" {
+				codepolicyAttributes["duration_ns"] = operation.DurationNanos
+			}
+		}
 		operationNode := addNodeWithKey("operation", operation.Kind, source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller},
@@ -425,7 +431,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 	}
 	for _, operation := range semanticOperations {
-		if strings.HasPrefix(operation.Kind, "network.") && operation.DestinationResolution != "exact" {
+		if (strings.HasPrefix(operation.Kind, "network.") && operation.DestinationResolution != "exact") ||
+			(operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact") {
 			unclassifiedExternalCalls++
 		}
 	}
@@ -435,10 +442,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		unclassifiedExternalCalls = 0
 	}
 	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
-	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc route registrations are currently extracted; other frameworks and unresolved routes remain unknown", apiRouteUnresolved)
+	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 
 	diagnosticIDs := map[string]bool{}
 	addDiagnostics := func(code, message, file string) {
@@ -558,6 +566,16 @@ func countUnknownCalls(calls []goanalyzer.Call) int {
 	count := 0
 	for _, call := range calls {
 		if call.Resolution == "unknown" {
+			count++
+		}
+	}
+	return count
+}
+
+func countUnknownDurations(operations []gosemantic.Operation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact" {
 			count++
 		}
 	}
