@@ -21,7 +21,7 @@ unclassified_unknowns := [finding |
 	source := input.nodes[edge.from]
 	target := input.nodes[edge.to]
 	source.attributes.codepolicy.role == "handler"
-	object.get(target.attributes.codepolicy, "role", "") == ""
+		object.get(object.get(target.attributes, "codepolicy", {}), "role", "") == ""
 	finding := {"message": "handler call target role is not classified", "subject": edge.id, "reason": "call target role is unknown", "evidence": edge.evidence_ids}
 ]
 

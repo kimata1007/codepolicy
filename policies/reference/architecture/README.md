@@ -1,6 +1,6 @@
 # Architecture reference policies
 
-This directory contains the first four structural reference policies from
+This directory contains four of the nine structural reference policies from
 implementation item I17. Load this directory with `codepolicy test --policy-dir`
 and supply project classifications with `--classifications` when the rules need
 layer, role, or dependency labels.
@@ -16,6 +16,8 @@ The current subset is:
 
 `classifications.example.json` shows the expected classification keys. Missing
 target classifications and unresolved calls produce UNKNOWN where a decision
-depends on them. The remaining ARCH policies and source-based end-to-end
-fixtures are still in progress; these initial cases currently test Rego
-evaluation against validated model fixtures.
+depends on them. The evaluator tests cover PASS, FAIL, and UNKNOWN model cases
+for all four policies. Source-based end-to-end fixtures currently cover
+ARCH-01's allowed, forbidden, and unclassified dependency targets. The other
+five ARCH policies and source-based cases for ARCH-02, ARCH-03, and ARCH-09
+remain in progress.
