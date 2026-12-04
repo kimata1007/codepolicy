@@ -26,7 +26,7 @@ unclassified external calls.
 | `gorm.io/gorm` | `Begin` | `resource.acquire` |
 | `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
 | `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
-| `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
+| `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*`, `Client.Get`, `Client.Head`, `Client.Post`, `Client.PostForm`, `Client.Do` | `network.request` |
 | `net/http` | `ResponseWriter.WriteHeader`, `Error`, `Redirect`, `NotFound` | `api.response` |
 | `net/http` | `Do`, `Get`, `Head`, `Post`, `PostForm` | `resource.acquire` |
 | `net` | `Dial*` | `network.connect` |
@@ -48,12 +48,22 @@ flags can select read, write, or create behavior. ORM raw SQL calls are not
 classified unless their symbol has an explicit operation rule. Cache and ORM
 rules are based on resolved package paths, not method names alone.
 
-For `net/http` URL and `net` address arguments that are compile-time string
-constants, the model records only the parsed hostname. It drops URL paths,
-queries, fragments, credentials, and ports. Dynamic destinations, request
-objects passed to `Client.Do`, and invalid addresses are marked unknown and
-increase the unresolved count in `semantic_operations` coverage. A policy that
-requires a known destination must return `UNKNOWN` when this value is absent.
+For supported `net/http` client methods, absolute compile-time URL strings also
+record the HTTP method and escaped path. The model drops URL queries, fragments,
+credentials, and ports. Dynamic URLs, request objects passed to `Client.Do`,
+and unsupported request construction patterns retain an unknown request
+resolution. Method/path matches against an extracted local route produce a
+`component.communication` fact with `certainty: possible`: this candidate does
+not resolve the destination hostname to a server component. Until a declared
+host-to-component mapping is available, policies requiring a proven service
+destination must treat this as insufficient information. Dynamic destinations
+and unsupported request patterns increase the unresolved count in
+`component_communication` coverage.
+
+For `net` address arguments that are compile-time string constants, the model
+records only the parsed hostname. Invalid or dynamic addresses remain unknown.
+A policy that requires a known destination must return `UNKNOWN` when this
+value is absent.
 
 For `net/http` route registrations, constant patterns are recorded with their
 method and path. Go 1.22 method patterns such as `GET /items/{id}` retain the
