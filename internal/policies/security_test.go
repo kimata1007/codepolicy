@@ -278,10 +278,10 @@ func TestSEC04FromGoSource(t *testing.T) {
 		t.Fatalf("compile SEC-04: %v", err)
 	}
 	tests := []struct {
-		name string
-		body string
+		name               string
+		body               string
 		classifyPermission bool
-		want string
+		want               string
 	}{
 		{
 			name: "administrator permission check guards update",
@@ -294,7 +294,7 @@ func Update(db *sql.DB, ctx context.Context) error {
 	return err
 }`,
 			classifyPermission: true,
-			want: evaluator.StatusPass,
+			want:               evaluator.StatusPass,
 		},
 		{
 			name: "administrator update without designated permission check is rejected",
@@ -310,7 +310,7 @@ func Update(db *sql.DB, ctx context.Context) error {
 	return err
 }`,
 			classifyPermission: true,
-			want: evaluator.StatusUnknown,
+			want:               evaluator.StatusUnknown,
 		},
 		{
 			name: "unclassified preceding call is unknown",
@@ -333,12 +333,12 @@ func Update(db *sql.DB, ctx context.Context) error {
 			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
-				"values": map[string]string{"admin_required": "true", "required_permission": "admin"},
+				"values":   map[string]string{"admin_required": "true", "required_permission": "admin"},
 			}}
 			if test.classifyPermission {
 				declarations = append(declarations, map[string]any{
 					"selector": map[string]string{"kind": "function", "name": "HasAdminPermission", "path": "internal/updates/updates.go"},
-					"values": map[string]string{"security_role": "permission_check", "permission": "admin"},
+					"values":   map[string]string{"security_role": "permission_check", "permission": "admin"},
 				})
 			}
 			system := analyzeSecuritySource(t, root, declarations)
