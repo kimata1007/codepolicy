@@ -441,12 +441,35 @@ func ReadCaptured(input string) string {
 	for _, value := range graph.Values {
 		values[value.ID] = value
 	}
+	var capture bool
+	storedCells, loadedCells := map[string]bool{}, map[string]bool{}
+	aliases := map[string]map[string]bool{}
 	for _, edge := range graph.Edges {
 		if edge.Kind == "closure.capture" && values[edge.From].Type == "*string" && values[edge.To].Kind == "free_variable" && values[edge.To].Type == "*string" {
-			return
+			capture = true
+		}
+		if edge.Kind == "memory.store" {
+			storedCells[edge.To] = true
+		}
+		if edge.Kind == "memory.alias" {
+			if aliases[edge.From] == nil {
+				aliases[edge.From] = map[string]bool{}
+			}
+			aliases[edge.From][edge.To] = true
+		}
+		if edge.Kind == "memory.load" {
+			loadedCells[edge.From] = true
 		}
 	}
-	t.Fatalf("closure data-flow edges=%#v values=%#v, want captured string-cell pointer to free-variable edge", graph.Edges, graph.Values)
+	var linkedStoreAndLoad bool
+	for callerCell := range storedCells {
+		for calleeCell := range aliases[callerCell] {
+			linkedStoreAndLoad = linkedStoreAndLoad || loadedCells[calleeCell]
+		}
+	}
+	if !capture || !linkedStoreAndLoad {
+		t.Fatalf("closure capture=%t linked memory store-load=%t; edges=%#v values=%#v", capture, linkedStoreAndLoad, graph.Edges, graph.Values)
+	}
 }
 
 func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {

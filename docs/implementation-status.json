@@ -76,7 +76,7 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-closure-captures",
+      "branch": "codex/i08-closure-memory",
       "stacked_pull_requests": [
         34,
         35,
@@ -88,9 +88,10 @@
         43,
         44,
         45,
-        46
+        46,
+        47
       ],
-      "pull_request": 46
+      "pull_request": 47
     },
     {
       "id": "I09",

@@ -313,8 +313,8 @@ func TestBuildSerializesClosureCaptureDataFlow(t *testing.T) {
 	if err := got.Validate(); err != nil {
 		t.Fatalf("Build() returned an invalid model: %v", err)
 	}
-	if !hasDataFlowKind(got.Edges, "closure.capture") {
-		t.Fatalf("model flow edges = %#v, want serialized closure capture edge", got.Edges)
+	if !hasDataFlowKind(got.Edges, "closure.capture") || !hasDataFlowKind(got.Edges, "memory.store") || !hasDataFlowKind(got.Edges, "memory.alias") || !hasDataFlowKind(got.Edges, "memory.load") {
+		t.Fatalf("model flow edges = %#v, want serialized closure capture and captured-cell store/alias/load edges", got.Edges)
 	}
 }
 
