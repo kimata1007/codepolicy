@@ -392,6 +392,40 @@ func TestBuildSerializesValueTransformationEdges(t *testing.T) {
 	}
 }
 
+func TestBuildExtractsResolvedGoLibraryOperations(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport (\"context\"; \"database/sql\"; \"log\")\nfunc Read(db *sql.DB, logger *log.Logger) { rows, _ := db.QueryContext(context.Background(), \"select 1\"); if rows != nil { _ = rows.Close() }; logger.Printf(\"done\") }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	facts := map[string]model.Fact{}
+	for _, fact := range got.Facts {
+		facts[fact.Kind] = fact
+	}
+	for _, kind := range []string{"database.read", "log.write"} {
+		fact, ok := facts[kind]
+		if !ok || fact.Provenance != "extracted" || fact.Certainty != "exact" || len(fact.EvidenceIDs) == 0 || len(fact.Related) != 1 {
+			t.Fatalf("fact %s = %#v; want extracted operation with source evidence and resolved target", kind, fact)
+		}
+	}
+	if coverageStatusFor(got.Coverage, "semantic_operations") != "partial" {
+		t.Fatalf("semantic-operation coverage = %#v, want partial for the supported library subset", got.Coverage)
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
