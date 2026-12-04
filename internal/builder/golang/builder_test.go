@@ -790,6 +790,11 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 			wantUnresolved: 2,
 		},
 		{
+			name:           "log fatal skips deferred close",
+			source:         `package app; import ("log"; "os"); func Run(path string) { file, _ := os.Open(path); defer file.Close(); log.Fatal("failure") }`,
+			wantUnresolved: 2,
+		},
+		{
 			name:           "early return bypasses close",
 			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { return }; _ = file.Close() }`,
 			wantUnresolved: 2,
