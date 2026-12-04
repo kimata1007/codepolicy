@@ -478,7 +478,7 @@ func TestBuildPreservesNetworkDestinationUncertaintyWithoutURLSecrets(t *testing
 func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
-	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc listItems(http.ResponseWriter, *http.Request) {}\nfunc Register() { http.HandleFunc(\"GET /items/{id}\", listItems); pattern := \"/dynamic\"; http.HandleFunc(pattern, listItems) }\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc listItems(http.ResponseWriter, *http.Request) {}\nfunc Auth(next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) { return next }\nfunc Register() { http.HandleFunc(\"GET /items/{id}\", listItems); http.HandleFunc(\"/converted\", http.HandlerFunc(listItems)); http.HandleFunc(\"/wrapped\", Auth(listItems)); pattern := \"/dynamic\"; http.HandleFunc(pattern, listItems) }\n")
 	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
 	if err != nil {
 		t.Fatal(err)
@@ -494,7 +494,7 @@ func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
 	if err := got.Validate(); err != nil {
 		t.Fatalf("Build() returned an invalid model: %v", err)
 	}
-	var exact, unknown bool
+	var exact, wrappedUnknown, unknown bool
 	for _, fact := range got.Facts {
 		if fact.Kind != "api.route" {
 			continue
@@ -506,9 +506,13 @@ func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
 		if attributes["resolution"] == "unknown" {
 			unknown = true
 		}
+		if attributes["path"] == "/wrapped" {
+			_, hasHandler := attributes["handler"]
+			wrappedUnknown = attributes["resolution"] == "exact" && attributes["handler_resolution"] == "unknown" && !hasHandler && len(fact.Related) == 0
+		}
 	}
-	if !exact || !unknown {
-		t.Fatalf("api.route facts = %#v; want evidence-linked exact and unknown registrations", got.Facts)
+	if !exact || !wrappedUnknown || !unknown {
+		t.Fatalf("api.route facts = %#v; want direct and wrapped handler certainty preserved", got.Facts)
 	}
 	for _, coverage := range got.Coverage {
 		if coverage.Feature == "api_contracts" && coverage.Status != "partial" {
