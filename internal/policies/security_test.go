@@ -165,6 +165,95 @@ func Update(db *sql.DB, ctx context.Context) error {
 	}
 }
 
+func TestSEC03FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-03 policy is missing")
+	}
+	if _, err := rego.New(
+		rego.Query(policy.Manifest.Query),
+		rego.Module(policy.Path, policy.Module),
+		rego.Capabilities(ast.CapabilitiesForThisVersion()),
+	).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-03: %v", err)
+	}
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "authorization failure returns before database update",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	if err := Authorize(); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			want: evaluator.StatusPass,
+		},
+		{
+			name: "authorization failure path reaches database update",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	if err := Authorize(); err != nil {
+		_ = err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unchecked authorization result is unknown",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	_ = Authorize()
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package updates\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
+			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
+			declarations := []map[string]any{
+				{
+					"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
+					"values":   map[string]string{"authorization_required": "true"},
+				},
+				{
+					"selector": map[string]string{"kind": "function", "name": "Authorize", "path": "internal/updates/updates.go"},
+					"values":   map[string]string{"security_role": "authorization"},
+				},
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-03 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
 	t.Helper()
 	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
