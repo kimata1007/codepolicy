@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-deferred-release",
-      "pull_request": 60,
+      "branch": "codex/i31-resource-acquisitions",
+      "pull_request": 61,
       "stacked_pull_requests": [
         34,
         35,
@@ -212,7 +212,8 @@
         57,
         58,
         59,
-        60
+        60,
+        61
       ]
     },
     {
