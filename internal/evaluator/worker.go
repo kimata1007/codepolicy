@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -69,7 +68,7 @@ func EvaluateIsolated(ctx context.Context, workerPath string, policy manifest.Po
 	}
 	workerContext, cancel := context.WithTimeout(ctx, limits.EvaluationTimeout)
 	defer cancel()
-	command := exec.CommandContext(workerContext, workerPath)
+	command := sandbox.WorkerCommand(workerContext, workerPath, memoryLimit)
 	command.Stdin = bytes.NewReader(inputBytes)
 	output := &limitedBuffer{limit: maxWorkerOutput}
 	command.Stdout = output
