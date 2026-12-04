@@ -58,3 +58,66 @@ func TestSEC01FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestSEC02FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-02" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-02 policy is missing")
+	}
+	tests := []struct {
+		name         string
+		body         string
+		classifyAuth bool
+		want         string
+	}{
+		{
+			name:         "authorization precedes database update",
+			body:         "func Authorize() error { return nil }\nfunc Update(db *sql.DB, ctx context.Context) error { if err := Authorize(); err != nil { return err }; _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
+			classifyAuth: true,
+			want:         evaluator.StatusPass,
+		},
+		{
+			name: "database update without authorization is rejected",
+			body: "func Update(db *sql.DB, ctx context.Context) error { _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unclassified preceding call is unknown",
+			body: "func Check() error { return nil }\nfunc Update(db *sql.DB, ctx context.Context) error { if err := Check(); err != nil { return err }; _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package updates\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
+			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
+				"values":   map[string]string{"authorization_required": "true"},
+			}}
+			if test.classifyAuth {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Authorize", "path": "internal/updates/updates.go"},
+					"values":   map[string]string{"security_role": "authorization"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-02 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
