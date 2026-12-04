@@ -246,6 +246,30 @@ func TestBuildSerializesStackPointerAliasFieldDataFlow(t *testing.T) {
 	}
 }
 
+func TestBuildSerializesInterproceduralFieldAliases(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\ntype Record struct { Name string }\nfunc SetName(record *Record, name string) { record.Name = name }\nfunc ReadName() string { var record Record; SetName(&record, \"value\"); return record.Name }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	if !hasDataFlowKind(got.Edges, "field.alias") || !hasDataFlowKind(got.Edges, "field.store") || !hasDataFlowKind(got.Edges, "field.load") {
+		t.Fatalf("model flow edges = %#v, want serialized pointer argument alias, field store, and field load edges", got.Edges)
+	}
+}
+
 func TestBuildSerializesMultipleCallResultPropagation(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
