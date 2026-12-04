@@ -74,7 +74,14 @@ calls are recorded as facts. SSA-linked commit and rollback facts refer to a
 unique begin fact when the transaction handle is unambiguous. The analyzer does
 not yet prove that every control-flow path reaches an allowed outcome, so
 `transaction_state` coverage remains partial even when transaction identity is
-known.
+known. For a same-function `Begin`, it can mark
+`outcome_attempt_guarantee: all_success_paths` when the CFG proves that every
+successful-begin path reaches a paired commit or rollback call (including a
+deferred rollback registration). A branch returning the error associated with
+that `Begin` is excluded because no transaction was created on that path.
+Cross-function outcomes, error values that cannot be tied to the begin result,
+and paths that return without an outcome remain unproven. The attribute means
+an outcome is attempted or registered; it does not assert that commit succeeds.
 
 Supported `Close` calls preserve whether the source used `defer` in the Go
 operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
