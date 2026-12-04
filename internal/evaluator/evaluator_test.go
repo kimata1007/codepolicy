@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
@@ -154,6 +155,13 @@ result := {"violations": [], "unknowns": []}`)
 	got = EvaluateWithLimits(context.Background(), policy, evaluatorModel(), limits)
 	if got.Status != StatusError || !strings.Contains(got.Error, "evaluation timeout") {
 		t.Fatalf("invalid timeout result = %#v, want limits ERROR", got)
+	}
+
+	limits = DefaultLimits()
+	limits.EvaluationTimeout = time.Nanosecond
+	got = EvaluateWithLimits(context.Background(), policy, evaluatorModel(), limits)
+	if got.Status != StatusError || !strings.Contains(got.Error, "time limit") {
+		t.Fatalf("expired evaluation result = %#v, want time-limit ERROR", got)
 	}
 }
 
