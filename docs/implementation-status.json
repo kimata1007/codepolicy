@@ -76,12 +76,13 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-data-flow-model",
+      "branch": "codex/i08-interproc-edges",
       "stacked_pull_requests": [
         34,
-        35
+        35,
+        36
       ],
-      "pull_request": 35
+      "pull_request": 36
     },
     {
       "id": "I09",
