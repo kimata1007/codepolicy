@@ -212,9 +212,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	controlFlowBlocks := map[string]string{}
 	for _, block := range controlFlow.Blocks {
-		location := &model.Location{Path: block.File, StartLine: block.Line}
+		var location *model.Location
 		var evidenceIDs []string
-		if block.File != "" {
+		if block.File != "" && block.Line > 0 {
+			location = &model.Location{Path: block.File, StartLine: block.Line}
 			evidenceIDs = append(evidenceIDs, addEvidence("source.control_flow", "go.cfg", block.File, block.Line, 0))
 		}
 		node := addNodeWithKey("language_specific.go_basic_block", block.ID, block.ID, location, map[string]map[string]any{

@@ -92,10 +92,6 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 			}
 		}
 	}
-	functionsByID := make(map[string]ControlFlowFunction, len(result.Functions))
-	for _, function := range result.Functions {
-		functionsByID[function.ID] = function
-	}
 	for _, call := range calls.Calls {
 		key := callBlockKey(call.Caller, call.File, call.Line)
 		blocks := callBlocks[key]
@@ -112,16 +108,8 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 		for _, blockID := range blockIDs {
 			result.CallSites = append(result.CallSites, ControlFlowCallSite{Call: call, BlockID: blockID})
 		}
-		callee, ok := functionsByID[call.Target]
-		if !ok || call.Resolution != "exact" {
-			continue
-		}
-		for _, blockID := range blockIDs {
-			result.Edges = append(result.Edges, ControlFlowEdge{From: blockID, To: callee.EntryBlock, Kind: "call.target"})
-		}
-		result.Coverage = "partial"
-		result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_call_return_unmodeled", Path: call.File, Message: "interprocedural call entry is linked, but caller continuation after return is not modeled"})
 	}
+	appendSSAControlFlow(&result, calls)
 	sort.Slice(result.Functions, func(i, j int) bool { return result.Functions[i].ID < result.Functions[j].ID })
 	sort.Slice(result.Blocks, func(i, j int) bool { return result.Blocks[i].ID < result.Blocks[j].ID })
 	sort.Slice(result.Edges, func(i, j int) bool {
@@ -133,6 +121,7 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 		}
 		return result.Edges[i].Kind < result.Edges[j].Kind
 	})
+	result.Edges = uniqueControlFlowEdges(result.Edges)
 	sort.Slice(result.Diagnostics, func(i, j int) bool {
 		if result.Diagnostics[i].Path != result.Diagnostics[j].Path {
 			return result.Diagnostics[i].Path < result.Diagnostics[j].Path
@@ -140,6 +129,226 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 		return result.Diagnostics[i].Code < result.Diagnostics[j].Code
 	})
 	return result
+}
+
+func uniqueControlFlowEdges(edges []ControlFlowEdge) []ControlFlowEdge {
+	if len(edges) < 2 {
+		return edges
+	}
+	result := edges[:1]
+	for _, edge := range edges[1:] {
+		previous := result[len(result)-1]
+		if edge.From == previous.From && edge.To == previous.To && edge.Kind == previous.Kind {
+			continue
+		}
+		result = append(result, edge)
+	}
+	return result
+}
+
+func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
+	if len(calls.ssaFunctions) == 0 && len(calls.Calls) > 0 {
+		result.Coverage = "partial"
+		result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_ssa_missing", Message: "interprocedural control flow requires SSA function blocks"})
+		return
+	}
+	type ssaBlockRef struct {
+		first string
+		last  string
+	}
+	entries := make(map[string]string, len(calls.ssaFunctions))
+	returns := make(map[string][]string, len(calls.ssaFunctions))
+	blockRefs := make(map[string]map[int]ssaBlockRef, len(calls.ssaFunctions))
+	callNodes := make(map[string]string)
+	callNodesByLine := make(map[string][]string)
+	callNodeTargets := make(map[string]string)
+	continuations := make(map[string][]string)
+	for _, function := range calls.ssaFunctions {
+		blockRefs[function.ID] = make(map[int]ssaBlockRef, len(function.Blocks))
+		for _, block := range function.Blocks {
+			instructions := block.Instructions
+			if len(instructions) == 0 {
+				instructions = []ssaInstructionFlow{{BlockIndex: block.Index, Index: -1, Kind: "Empty"}}
+			}
+			ref := ssaBlockRef{}
+			for _, instruction := range instructions {
+				id := fmt.Sprintf("%s#ssa:%d:%d", function.ID, block.Index, instruction.Index)
+				if ref.first == "" {
+					ref.first = id
+				}
+				ref.last = id
+				file := instruction.File
+				line := instruction.Line
+				if file == "" {
+					file = functionFile(calls.ssaFunctions, function.ID)
+				}
+				actions := ssaInstructionActions(instruction.Kind)
+				result.Blocks = append(result.Blocks, ControlFlowBlock{
+					ID: id, Function: function.ID, Index: block.Index, Kind: "ssa." + instruction.Kind,
+					File: file, Line: line, Return: instruction.Kind == "Return", Actions: actions,
+				})
+				if instruction.Kind == "Return" {
+					returns[function.ID] = append(returns[function.ID], id)
+				}
+				if instruction.Kind == "Call" || instruction.Kind == "Go" || instruction.Kind == "Defer" {
+					key := callInstructionKey(function.ID, instruction.File, instruction.Line, instruction.Column)
+					callNodes[key] = id
+					lineKey := callLineKey(function.ID, instruction.File, instruction.Line)
+					callNodesByLine[lineKey] = append(callNodesByLine[lineKey], id)
+					callNodeTargets[id] = instruction.Target
+				}
+			}
+			blockRefs[function.ID][block.Index] = ref
+			if entries[function.ID] == "" {
+				entries[function.ID] = ref.first
+			}
+			for index := 0; index+1 < len(instructions); index++ {
+				from := fmt.Sprintf("%s#ssa:%d:%d", function.ID, block.Index, instructions[index].Index)
+				to := fmt.Sprintf("%s#ssa:%d:%d", function.ID, block.Index, instructions[index+1].Index)
+				result.Edges = append(result.Edges, ControlFlowEdge{From: from, To: to, Kind: "sequence"})
+				if instructions[index].Kind == "Call" {
+					key := callInstructionKey(function.ID, instructions[index].File, instructions[index].Line, instructions[index].Column)
+					continuations[key] = append(continuations[key], to)
+				}
+			}
+		}
+		for _, block := range function.Blocks {
+			ref := blockRefs[function.ID][block.Index]
+			if len(block.Instructions) > 0 && block.Instructions[len(block.Instructions)-1].Kind == "Call" {
+				last := block.Instructions[len(block.Instructions)-1]
+				key := callInstructionKey(function.ID, last.File, last.Line, last.Column)
+				for _, successor := range block.Successors {
+					if to := blockRefs[function.ID][successor].first; to != "" {
+						continuations[key] = append(continuations[key], to)
+					}
+				}
+			}
+			for successorIndex, successor := range block.Successors {
+				to := blockRefs[function.ID][successor].first
+				kind := "successor"
+				if block.Branch && len(block.Successors) == 2 {
+					if successorIndex == 0 {
+						kind = "branch.true"
+					} else {
+						kind = "branch.false"
+					}
+				}
+				if ref.last != "" && to != "" {
+					result.Edges = append(result.Edges, ControlFlowEdge{From: ref.last, To: to, Kind: kind})
+				}
+			}
+		}
+	}
+	callCounts := make(map[string]map[string]bool)
+	for _, call := range calls.Calls {
+		key := callInstructionKey(call.Caller, call.File, call.Line, call.Column)
+		callNode := callNodes[key]
+		if callNode == "" && call.Resolution == "exact" {
+			for _, candidate := range callNodesByLine[callLineKey(call.Caller, call.File, call.Line)] {
+				if callNodeTargets[candidate] == call.Target {
+					callNode = candidate
+					break
+				}
+			}
+		}
+		if callNode == "" {
+			if call.Resolution == "exact" && call.Kind == "direct" && entries[call.Target] != "" {
+				result.Coverage = "partial"
+				result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_ssa_callsite_unmapped", Path: call.File, Message: "an in-repository call could not be associated with an SSA instruction"})
+			}
+			continue
+		}
+		if call.Kind == "defer" {
+			result.Coverage = "partial"
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_defer_return_unmodeled", Path: call.File, Message: "deferred call target is not linked to the function return path"})
+			continue
+		}
+		if call.Kind == "go" {
+			result.Coverage = "partial"
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_goroutine_interleaving_unmodeled", Path: call.File, Message: "goroutine scheduling and interleavings are not modeled"})
+			if entries[call.Target] != "" && call.Resolution == "exact" {
+				result.Edges = append(result.Edges, ControlFlowEdge{From: callNode, To: entries[call.Target], Kind: "go.spawn"})
+			}
+			continue
+		}
+		calleeEntry := entries[call.Target]
+		if call.Resolution != "exact" || calleeEntry == "" {
+			continue
+		}
+		if callCounts[call.Target] == nil {
+			callCounts[call.Target] = map[string]bool{}
+		}
+		callCounts[call.Target][callNode] = true
+		result.Edges = removeControlFlowEdge(result.Edges, callNode, "sequence")
+		result.Edges = append(result.Edges, ControlFlowEdge{From: callNode, To: calleeEntry, Kind: "call.target"})
+		for _, exit := range returns[call.Target] {
+			for _, next := range continuations[key] {
+				result.Edges = append(result.Edges, ControlFlowEdge{From: exit, To: next, Kind: "call.return"})
+			}
+		}
+	}
+	for _, sites := range callCounts {
+		if len(sites) > 1 {
+			result.Coverage = "partial"
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Code: "control_flow_context_insensitive_returns", Message: "returns from a shared callee are conservatively connected to all caller continuations"})
+		}
+	}
+}
+
+func functionFile(functions []ssaFunctionFlow, id string) string {
+	for _, function := range functions {
+		if function.ID != id {
+			continue
+		}
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instructions {
+				if instruction.File != "" {
+					return instruction.File
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func ssaInstructionActions(kind string) []string {
+	switch kind {
+	case "Call":
+		return []string{"call"}
+	case "Go":
+		return []string{"go"}
+	case "Defer":
+		return []string{"defer"}
+	case "Return":
+		return []string{"return"}
+	case "Panic":
+		return []string{"panic"}
+	case "If":
+		return []string{"branch"}
+	case "Store":
+		return []string{"store"}
+	default:
+		return []string{}
+	}
+}
+
+func callInstructionKey(caller, file string, line, column int) string {
+	return fmt.Sprintf("%s\x00%s\x00%d\x00%d", caller, file, line, column)
+}
+
+func callLineKey(caller, file string, line int) string {
+	return fmt.Sprintf("%s\x00%s\x00%d", caller, file, line)
+}
+
+func removeControlFlowEdge(edges []ControlFlowEdge, from, kind string) []ControlFlowEdge {
+	filtered := edges[:0]
+	for _, edge := range edges {
+		if edge.From == from && edge.Kind == kind {
+			continue
+		}
+		filtered = append(filtered, edge)
+	}
+	return filtered
 }
 
 func appendFunctionCFG(result *ControlFlowGraph, pkg Package, id, name string, body *ast.BlockStmt, callBlocks map[string]map[string]bool) {
