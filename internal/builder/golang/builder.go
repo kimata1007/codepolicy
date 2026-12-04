@@ -886,7 +886,7 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 	}
 	processExitNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") && call.SSAOperationID != "" {
+		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
 			processExitNodes[call.SSAOperationID] = true
 		}
 	}
@@ -978,6 +978,13 @@ func canReachAny(start string, targets map[string]bool, adjacency map[string][]s
 		queue = append(queue, adjacency[current]...)
 	}
 	return false
+}
+
+func isProcessExitTarget(target string) bool {
+	if target == "os.Exit" || target == "syscall.Exit" {
+		return true
+	}
+	return strings.HasPrefix(target, "log.Fatal") || strings.HasPrefix(target, "log.(*Logger).Fatal")
 }
 
 func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
@@ -1086,7 +1093,7 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 	}
 	processExitNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") && call.SSAOperationID != "" {
+		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
 			processExitNodes[call.SSAOperationID] = true
 		}
 	}
