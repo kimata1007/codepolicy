@@ -76,7 +76,7 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-value-transformations",
+      "branch": "codex/i08-value-transformations-verified",
       "stacked_pull_requests": [
         34,
         35,
@@ -84,10 +84,10 @@
         37,
         38,
         39,
-        40,
-        41
+        42,
+        43
       ],
-      "pull_request": 41
+      "pull_request": 43
     },
     {
       "id": "I09",
