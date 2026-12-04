@@ -83,7 +83,14 @@ func TestSEC02FromGoSource(t *testing.T) {
 	}{
 		{
 			name:         "authorization precedes database update",
-			body:         "func Authorize() error { return nil }\nfunc Update(db *sql.DB, ctx context.Context) error { if err := Authorize(); err != nil { return err }; _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	if err := Authorize(); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
 			classifyAuth: true,
 			want:         evaluator.StatusPass,
 		},
@@ -94,7 +101,14 @@ func TestSEC02FromGoSource(t *testing.T) {
 		},
 		{
 			name: "unclassified preceding call is unknown",
-			body: "func Check() error { return nil }\nfunc Update(db *sql.DB, ctx context.Context) error { if err := Check(); err != nil { return err }; _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
+			body: `func Check() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	if err := Check(); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
 			want: evaluator.StatusUnknown,
 		},
 	}
