@@ -200,6 +200,20 @@ func appendSSAControlFlow(result *ControlFlowGraph, calls CallGraph) {
 				if instruction.Kind == "Return" {
 					returns[function.ID] = append(returns[function.ID], id)
 				}
+				if instruction.Kind == "Panic" {
+					result.Coverage = "partial"
+					result.Diagnostics = append(result.Diagnostics, Diagnostic{
+						Code: "control_flow_panic_recovery_unmodeled", Path: file,
+						Message: "panic propagation and deferred recovery outcomes are not modeled",
+					})
+				}
+				if instruction.Target == "builtin:recover" {
+					result.Coverage = "partial"
+					result.Diagnostics = append(result.Diagnostics, Diagnostic{
+						Code: "control_flow_recover_semantics_unmodeled", Path: file,
+						Message: "recover results and their effect on panic propagation are not modeled",
+					})
+				}
 				if instruction.Kind == "Call" || instruction.Kind == "Go" || instruction.Kind == "Defer" {
 					key := callInstructionKey(function.ID, instruction.File, instruction.Line, instruction.Column)
 					callNodes[key] = id

@@ -422,6 +422,37 @@ func flush() {}
 	}
 }
 
+func TestBuildControlFlowMarksPanicRecoveryPartial(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Run() {
+	defer func() {
+		if recover() != nil {
+			return
+		}
+	}()
+	panic("failure")
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	var hasPanicDiagnostic, hasRecoverDiagnostic bool
+	for _, diagnostic := range graph.Diagnostics {
+		switch diagnostic.Code {
+		case "control_flow_panic_recovery_unmodeled":
+			hasPanicDiagnostic = true
+		case "control_flow_recover_semantics_unmodeled":
+			hasRecoverDiagnostic = true
+		}
+	}
+	if graph.Coverage != "partial" || !hasPanicDiagnostic || !hasRecoverDiagnostic {
+		t.Fatalf("panic/recover coverage=%q panic-diagnostic=%t recover-diagnostic=%t; diagnostics=%#v", graph.Coverage, hasPanicDiagnostic, hasRecoverDiagnostic, graph.Diagnostics)
+	}
+}
+
 func TestBuildControlFlowKeepsProtectedCallUnreachableFromDeniedBranch(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
