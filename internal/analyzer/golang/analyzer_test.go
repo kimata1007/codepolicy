@@ -437,16 +437,16 @@ func ReadCaptured(input string) string {
 		t.Fatal(err)
 	}
 	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
-	kinds := map[string]string{}
+	values := map[string]DataFlowValue{}
 	for _, value := range graph.Values {
-		kinds[value.ID] = value.Kind
+		values[value.ID] = value
 	}
 	for _, edge := range graph.Edges {
-		if edge.Kind == "closure.capture" && kinds[edge.From] == "parameter" && kinds[edge.To] == "free_variable" {
+		if edge.Kind == "closure.capture" && values[edge.From].Type == "*string" && values[edge.To].Kind == "free_variable" && values[edge.To].Type == "*string" {
 			return
 		}
 	}
-	t.Fatalf("closure data-flow edges=%#v values=%#v, want captured parameter-to-free-variable edge", graph.Edges, graph.Values)
+	t.Fatalf("closure data-flow edges=%#v values=%#v, want captured string-cell pointer to free-variable edge", graph.Edges, graph.Values)
 }
 
 func TestBuildDataFlowLinksControlFlowValueMerges(t *testing.T) {
