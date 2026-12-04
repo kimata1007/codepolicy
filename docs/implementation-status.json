@@ -76,7 +76,7 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-closure-memory",
+      "branch": "codex/i08-interprocedural-memory",
       "stacked_pull_requests": [
         34,
         35,
@@ -89,9 +89,10 @@
         44,
         45,
         46,
-        47
+        47,
+        48
       ],
-      "pull_request": 47
+      "pull_request": 48
     },
     {
       "id": "I09",
