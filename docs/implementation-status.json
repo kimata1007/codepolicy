@@ -99,25 +99,10 @@
     {
       "id": "I09",
       "status": "in_progress",
-      "branch": "codex/i09-classification-config",
-      "pull_request": 51,
+      "branch": "codex/i09-communication-classifications",
+      "pull_request": 82,
       "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50,
-        51
+        82
       ]
     },
     {
@@ -180,13 +165,18 @@
     },
     {
       "id": "I30",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i30-http-route-contracts",
+      "pull_request": 81,
+      "stacked_pull_requests": [
+        81
+      ]
     },
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-log-fatal-defers",
-      "pull_request": 76,
+      "branch": "codex/i31-interprocedural-release-proof",
+      "pull_request": 79,
       "stacked_pull_requests": [
         34,
         35,
@@ -228,7 +218,10 @@
         73,
         74,
         75,
-        76
+        76,
+        77,
+        78,
+        79
       ]
     },
     {
@@ -241,7 +234,12 @@
     },
     {
       "id": "I13",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i13-policy-manifest",
+      "pull_request": 83,
+      "stacked_pull_requests": [
+        83
+      ]
     },
     {
       "id": "I14",

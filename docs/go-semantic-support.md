@@ -26,7 +26,7 @@ unclassified external calls.
 | `gorm.io/gorm` | `Begin` | `resource.acquire` |
 | `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
 | `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
-| `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
+| `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*`, `Client.Get`, `Client.Head`, `Client.Post`, `Client.PostForm`, `Client.Do` | `network.request` |
 | `net/http` | `ResponseWriter.WriteHeader`, `Error`, `Redirect`, `NotFound` | `api.response` |
 | `net/http` | `Do`, `Get`, `Head`, `Post`, `PostForm` | `resource.acquire` |
 | `net` | `Dial*` | `network.connect` |
@@ -48,12 +48,22 @@ flags can select read, write, or create behavior. ORM raw SQL calls are not
 classified unless their symbol has an explicit operation rule. Cache and ORM
 rules are based on resolved package paths, not method names alone.
 
-For `net/http` URL and `net` address arguments that are compile-time string
-constants, the model records only the parsed hostname. It drops URL paths,
-queries, fragments, credentials, and ports. Dynamic destinations, request
-objects passed to `Client.Do`, and invalid addresses are marked unknown and
-increase the unresolved count in `semantic_operations` coverage. A policy that
-requires a known destination must return `UNKNOWN` when this value is absent.
+For supported `net/http` client methods, absolute compile-time URL strings also
+record the HTTP method and escaped path. The model drops URL queries, fragments,
+credentials, and ports. Dynamic URLs, request objects passed to `Client.Do`,
+and unsupported request construction patterns retain an unknown request
+resolution. Method/path matches against an extracted local route produce a
+`component.communication` fact with `certainty: possible`: this candidate does
+not resolve the destination hostname to a server component. Until a declared
+host-to-component mapping is available, policies requiring a proven service
+destination must treat this as insufficient information. Dynamic destinations
+and unsupported request patterns increase the unresolved count in
+`component_communication` coverage.
+
+For `net` address arguments that are compile-time string constants, the model
+records only the parsed hostname. Invalid or dynamic addresses remain unknown.
+A policy that requires a known destination must return `UNKNOWN` when this
+value is absent.
 
 For `net/http` route registrations, constant patterns are recorded with their
 method and path. Go 1.22 method patterns such as `GET /items/{id}` retain the
@@ -84,7 +94,8 @@ and paths that return without an outcome remain unproven. The attribute means
 an outcome is attempted or registered; it does not assert that commit succeeds.
 If `os.Exit` or `syscall.Exit` is reachable after a deferred outcome
 registration, the analyzer leaves the outcome unproven because process exit
-does not run deferred calls.
+does not run deferred calls. `runtime.Goexit` is treated as non-returning, but
+its registered rollback defer is considered to run.
 For a repository, `transaction_state` remains partial while any relevant
 operation is unproven; its unresolved count excludes operations covered by this
 same-function successful-path proof.
@@ -108,6 +119,9 @@ control-flow graph proves that every path after acquisition reaches a matching
 release call or defer registration. When alternative release sites cover
 different branches, each release fact carries
 `release_set_guarantee: all_exit_paths` to identify its role in the proven set.
+For tuple-returning acquisitions, a return branch is excluded from the proof
+only when its nil check is data-flow linked to that acquisition's error result.
+Other early returns after successful acquisition remain unresolved.
 Early returns, reachable cycles, process exits, and missing CFG nodes keep the
 pair unresolved. This proves that a release is attempted or registered on
 every modeled path; it does not prove that `Close` succeeds or that panic
@@ -115,7 +129,13 @@ recovery and runtime behavior are modeled. Direct releases before `os.Exit` are
 counted as attempts; a process exit reachable after a defer registration keeps
 that pair unresolved because the defer will not run. The selected process exit
 set includes `os.Exit`, `syscall.Exit`, and `log.Fatal*` calls. Cross-function
-pairs remain linked by identity but do not receive this guarantee. `TryLock` and
+pairs receive this guarantee only when each helper has one statically resolved
+call site, every path through each helper reaches its lock or unlock operation,
+and the caller's CFG proves that every path from the acquisition helper to the
+release helper reaches the latter. Ambiguous call sites or alternate helpers
+remain linked by identity without the guarantee. The CFG treats
+`runtime.Goexit` as a non-returning call while retaining the Go rule that
+registered defers run during Goexit. `TryLock` and
 `TryRLock` are not inferred because their acquisition depends on the returned
 boolean.
 

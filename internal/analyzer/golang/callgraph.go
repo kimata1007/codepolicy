@@ -38,6 +38,9 @@ type Call struct {
 	Column                 int
 	Destination            string
 	DestinationResolution  string
+	RequestMethod          string
+	RequestPath            string
+	RequestResolution      string
 	RouteMethod            string
 	RoutePath              string
 	RouteHandler           string
@@ -167,6 +170,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					}
 					if item.Resolution == "external" {
 						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
+						item.RequestMethod, item.RequestPath, item.RequestResolution = resolveHTTPClientRequest(pkg.typeInfo, call, item.Target)
 						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
 						item.DurationNanos, item.DurationResolution = resolveContextTimeout(pkg.typeInfo, call, item.Target)
 					}
@@ -231,6 +235,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 
 func resolveHTTPRoute(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string, string, string, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
+	if strings.HasPrefix(packagePath, "net/http.") {
+		packagePath = "net/http"
+	}
 	if packagePath != "net/http" || (symbol != "Handle" && symbol != "HandleFunc") || len(call.Args) < 2 {
 		return "", "", "", "", ""
 	}
@@ -295,6 +302,9 @@ func isHTTPMethod(value string) bool {
 
 func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target string) (string, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
+	if strings.HasPrefix(packagePath, "net/http.") {
+		packagePath = "net/http"
+	}
 	argumentIndex := -1
 	switch packagePath {
 	case "net/http":
@@ -329,6 +339,52 @@ func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target stri
 		return "", "unknown"
 	}
 	return host, "exact"
+}
+
+func resolveHTTPClientRequest(info *types.Info, call *ast.CallExpr, target string) (string, string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" && !strings.HasPrefix(packagePath, "net/http.") {
+		return "", "", ""
+	}
+	method, methodIndex, urlIndex := "", -1, -1
+	switch symbol {
+	case "Get":
+		method, urlIndex = "GET", 0
+	case "Head":
+		method, urlIndex = "HEAD", 0
+	case "Post", "PostForm":
+		method, urlIndex = "POST", 0
+	case "NewRequest":
+		methodIndex, urlIndex = 0, 1
+	case "NewRequestWithContext":
+		methodIndex, urlIndex = 1, 2
+	case "Do":
+		return "", "", "unknown"
+	default:
+		return "", "", ""
+	}
+	if urlIndex >= len(call.Args) {
+		return method, "", "unknown"
+	}
+	if methodIndex >= 0 {
+		if methodIndex >= len(call.Args) {
+			return "", "", "unknown"
+		}
+		method = constantStringArgument(info, call.Args[methodIndex])
+	}
+	if !isHTTPMethod(method) {
+		return "", "", "unknown"
+	}
+	value := constantStringArgument(info, call.Args[urlIndex])
+	parsed, err := url.Parse(value)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return method, "", "unknown"
+	}
+	path := parsed.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return method, path, "exact"
 }
 
 func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) (int64, string) {

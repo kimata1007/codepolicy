@@ -521,6 +521,62 @@ func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
 	}
 }
 
+func TestBuildRecordsHTTPRouteContractCandidateWithoutHostMapping(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"net/http\"\nfunc listItems(http.ResponseWriter, *http.Request) {}\nfunc Register() { http.HandleFunc(\"GET /v1/items\", listItems); _, _ = http.Get(\"https://api.example.com/v1/items?token=private\") }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var request, route, communication *model.Fact
+	for index := range got.Facts {
+		fact := &got.Facts[index]
+		switch fact.Kind {
+		case "network.request":
+			request = fact
+		case "api.route":
+			route = fact
+		case "component.communication":
+			communication = fact
+		}
+	}
+	if request == nil || route == nil || communication == nil {
+		t.Fatalf("HTTP facts = %#v; want request, route, and communication candidate", got.Facts)
+	}
+	requestAttributes := request.Attributes["codepolicy"]
+	if requestAttributes["request_method"] != "GET" || requestAttributes["request_path"] != "/v1/items" || requestAttributes["destination"] != "api.example.com" {
+		t.Fatalf("network request attributes = %#v; want sanitized method, path, and host", requestAttributes)
+	}
+	routeAttributes := route.Attributes["codepolicy"]
+	if !contains(communication.Related, route.Subject) || communication.Certainty != "possible" ||
+		communication.Attributes["codepolicy"]["reason"] != "destination_service_unmapped" ||
+		routeAttributes["method"] != "GET" || routeAttributes["path"] != "/v1/items" {
+		t.Fatalf("communication candidate = %#v, route = %#v; expected an honest possible match with unresolved host ownership", communication, route)
+	}
+	encoded, err := model.CanonicalJSON(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private") {
+		t.Fatal("System Model leaked HTTP query data")
+	}
+	if coverageStatusFor(got.Coverage, "component_communication") != "partial" {
+		t.Fatalf("component communication coverage = %#v; want partial", got.Coverage)
+	}
+}
+
 func TestBuildPreservesConstantAndUnknownContextTimeouts(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
@@ -774,6 +830,16 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 			wantGuarantee: true,
 		},
 		{
+			name:          "successful acquisition error check",
+			source:        `package app; import "os"; func Run(path string) { file, err := os.Open(path); if err != nil { return }; defer file.Close() }`,
+			wantGuarantee: true,
+		},
+		{
+			name:           "success path returns without release",
+			source:         `package app; import "os"; func Run(path string) { file, err := os.Open(path); if err != nil { return }; if path == "" { return }; defer file.Close() }`,
+			wantUnresolved: 2,
+		},
+		{
 			name:           "alternative releases cover both branches",
 			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { _ = file.Close() } else { _ = file.Close() } }`,
 			wantGuarantee:  true,
@@ -793,6 +859,16 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 			name:           "log fatal skips deferred close",
 			source:         `package app; import ("log"; "os"); func Run(path string) { file, _ := os.Open(path); defer file.Close(); log.Fatal("failure") }`,
 			wantUnresolved: 2,
+		},
+		{
+			name:           "Goexit before direct close",
+			source:         `package app; import ("os"; "runtime"); func Run(path string) { file, _ := os.Open(path); runtime.Goexit(); _ = file.Close() }`,
+			wantUnresolved: 2,
+		},
+		{
+			name:          "deferred close runs during Goexit",
+			source:        `package app; import ("os"; "runtime"); func Run(path string) { file, _ := os.Open(path); defer file.Close(); runtime.Goexit() }`,
+			wantGuarantee: true,
 		},
 		{
 			name:           "early return bypasses close",
@@ -1126,8 +1202,31 @@ func TestBuildLinksMutexLockAndUnlockAcrossStaticCalls(t *testing.T) {
 		t.Fatalf("interprocedural lock facts are not linked: acquire=%#v release=%#v", acquire, release)
 	}
 	for _, fact := range []*model.Fact{acquire, release} {
-		if fact.Attributes["codepolicy"]["release_guarantee"] != nil {
-			t.Fatalf("cross-function lock pair should not receive a local CFG guarantee: %#v", fact)
+		if fact.Attributes["codepolicy"]["release_guarantee"] != "all_exit_paths" {
+			t.Fatalf("cross-function lock pair lacks its interprocedural guarantee: %#v", fact)
+		}
+	}
+}
+
+func TestBuildLeavesInterproceduralLockUnprovenWhenCallerReturnsEarly(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"sync\"\nfunc acquire(mu *sync.Mutex) { mu.Lock() }\nfunc release(mu *sync.Mutex) { mu.Unlock() }\nfunc Run(mu *sync.Mutex, stop bool) { acquire(mu); if stop { return }; release(mu) }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range got.Facts {
+		if (fact.Kind == "lock.acquire" || fact.Kind == "lock.release") && fact.Attributes["codepolicy"]["release_guarantee"] != nil {
+			t.Fatalf("caller early return received a lock release guarantee: %#v", fact)
 		}
 	}
 }

@@ -43,6 +43,14 @@ var scopeSet = stringSet{
 	"component": true, "dependency_endpoints": true, "api_endpoints": true,
 }
 
+// IsCoverageFeature reports whether value is a feature understood by this
+// System Model version.
+func IsCoverageFeature(value string) bool { return featureSet[value] }
+
+// IsCoverageScope reports whether value is a scope understood by this
+// System Model version.
+func IsCoverageScope(value string) bool { return scopeSet[value] }
+
 var nodeKindSet = stringSet{
 	"repository": true, "package": true, "file": true, "function": true,
 	"method": true, "type": true, "interface": true, "field": true,

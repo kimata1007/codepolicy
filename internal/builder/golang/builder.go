@@ -218,6 +218,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
 	var handleOperationNodes []handleOperationNode
+	type outboundRequest struct {
+		node, source, method, path, resolution, evidenceID string
+	}
+	var outboundRequests []outboundRequest
 	for _, operation := range semanticOperations {
 		caller := symbolIDs[operation.Caller]
 		if caller == "" {
@@ -235,6 +239,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
 			if operation.Destination != "" {
 				codepolicyAttributes["destination"] = operation.Destination
+			}
+			if operation.Kind == "network.request" {
+				codepolicyAttributes["request_resolution"] = operation.RequestResolution
+				if operation.RequestMethod != "" {
+					codepolicyAttributes["request_method"] = operation.RequestMethod
+				}
+				if operation.RequestPath != "" {
+					codepolicyAttributes["request_path"] = operation.RequestPath
+				}
 			}
 		}
 		if operation.Kind == "reliability.timeout" {
@@ -262,9 +275,20 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 		})
+		if operation.Kind == "network.request" {
+			outboundRequests = append(outboundRequests, outboundRequest{
+				node: operationNode, source: source, method: operation.RequestMethod, path: operation.RequestPath,
+				resolution: operation.RequestResolution, evidenceID: evidenceID,
+			})
+		}
 	}
 
 	apiRouteUnresolved := 0
+	type apiRouteContract struct {
+		node, method, path, resolution string
+		evidenceID                     string
+	}
+	var apiRoutes []apiRouteContract
 	for _, call := range calls.Calls {
 		if call.RouteResolution == "" {
 			continue
@@ -307,9 +331,46 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addRelatedFact("api.route", routeNode, "extracted", call.RouteResolution, source, related, []string{evidenceID}, map[string]map[string]any{
 			"codepolicy": attributes,
 		})
+		apiRoutes = append(apiRoutes, apiRouteContract{node: routeNode, method: call.RouteMethod, path: call.RoutePath, resolution: call.RouteResolution, evidenceID: evidenceID})
 		if call.RouteResolution != "exact" || call.RouteHandlerResolution != "exact" {
 			apiRouteUnresolved++
 		}
+	}
+	componentCommunicationUnresolved := 0
+	for _, request := range outboundRequests {
+		matches := make([]apiRouteContract, 0, 1)
+		if request.resolution == "exact" {
+			for _, route := range apiRoutes {
+				if route.resolution == "exact" && route.path == request.path && (route.method == request.method || route.method == "ANY") {
+					matches = append(matches, route)
+				}
+			}
+		}
+		resolution, reason := "unknown", "request_destination_or_api_contract_unresolved"
+		var related []string
+		if request.resolution == "exact" && len(matches) == 1 {
+			// Method and path identify a contract candidate, but this version has
+			// no declared server host-to-component mapping to prove the destination.
+			resolution, reason = "possible", "destination_service_unmapped"
+			related = append(related, matches[0].node)
+			addEdge("references", request.node, matches[0].node, "derived", resolution,
+				"http-contract-candidate:"+request.source, []string{request.evidenceID, matches[0].evidenceID},
+				map[string]map[string]any{"codepolicy": {"method": request.method, "path": request.path}})
+		} else if len(matches) > 1 {
+			reason = "ambiguous_api_contract"
+		} else if request.resolution == "exact" {
+			reason = "no_matching_api_contract"
+		}
+		attributes := map[string]any{"resolution": resolution, "reason": reason}
+		if request.method != "" {
+			attributes["method"] = request.method
+		}
+		if request.path != "" {
+			attributes["path"] = request.path
+		}
+		addRelatedFact("component.communication", request.node, "derived", resolution, request.source,
+			related, []string{request.evidenceID}, map[string]map[string]any{"codepolicy": attributes})
+		componentCommunicationUnresolved++
 	}
 	apiResponseUnresolved := 0
 	for _, call := range calls.Calls {
@@ -539,7 +600,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			resourceReleaseSitesByAcquisition[acquisition.node] = append(resourceReleaseSitesByAcquisition[acquisition.node], release)
 		}
 		releaseProven := acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") &&
-			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls)
+			handleReleasePairOnAllPaths(*acquisition, release, controlFlow, calls.Calls, dataFlow)
 		for index := range result.Facts {
 			fact := &result.Facts[index]
 			if fact.Subject == release.node && fact.Kind == release.kind {
@@ -562,7 +623,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	for acquisitionNode, releases := range resourceReleaseSitesByAcquisition {
 		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
-		if acquisition == nil || !handleReleaseSitesOnAllReturns(*acquisition, releases, controlFlow, calls.Calls) {
+		if acquisition == nil || !handleReleaseSitesProven(*acquisition, releases, controlFlow, calls.Calls, dataFlow) {
 			continue
 		}
 		provenResourceHandles[acquisitionNode] = true
@@ -656,10 +717,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 	}
 	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
-	for _, feature := range []string{"component_communication", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
+	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
-	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
+	addCoverage("component_communication", "partial", "component_communication_partial", "net/http request method and path can be compared with extracted routes, but hostname-to-component mapping, RPC frameworks, and indirect transport configuration remain unresolved", componentCommunicationUnresolved)
+	addCoverage("api_contracts", "partial", "api_contracts_partial", "net/http request method/path, Handle and HandleFunc routes, and selected response status calls are extracted; host mapping, other frameworks, and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 	addCoverage("transaction_state", "partial", "transaction_state_partial", "transaction identity and successful-path outcome attempts are proven only for supported same-function flows; cross-function outcomes, ambiguous error values, and unfinished paths remain unresolved", countUnprovenTransactionOperations(handleOperationNodes, provenTransactionOperations))
 	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock handles are paired; unsupported APIs, process exits, and paths without a proven release remain unresolved", countUnprovenResourceOperations(handleOperationNodes, provenResourceHandles))
@@ -865,11 +927,228 @@ func setCodepolicyAttribute(fact *model.Fact, key, value string) {
 // handleReleaseOnAllReturns proves that a selected release call or defer
 // registration is reached after acquisition on every modeled exit path in
 // the same function. Cycles and process exits are treated conservatively.
-func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
-	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls)
+func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls, dataFlow)
 }
 
-func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+func handleReleasePairOnAllPaths(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	if strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0] == strings.SplitN(release.ssaID, "#ssa:", 2)[0] {
+		return handleReleaseOnAllReturns(acquisition, release, controlFlow, calls, dataFlow)
+	}
+	return handleInterproceduralReleasePair(acquisition, release, controlFlow, calls, dataFlow)
+}
+
+func handleReleaseSitesProven(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	if len(releases) == 0 {
+		return false
+	}
+	if strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0] == strings.SplitN(releases[0].ssaID, "#ssa:", 2)[0] {
+		return handleReleaseSitesOnAllReturns(acquisition, releases, controlFlow, calls, dataFlow)
+	}
+	if len(releases) != 1 {
+		return false
+	}
+	return handleInterproceduralReleasePair(acquisition, releases[0], controlFlow, calls, dataFlow)
+}
+
+func handleInterproceduralReleasePair(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	if acquisition.ssaID == "" || release.ssaID == "" {
+		return false
+	}
+	acquireFunction := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
+	releaseFunction := strings.SplitN(release.ssaID, "#ssa:", 2)[0]
+	if acquireFunction == "" || releaseFunction == "" || acquireFunction == releaseFunction {
+		return false
+	}
+	acquireSitesByID := map[string]goanalyzer.Call{}
+	releaseSitesByID := map[string]goanalyzer.Call{}
+	for _, call := range calls {
+		if call.Kind != "direct" || call.Resolution != "exact" || call.SSAOperationID == "" {
+			continue
+		}
+		if call.Target == acquireFunction {
+			acquireSitesByID[call.SSAOperationID] = call
+		}
+		if call.Target == releaseFunction {
+			releaseSitesByID[call.SSAOperationID] = call
+		}
+	}
+	acquireSites := make([]goanalyzer.Call, 0, len(acquireSitesByID))
+	for _, call := range acquireSitesByID {
+		acquireSites = append(acquireSites, call)
+	}
+	releaseSites := make([]goanalyzer.Call, 0, len(releaseSitesByID))
+	for _, call := range releaseSitesByID {
+		releaseSites = append(releaseSites, call)
+	}
+	if len(acquireSites) != 1 || len(releaseSites) != 1 || acquireSites[0].Caller != releaseSites[0].Caller {
+		return false
+	}
+	if !allFunctionPathsReachOperation(acquireFunction, acquisition.ssaID, controlFlow, calls) ||
+		!allFunctionPathsReachOperation(releaseFunction, release.ssaID, controlFlow, calls) {
+		return false
+	}
+	callerAcquisition := handleOperationNode{ssaID: acquireSites[0].SSAOperationID}
+	callerRelease := handleOperationNode{ssaID: releaseSites[0].SSAOperationID, callKind: releaseSites[0].Kind}
+	return callerAcquisition.ssaID != "" && callerRelease.ssaID != "" &&
+		handleReleaseAcrossExpandedCalls(callerAcquisition, callerRelease, controlFlow, calls)
+}
+
+// handleReleaseAcrossExpandedCalls proves that every interprocedural CFG path
+// from the acquisition helper call reaches the release helper call. The
+// context-sensitive CFG replaces ordinary sequence edges at statically
+// resolved in-repository calls with call.target/call.return edges.
+func handleReleaseAcrossExpandedCalls(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || release.ssaID == "" {
+		return false
+	}
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if strings.Contains(block.ID, "#ssa:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[acquisition.ssaID]; !ok {
+		return false
+	}
+	if _, ok := blocks[release.ssaID]; !ok {
+		return false
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		switch edge.Kind {
+		case "sequence", "successor", "branch.true", "branch.false", "call.target", "call.return", "defer.target", "defer.return":
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	nonReturning := map[string]bool{}
+	for _, call := range calls {
+		if call.SSAOperationID == "" || !isNonReturningTarget(call.Target) {
+			continue
+		}
+		for id := range blocks {
+			if id == call.SSAOperationID || strings.HasPrefix(id, call.SSAOperationID+"#ctx:") {
+				nonReturning[id] = true
+			}
+		}
+	}
+	state := map[string]uint8{}
+	var reachesRelease func(string) bool
+	reachesRelease = func(node string) bool {
+		if node == release.ssaID {
+			return true
+		}
+		switch state[node] {
+		case 1, 3:
+			return false
+		case 2:
+			return true
+		}
+		if nonReturning[node] {
+			state[node] = 3
+			return false
+		}
+		state[node] = 1
+		block := blocks[node]
+		if contains(block.Actions, "panic") {
+			state[node] = 3
+			return false
+		}
+		next := adjacency[node]
+		if len(next) == 0 || (block.Return && len(next) == 0) {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range next {
+			if !reachesRelease(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesRelease(acquisition.ssaID)
+}
+
+func allFunctionPathsReachOperation(functionID, terminalID string, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	entry := ""
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, function := range controlFlow.Functions {
+		if function.ID == functionID {
+			entry = function.SSAEntryBlock
+			break
+		}
+	}
+	if entry == "" {
+		return false
+	}
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[entry]; !ok {
+		return false
+	}
+	if _, ok := blocks[terminalID]; !ok {
+		return false
+	}
+	exits := map[string]bool{}
+	for _, call := range calls {
+		if call.Caller == functionID && isNonReturningTarget(call.Target) && call.SSAOperationID != "" {
+			exits[call.SSAOperationID] = true
+		}
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	state := map[string]uint8{}
+	var reachesTerminal func(string) bool
+	reachesTerminal = func(node string) bool {
+		if node == terminalID {
+			return true
+		}
+		if state[node] == 1 || state[node] == 3 || exits[node] {
+			return false
+		}
+		if state[node] == 2 {
+			return true
+		}
+		state[node] = 1
+		block := blocks[node]
+		if block.Return || contains(block.Actions, "panic") || len(adjacency[node]) == 0 {
+			state[node] = 3
+			return false
+		}
+		for _, next := range adjacency[node] {
+			if !reachesTerminal(next) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesTerminal(entry)
+}
+
+func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
 	if acquisition.ssaID == "" || len(releases) == 0 {
 		return false
 	}
@@ -885,9 +1164,15 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 		terminals[release.ssaID] = true
 	}
 	processExitNodes := map[string]bool{}
+	nonReturningNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
-			processExitNodes[call.SSAOperationID] = true
+		if call.Caller == functionID && call.SSAOperationID != "" {
+			if isProcessExitTarget(call.Target) {
+				processExitNodes[call.SSAOperationID] = true
+			}
+			if isNonReturningTarget(call.Target) {
+				nonReturningNodes[call.SSAOperationID] = true
+			}
 		}
 	}
 
@@ -906,11 +1191,12 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 			return false
 		}
 	}
+	unsafeEdges := errorFailureEdges(acquisition, controlFlow, dataFlow)
 	for _, edge := range controlFlow.Edges {
 		if _, fromOK := blocks[edge.From]; !fromOK {
 			continue
 		}
-		if _, toOK := blocks[edge.To]; !toOK {
+		if _, toOK := blocks[edge.To]; !toOK || unsafeEdges[edge.From+"\x00"+edge.To] {
 			continue
 		}
 		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
@@ -935,7 +1221,7 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 		case 2:
 			return true
 		}
-		if processExitNodes[node] {
+		if nonReturningNodes[node] {
 			state[node] = 3
 			return false
 		}
@@ -987,6 +1273,69 @@ func isProcessExitTarget(target string) bool {
 	return strings.HasPrefix(target, "log.Fatal") || strings.HasPrefix(target, "log.(*Logger).Fatal")
 }
 
+func isNonReturningTarget(target string) bool {
+	return isProcessExitTarget(target) || target == "runtime.Goexit"
+}
+
+// errorFailureEdges returns only the error-return branch guarded by an error
+// value extracted from the specified operation result.
+func errorFailureEdges(operation handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, dataFlow goanalyzer.DataFlowGraph) map[string]bool {
+	unsafe := map[string]bool{}
+	if operation.ssaID == "" {
+		return unsafe
+	}
+	functionID := strings.SplitN(operation.ssaID, "#ssa:", 2)[0]
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	errorValues := map[string]bool{}
+	for _, definition := range dataFlow.Edges {
+		if definition.From != operation.ssaID || definition.Kind != "value.definition" {
+			continue
+		}
+		for _, extract := range dataFlow.Edges {
+			if extract.From != definition.To || extract.Kind != "value.transform" {
+				continue
+			}
+			for _, value := range dataFlow.Values {
+				if value.ID == extract.To && strings.Contains(value.Type, "error") {
+					errorValues[value.ID] = true
+				}
+			}
+		}
+	}
+	for _, edge := range controlFlow.Edges {
+		if edge.Condition != "error_nil" && edge.Condition != "error_non_nil" {
+			continue
+		}
+		block, ok := blocks[edge.From]
+		if !ok || block.Kind != "ssa.If" {
+			continue
+		}
+		conditionValues := map[string]bool{}
+		for _, use := range dataFlow.Edges {
+			if use.To == edge.From && use.Kind == "value.use" {
+				conditionValues[use.From] = true
+			}
+		}
+		guardsError := false
+		for _, transform := range dataFlow.Edges {
+			if transform.Kind == "value.transform" && errorValues[transform.From] && conditionValues[transform.To] {
+				guardsError = true
+			}
+		}
+		isFailureBranch := edge.Condition == "error_non_nil" && edge.Kind == "branch.true" ||
+			edge.Condition == "error_nil" && edge.Kind == "branch.false"
+		if guardsError && isFailureBranch {
+			unsafe[edge.From+"\x00"+edge.To] = true
+		}
+	}
+	return unsafe
+}
+
 func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
 	count := 0
 	for _, operation := range operations {
@@ -1033,51 +1382,7 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 
 	// Exclude only the error-return branch whose tested error value is derived
 	// from this Begin result. That branch has no transaction to finalize.
-	beginErrorValues := map[string]bool{}
-	for _, edge := range dataFlow.Edges {
-		if edge.From != acquisition.ssaID || edge.Kind != "value.definition" {
-			continue
-		}
-		for _, extract := range dataFlow.Edges {
-			if extract.From == edge.To && extract.Kind == "value.transform" {
-				for _, value := range dataFlow.Values {
-					if value.ID == extract.To && strings.Contains(value.Type, "error") {
-						beginErrorValues[value.ID] = true
-					}
-				}
-			}
-		}
-	}
-	unsafeEdges := map[string]bool{}
-	for _, edge := range controlFlow.Edges {
-		if edge.Condition != "error_nil" && edge.Condition != "error_non_nil" {
-			continue
-		}
-		block, ok := blocks[edge.From]
-		if !ok || block.Kind != "ssa.If" {
-			continue
-		}
-		conditionValues := map[string]bool{}
-		for _, use := range dataFlow.Edges {
-			if use.To == edge.From && use.Kind == "value.use" {
-				conditionValues[use.From] = true
-			}
-		}
-		guardsBeginError := false
-		for _, transform := range dataFlow.Edges {
-			if transform.Kind == "value.transform" && beginErrorValues[transform.From] && conditionValues[transform.To] {
-				guardsBeginError = true
-			}
-		}
-		if !guardsBeginError {
-			continue
-		}
-		isFailureBranch := edge.Condition == "error_non_nil" && edge.Kind == "branch.true" ||
-			edge.Condition == "error_nil" && edge.Kind == "branch.false"
-		if isFailureBranch {
-			unsafeEdges[edge.From+"\x00"+edge.To] = true
-		}
-	}
+	unsafeEdges := errorFailureEdges(acquisition, controlFlow, dataFlow)
 
 	adjacency := map[string][]string{}
 	for _, edge := range controlFlow.Edges {
@@ -1092,9 +1397,15 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 		}
 	}
 	processExitNodes := map[string]bool{}
+	nonReturningNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
-			processExitNodes[call.SSAOperationID] = true
+		if call.Caller == functionID && call.SSAOperationID != "" {
+			if isProcessExitTarget(call.Target) {
+				processExitNodes[call.SSAOperationID] = true
+			}
+			if isNonReturningTarget(call.Target) {
+				nonReturningNodes[call.SSAOperationID] = true
+			}
 		}
 	}
 	for _, outcome := range outcomes {
@@ -1114,7 +1425,7 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 		if state[node] == 2 {
 			return true
 		}
-		if processExitNodes[node] {
+		if nonReturningNodes[node] {
 			state[node] = 3
 			return false
 		}
