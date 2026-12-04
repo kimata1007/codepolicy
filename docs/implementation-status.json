@@ -76,16 +76,17 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-multi-result-flows",
+      "branch": "codex/i08-local-pointer-aliases-verified",
       "stacked_pull_requests": [
         34,
         35,
         36,
         37,
         38,
-        39
+        39,
+        42
       ],
-      "pull_request": 39
+      "pull_request": 42
     },
     {
       "id": "I09",
