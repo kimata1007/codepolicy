@@ -17,8 +17,16 @@ dependencies. OPA compilation and evaluation errors are reduced to policy ID
 and error class; raw policy source and model values are not copied into the
 error result.
 
-OPA currently runs in the CodePolicy process. These input and time limits do
-not provide a hard per-policy memory quota. A memory-isolated worker process is
-still required before the CLI can safely evaluate policies supplied by
-untrusted parties. I15 remains in progress until worker isolation and the
-remaining dependency-access controls are implemented.
+The optional `EvaluateIsolated` API starts one `codepolicy-eval-worker` process
+per policy. The worker applies a hard operating-system memory limit before
+reading the request: 512 MiB by default, configurable from 128 MiB through
+2 GiB. Unix workers use `RLIMIT_DATA`; Windows workers use a Job Object process
+memory limit. If the OS cannot apply the limit, the worker exits and evaluation
+returns ERROR. Go's runtime memory limit is set below the OS ceiling as an
+additional guard. The parent bounds request and response sizes, kills the
+worker when the evaluation deadline expires, discards worker stderr, and
+returns sanitized errors.
+
+The worker is an explicit API at this stage; the CLI integration belongs to
+I16. I15 remains in progress until remaining dependency-access controls are
+implemented and the worker is integrated into the user-facing execution path.
