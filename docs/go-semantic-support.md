@@ -25,6 +25,7 @@ unclassified external calls.
 | `os` | `Remove`, `RemoveAll` | `file.delete` |
 | `os/exec` | `Command`, `CommandContext` | `process.exec` |
 | `log`, `log/slog` | `Print*`, `Fatal*`, `Panic*`, `Debug`, `Info`, `Warn`, `Error` | `log.write` |
+| `net/http` | `Handle`, `HandleFunc` (package functions and `ServeMux` methods) | `api.route` |
 
 The target table deliberately omits operations whose behavior depends on
 runtime values or receiver state. `os.OpenFile` is not classified because its
@@ -38,3 +39,12 @@ queries, fragments, credentials, and ports. Dynamic destinations, request
 objects passed to `Client.Do`, and invalid addresses are marked unknown and
 increase the unresolved count in `semantic_operations` coverage. A policy that
 requires a known destination must return `UNKNOWN` when this value is absent.
+
+For `net/http` route registrations, constant patterns are recorded with their
+method and path. Go 1.22 method patterns such as `GET /items/{id}` retain the
+method; older path-only patterns use `ANY`. Direct references to local handler
+functions and inline function literals are linked to their function nodes.
+Dynamic patterns and handlers that cannot be resolved are marked unknown and
+increase the unresolved count in `api_contracts` coverage. Other routing
+frameworks and response/authentication contracts are not inferred by this
+extractor.
