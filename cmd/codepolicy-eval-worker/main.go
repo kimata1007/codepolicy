@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
@@ -11,6 +12,7 @@ import (
 
 func main() {
 	if err := evaluator.ServeWorker(os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
