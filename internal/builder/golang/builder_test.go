@@ -780,6 +780,16 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 			wantReleaseSet: true,
 		},
 		{
+			name:          "direct close before process exit",
+			source:        `package app; import "os"; func Run(path string) { file, _ := os.Open(path); _ = file.Close(); os.Exit(1) }`,
+			wantGuarantee: true,
+		},
+		{
+			name:           "process exit skips deferred close",
+			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); defer file.Close(); os.Exit(1) }`,
+			wantUnresolved: 2,
+		},
+		{
 			name:           "early return bypasses close",
 			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { return }; _ = file.Close() }`,
 			wantUnresolved: 2,
