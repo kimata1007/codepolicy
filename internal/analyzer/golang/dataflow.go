@@ -48,7 +48,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 	graph := DataFlowGraph{Coverage: "partial"}
 	graph.Diagnostics = append(graph.Diagnostics, Diagnostic{
 		Code:    "data_flow_interprocedural_unmodeled",
-		Message: "static in-repository call arguments and returns, SSA merges, local fields, and direct pointer-argument field aliases are linked; heap aliases, path-sensitive memory state, transformations, and unresolved dispatch remain incomplete",
+		Message: "static in-repository calls, closure captures, SSA merges, local fields, and direct pointer field aliases are linked; heap aliases, path-sensitive memory state, transformations, and unresolved dispatch remain incomplete",
 	})
 	valueIDsByFunction := make(map[string]map[ssa.Value]string)
 	localPointerAliasesByFunction := make(map[string]map[ssa.Value][]ssa.Value)
@@ -180,6 +180,28 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 		callerValueIDs := valueIDsByFunction[callerID]
 		if callerID == "" || callerValueIDs == nil {
 			continue
+		}
+		for _, block := range caller.Blocks {
+			for _, instruction := range block.Instrs {
+				closure, ok := instruction.(*ssa.MakeClosure)
+				if !ok {
+					continue
+				}
+				callee, ok := closure.Fn.(*ssa.Function)
+				if !ok {
+					continue
+				}
+				calleeValueIDs := valueIDsByFunction[functionIDs[callee]]
+				for index, binding := range closure.Bindings {
+					if index >= len(callee.FreeVars) {
+						break
+					}
+					from, to := callerValueIDs[binding], calleeValueIDs[callee.FreeVars[index]]
+					if from != "" && to != "" {
+						graph.Edges = append(graph.Edges, DataFlowEdge{From: from, To: to, Kind: "closure.capture"})
+					}
+				}
+			}
 		}
 		for _, block := range caller.Blocks {
 			for _, instruction := range block.Instrs {
