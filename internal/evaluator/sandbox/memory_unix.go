@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build aix || darwin || dragonfly || freebsd || illumos || linux || netbsd || openbsd || solaris
 
 package sandbox
 
