@@ -194,9 +194,12 @@ func TestBuildCallGraphExtractsResolvedNetHTTPRoutes(t *testing.T) {
 	writeSource(t, root, "app.go", `package app
 import "net/http"
 func listItems(http.ResponseWriter, *http.Request) {}
+func Auth(handler func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) { return handler }
 func Register() {
 	http.HandleFunc("GET /items/{id}", listItems)
 	http.HandleFunc("BREW /coffee", listItems)
+	http.HandleFunc("/converted", http.HandlerFunc(listItems))
+	http.HandleFunc("/wrapped", Auth(listItems))
 	pattern := "/dynamic"
 	http.HandleFunc(pattern, listItems)
 }
@@ -206,7 +209,7 @@ func Register() {
 		t.Fatal(err)
 	}
 	calls := BuildCallGraph(analysis).Calls
-	var known, custom, dynamic bool
+	var known, custom, converted, wrapped, dynamic bool
 	for _, call := range calls {
 		if call.RouteResolution == "" {
 			continue
@@ -220,8 +223,14 @@ func Register() {
 		if call.RouteMethod == "BREW" && call.RoutePath == "/coffee" {
 			custom = call.RouteResolution == "exact"
 		}
+		if call.RoutePath == "/converted" {
+			converted = call.RouteResolution == "exact" && call.RouteHandlerResolution == "exact" && strings.Contains(call.RouteHandler, ":function:listItems")
+		}
+		if call.RoutePath == "/wrapped" {
+			wrapped = call.RouteResolution == "exact" && call.RouteHandlerResolution == "unknown" && call.RouteHandler == ""
+		}
 	}
-	if !known || !custom || !dynamic {
+	if !known || !custom || !converted || !wrapped || !dynamic {
 		t.Fatalf("HTTP routes = %#v; want exact constant route and unknown dynamic pattern", calls)
 	}
 }
