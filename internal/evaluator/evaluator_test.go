@@ -109,6 +109,9 @@ func TestEvaluateRejectsUndefinedAndInvalidRego(t *testing.T) {
 			if got.Status != StatusError {
 				t.Fatalf("Evaluate() = %#v, want ERROR", got)
 			}
+			if strings.Contains(got.Error, module) {
+				t.Fatalf("compile error leaked policy source: %q", got.Error)
+			}
 		})
 	}
 }
@@ -127,7 +130,7 @@ result := {"violations": [], "unknowns": []}`,
 		t.Run(name, func(t *testing.T) {
 			policy := evaluatorPolicy(module)
 			got := Evaluate(context.Background(), policy, evaluatorModel())
-			if got.Status != StatusError || !strings.Contains(got.Error, "unsafe") {
+			if got.Status != StatusError || !strings.Contains(got.Error, "disabled built-in") {
 				t.Fatalf("Evaluate() = %#v, want rejected external builtin", got)
 			}
 		})
