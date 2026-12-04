@@ -46,3 +46,35 @@ The classifier returns a new model and does not mutate its input. Classification
 does not imply that an analyzer-derived fact exists; policies must still check
 the relevant feature coverage and diagnostics before treating missing facts as
 absence.
+
+For an HTTP request whose destination component is known by the repository
+owner, classify that request operation with `destination_component`. Classify
+the local route handler with the same `component` value. The classifier can
+then promote a method/path candidate to an exact `component.communication`
+fact, provided the URL and request signature are exact and exactly one route in
+that component matches. The request operation ID can be selected from the model
+output, for example:
+
+```json
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": { "id": "<network-request-operation-id>" },
+      "values": { "destination_component": "orders" }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "HandleOrder",
+        "path": "internal/orders/http.go"
+      },
+      "values": { "component": "orders" }
+    }
+  ]
+}
+```
+
+This declaration is an explicit service mapping for the selected request; a
+hostname alone is not treated as a component identity. Missing, ambiguous, or
+conflicting matches keep the communication fact possible or unknown.

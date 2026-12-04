@@ -178,11 +178,166 @@ func Apply(source model.Model, config Config) (model.Model, error) {
 			}
 		}
 	}
+	if err := resolveComponentCommunication(&result); err != nil {
+		return model.Model{}, fmt.Errorf("resolve classified component communication: %w", err)
+	}
 	result.Normalize()
 	if err := result.Validate(); err != nil {
 		return model.Model{}, fmt.Errorf("validate classified model: %w", err)
 	}
 	return result, nil
+}
+
+func resolveComponentCommunication(system *model.Model) error {
+	requests := make([]model.Fact, 0)
+	for _, fact := range system.Facts {
+		if fact.Kind == "network.request" {
+			requests = append(requests, fact)
+		}
+	}
+	resolvedCount := 0
+	for _, request := range requests {
+		requestNode, ok := system.Nodes[request.Subject]
+		if !ok {
+			continue
+		}
+		requestAttributes := requestNode.Attributes["codepolicy"]
+		destinationComponent, _ := requestAttributes["destination_component"].(string)
+		if destinationComponent == "" || requestAttributes["destination_resolution"] != "exact" || requestAttributes["request_resolution"] != "exact" {
+			continue
+		}
+		method, _ := requestAttributes["request_method"].(string)
+		path, _ := requestAttributes["request_path"].(string)
+		if method == "" || path == "" {
+			continue
+		}
+		matches := make([]model.Fact, 0, 1)
+		for _, route := range system.Facts {
+			if route.Kind != "api.route" {
+				continue
+			}
+			routeNode, exists := system.Nodes[route.Subject]
+			if !exists {
+				continue
+			}
+			routeAttributes := routeNode.Attributes["codepolicy"]
+			routeMethod, _ := routeAttributes["method"].(string)
+			routePath, _ := routeAttributes["path"].(string)
+			if routeAttributes["resolution"] != "exact" || routePath != path || (routeMethod != method && routeMethod != "ANY") {
+				continue
+			}
+			if routeComponent(system, route) == destinationComponent {
+				matches = append(matches, route)
+			}
+		}
+		if len(matches) != 1 {
+			continue
+		}
+		route := matches[0]
+		evidenceIDs := append([]string{}, request.EvidenceIDs...)
+		evidenceIDs = append(evidenceIDs, route.EvidenceIDs...)
+		evidenceIDs = append(evidenceIDs, classificationEvidence(system, request.Subject, "destination_component")...)
+		evidenceIDs = append(evidenceIDs, classificationEvidenceForRoute(system, route)...)
+		evidenceIDs = uniqueStrings(evidenceIDs)
+		attributes := map[string]map[string]any{"codepolicy": {
+			"resolution": "exact", "reason": "declared_destination_component",
+			"destination_component": destinationComponent, "method": method, "path": path,
+		}}
+		id, err := model.StableID("fact", "component.communication", request.Subject, "derived", "exact", "http-contract-classified:"+request.ID)
+		if err != nil {
+			return err
+		}
+		resolved := model.Fact{ID: id, Kind: "component.communication", Subject: request.Subject,
+			Related: []string{route.Subject}, Provenance: "derived", Certainty: "exact", EvidenceIDs: evidenceIDs, Attributes: attributes}
+		system.Facts = removeFactsForSubject(system.Facts, "component.communication", request.Subject)
+		system.Facts = append(system.Facts, resolved)
+		system.Edges = removeCommunicationCandidateEdges(system, system.Edges, request.Subject)
+		edgeID, err := model.StableID("edge", "references", request.Subject, route.Subject, "derived", "exact", "http-contract-classified:"+request.ID)
+		if err != nil {
+			return err
+		}
+		system.Edges = append(system.Edges, model.Edge{ID: edgeID, Kind: "references", From: request.Subject, To: route.Subject,
+			Provenance: "derived", Certainty: "exact", EvidenceIDs: evidenceIDs,
+			Attributes: map[string]map[string]any{"codepolicy": {"method": method, "path": path}}})
+		resolvedCount++
+	}
+	for index := range system.Coverage {
+		coverage := &system.Coverage[index]
+		if coverage.Feature == "component_communication" && coverage.Scope == "repository" {
+			coverage.UnresolvedCount = len(requests) - resolvedCount
+		}
+	}
+	return nil
+}
+
+func routeComponent(system *model.Model, route model.Fact) string {
+	routeNode := system.Nodes[route.Subject]
+	if component, _ := routeNode.Attributes["codepolicy"]["component"].(string); component != "" {
+		return component
+	}
+	for _, related := range route.Related {
+		handler := system.Nodes[related]
+		if component, _ := handler.Attributes["codepolicy"]["component"].(string); component != "" {
+			return component
+		}
+	}
+	return ""
+}
+
+func classificationEvidence(system *model.Model, nodeID, key string) []string {
+	var evidenceIDs []string
+	for _, fact := range system.Facts {
+		if fact.Kind != "classification.declared" || fact.Subject != nodeID || fact.Attributes["codepolicy"]["key"] != key {
+			continue
+		}
+		evidenceIDs = append(evidenceIDs, fact.EvidenceIDs...)
+	}
+	return evidenceIDs
+}
+
+func classificationEvidenceForRoute(system *model.Model, route model.Fact) []string {
+	var evidenceIDs []string
+	for _, nodeID := range append([]string{route.Subject}, route.Related...) {
+		evidenceIDs = append(evidenceIDs, classificationEvidence(system, nodeID, "component")...)
+	}
+	return evidenceIDs
+}
+
+func uniqueStrings(values []string) []string {
+	seen := map[string]bool{}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" && !seen[value] {
+			seen[value] = true
+			result = append(result, value)
+		}
+	}
+	sort.Strings(result)
+	return result
+}
+
+func removeFactsForSubject(facts []model.Fact, kind, subject string) []model.Fact {
+	result := facts[:0]
+	for _, fact := range facts {
+		if fact.Kind == kind && fact.Subject == subject {
+			continue
+		}
+		result = append(result, fact)
+	}
+	return result
+}
+
+func removeCommunicationCandidateEdges(system *model.Model, edges []model.Edge, subject string) []model.Edge {
+	result := edges[:0]
+	for _, edge := range edges {
+		target := system.Nodes[edge.To]
+		if edge.Kind == "references" && edge.From == subject && target.Kind == "operation" && target.Name == "api.route" &&
+			edge.Attributes["codepolicy"]["method"] != nil && edge.Attributes["codepolicy"]["path"] != nil {
+			continue
+		}
+		result = append(result, edge)
+	}
+	return result
 }
 
 func validateDeclaration(declaration Declaration) error {
