@@ -158,10 +158,11 @@ result := {"violations": [], "unknowns": []}`)
 	}
 
 	limits = DefaultLimits()
-	limits.EvaluationTimeout = time.Nanosecond
-	got = EvaluateWithLimits(context.Background(), policy, evaluatorModel(), limits)
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	got = EvaluateWithLimits(expired, policy, evaluatorModel(), limits)
 	if got.Status != StatusError || !strings.Contains(got.Error, "time limit") {
-		t.Fatalf("expired evaluation result = %#v, want time-limit ERROR", got)
+		t.Fatalf("expired context result = %#v, want time-limit ERROR", got)
 	}
 }
 
