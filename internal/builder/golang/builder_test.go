@@ -760,6 +760,49 @@ func TestBuildTracksResourceAcquisitionAndDeferredRelease(t *testing.T) {
 	}
 }
 
+func TestBuildLeavesAmbiguousResourceAliasesUnlinked(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"os\"\nfunc OpenFile(path string, alternate bool) { var file *os.File; if alternate { file, _ = os.Open(path) } else { file, _ = os.Open(path) }; if file != nil { _ = file.Close() } }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	var acquisitions []string
+	var release string
+	for _, fact := range got.Facts {
+		switch fact.Kind {
+		case "resource.acquire":
+			acquisitions = append(acquisitions, fact.Subject)
+		case "resource.release":
+			release = fact.Subject
+		}
+	}
+	if len(acquisitions) != 2 || release == "" {
+		t.Fatalf("resource facts = acquisitions %v, release %q; want two acquisitions and one release", acquisitions, release)
+	}
+	for _, fact := range got.Facts {
+		if fact.Subject == release && fact.Kind == "resource.release" {
+			for _, acquisition := range acquisitions {
+				if contains(fact.Related, acquisition) {
+					t.Fatalf("ambiguous release was linked to acquisition %s: %#v", acquisition, fact)
+				}
+			}
+		}
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
