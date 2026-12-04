@@ -82,6 +82,9 @@ that `Begin` is excluded because no transaction was created on that path.
 Cross-function outcomes, error values that cannot be tied to the begin result,
 and paths that return without an outcome remain unproven. The attribute means
 an outcome is attempted or registered; it does not assert that commit succeeds.
+For a repository, `transaction_state` remains partial while any relevant
+operation is unproven; its unresolved count excludes operations covered by this
+same-function successful-path proof.
 
 Supported `Close` calls preserve whether the source used `defer` in the Go
 operation attributes. `Open`, `Query`, transaction-begin, dial/listen, and
