@@ -317,6 +317,39 @@ func Choose(flag bool, left, right string) string {
 	t.Fatalf("data-flow edges = %#v, want SSA phi input-to-merge edges", graph.Edges)
 }
 
+func TestBuildDataFlowLinksMultipleCallResults(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Caller(input int) (int, error) {
+	value, err := pair(input)
+	return value, err
+}
+func pair(value int) (int, error) { return value + 1, nil }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declarations := map[string]string{}
+	for _, declaration := range analysis.Packages[0].Declarations {
+		declarations[declaration.Name] = declaration.ID
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	functionsByValue := map[string]string{}
+	for _, value := range graph.Values {
+		functionsByValue[value.ID] = value.Function
+	}
+	returnEdges := 0
+	for _, edge := range graph.Edges {
+		if edge.Kind == "return" && functionsByValue[edge.From] == declarations["pair"] && functionsByValue[edge.To] == declarations["Caller"] {
+			returnEdges++
+		}
+	}
+	if returnEdges != 2 {
+		t.Fatalf("resolved multi-result return edges = %d, want 2; values=%#v edges=%#v", returnEdges, graph.Values, graph.Edges)
+	}
+}
+
 func TestBuildDependencyGraphClassifiesAndRetainsUnresolvedImports(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app/app.go", `package app
