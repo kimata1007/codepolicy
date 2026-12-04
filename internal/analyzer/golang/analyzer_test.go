@@ -357,8 +357,8 @@ func ReadName() string {
 		}
 		from, fromOK := fields[edge.From]
 		to, toOK := fields[edge.To]
-		if fromOK && toOK && from.Function != to.Function {
-			callerCell, calleeCell = edge.From, edge.To
+		if fromOK && toOK && strings.Contains(from.Function, ":function:SetName") && strings.Contains(to.Function, ":function:ReadName") {
+			calleeCell, callerCell = edge.From, edge.To
 			break
 		}
 	}
@@ -405,8 +405,8 @@ func ReadName() string { return NewRecord().Name }
 		}
 		from, fromOK := fields[edge.From]
 		to, toOK := fields[edge.To]
-		if fromOK && toOK && from.Function != to.Function {
-			callerCell, calleeCell = edge.From, edge.To
+		if fromOK && toOK && strings.Contains(from.Function, ":function:NewRecord") && strings.Contains(to.Function, ":function:ReadName") {
+			calleeCell, callerCell = edge.From, edge.To
 			break
 		}
 	}
