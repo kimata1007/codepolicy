@@ -491,12 +491,14 @@ func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]
 func securityFlowDebug(system model.Model) string {
 	type summary struct {
 		AuthorizationCalls []model.Edge `json:"authorization_calls"`
+		ValidationCalls    []model.Edge `json:"validation_calls"`
 		Writes             []model.Node `json:"writes"`
 		RelevantNodes      []model.Node `json:"relevant_nodes"`
 		RelevantEdges      []model.Edge `json:"relevant_edges"`
 	}
 	out := summary{}
 	authorizationCallIDs := map[string]bool{}
+	validationCallIDs := map[string]bool{}
 	writeCallIDs := map[string]bool{}
 	for _, edge := range system.Edges {
 		if edge.Kind != "calls" {
@@ -507,6 +509,12 @@ func securityFlowDebug(system model.Model) string {
 			out.AuthorizationCalls = append(out.AuthorizationCalls, edge)
 			if id, ok := edge.Attributes["go"]["ssa_operation_id"].(string); ok {
 				authorizationCallIDs[id] = true
+			}
+		}
+		if target.Attributes["codepolicy"]["security_role"] == "input_validator" {
+			out.ValidationCalls = append(out.ValidationCalls, edge)
+			if id, ok := edge.Attributes["go"]["ssa_operation_id"].(string); ok {
+				validationCallIDs[id] = true
 			}
 		}
 	}
@@ -522,7 +530,7 @@ func securityFlowDebug(system model.Model) string {
 	}
 	for _, node := range system.Nodes {
 		kind, _ := node.Attributes["go"]["kind"].(string)
-		if authorizationCallIDs[node.Name] || writeCallIDs[node.Name] || kind == "ssa.BinOp" || kind == "ssa.If" {
+		if authorizationCallIDs[node.Name] || validationCallIDs[node.Name] || writeCallIDs[node.Name] || kind == "ssa.BinOp" || kind == "ssa.If" {
 			out.RelevantNodes = append(out.RelevantNodes, node)
 		}
 	}
@@ -530,7 +538,8 @@ func securityFlowDebug(system model.Model) string {
 		from, to := system.Nodes[edge.From], system.Nodes[edge.To]
 		fromKind, _ := from.Attributes["go"]["kind"].(string)
 		toKind, _ := to.Attributes["go"]["kind"].(string)
-		if authorizationCallIDs[from.Name] || writeCallIDs[from.Name] || writeCallIDs[to.Name] ||
+		if authorizationCallIDs[from.Name] || validationCallIDs[from.Name] || validationCallIDs[to.Name] ||
+			writeCallIDs[from.Name] || writeCallIDs[to.Name] ||
 			fromKind == "ssa.BinOp" || fromKind == "ssa.If" || toKind == "ssa.BinOp" || toKind == "ssa.If" {
 			out.RelevantEdges = append(out.RelevantEdges, edge)
 		}
