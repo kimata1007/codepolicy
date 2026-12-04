@@ -589,7 +589,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	for acquisitionNode, outcomes := range transactionOutcomesByAcquisition {
 		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
-		if acquisition == nil || !transactionOutcomeAttemptedOnAllSuccessPaths(*acquisition, outcomes, controlFlow, dataFlow) {
+		if acquisition == nil || !transactionOutcomeAttemptedOnAllSuccessPaths(*acquisition, outcomes, controlFlow, dataFlow, calls.Calls) {
 			continue
 		}
 		for index := range result.Facts {
@@ -993,7 +993,7 @@ func countUnprovenResourceOperations(operations []handleOperationNode, proven ma
 	return count
 }
 
-func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNode, outcomes []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, dataFlow goanalyzer.DataFlowGraph) bool {
+func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNode, outcomes []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, dataFlow goanalyzer.DataFlowGraph, calls []goanalyzer.Call) bool {
 	if acquisition.ssaID == "" || len(outcomes) == 0 {
 		return false
 	}
@@ -1084,6 +1084,17 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
 		}
 	}
+	processExitNodes := map[string]bool{}
+	for _, call := range calls {
+		if call.Caller == functionID && (call.Target == "os.Exit" || call.Target == "syscall.Exit") && call.SSAOperationID != "" {
+			processExitNodes[call.SSAOperationID] = true
+		}
+	}
+	for _, outcome := range outcomes {
+		if outcome.callKind == "defer" && canReachAny(outcome.ssaID, processExitNodes, adjacency) {
+			return false
+		}
+	}
 	state := map[string]uint8{}
 	var reachesOutcome func(string) bool
 	reachesOutcome = func(node string) bool {
@@ -1095,6 +1106,10 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 		}
 		if state[node] == 2 {
 			return true
+		}
+		if processExitNodes[node] {
+			state[node] = 3
+			return false
 		}
 		state[node] = 1
 		block := blocks[node]
