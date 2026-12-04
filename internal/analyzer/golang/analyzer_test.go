@@ -352,6 +352,28 @@ func Choose(flag bool, left, right string) string {
 	t.Fatalf("data-flow edges = %#v, want SSA phi input-to-merge edges", graph.Edges)
 }
 
+func TestBuildDataFlowMarksValueTransformations(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+func Add(input int) int { return input + 1 }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	kinds := map[string]string{}
+	for _, value := range graph.Values {
+		kinds[value.ID] = value.Kind
+	}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "value.transform" && kinds[edge.From] == "parameter" && kinds[edge.To] == "instruction_result" {
+			return
+		}
+	}
+	t.Fatalf("data-flow edges=%#v values=%#v, want parameter-to-operation transformation edges", graph.Edges, graph.Values)
+}
+
 func TestBuildDataFlowLinksMultipleCallResults(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "app.go", `package app
