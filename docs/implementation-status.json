@@ -185,8 +185,8 @@
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-lock-lifecycle",
-      "pull_request": 65,
+      "branch": "codex/i31-rwmutex-modes",
+      "pull_request": 66,
       "stacked_pull_requests": [
         34,
         35,
@@ -217,7 +217,8 @@
         62,
         63,
         64,
-        65
+        65,
+        66
       ]
     },
     {

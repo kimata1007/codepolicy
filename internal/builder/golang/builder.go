@@ -18,6 +18,7 @@ type handleOperationNode struct {
 	kind  string
 	ssaID string
 	node  string
+	mode  string
 }
 
 // Build combines repository, syntax, type, dependency, and call-graph results.
@@ -241,12 +242,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				codepolicyAttributes["duration_ns"] = operation.DurationNanos
 			}
 		}
+		if strings.HasPrefix(operation.Kind, "lock.") {
+			codepolicyAttributes["lock_mode"] = operation.LockMode
+		}
 		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
 		if isHandleOperationKind(operation.Kind) {
-			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode})
+			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode})
 		}
 		addEdge("contains", caller, operationNode, "extracted", "exact", "operation:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		var related []string
@@ -504,7 +508,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		matches := make([]string, 0, 1)
 		for _, acquire := range handleOperationNodes {
-			if !canLinkHandleKinds(acquire.kind, release.kind) || len(acquiredValues[acquire.node]) == 0 {
+			if !canLinkHandleOperations(acquire, release) || len(acquiredValues[acquire.node]) == 0 {
 				continue
 			}
 			aliases := reachable(acquiredValues[acquire.node])
@@ -763,10 +767,10 @@ func isHandleTerminalKind(kind string) bool {
 	return kind == "resource.release" || kind == "transaction.commit" || kind == "transaction.rollback" || kind == "lock.release"
 }
 
-func canLinkHandleKinds(acquisition, terminal string) bool {
-	return acquisition == "resource.acquire" && terminal == "resource.release" ||
-		acquisition == "transaction.begin" && (terminal == "transaction.commit" || terminal == "transaction.rollback") ||
-		acquisition == "lock.acquire" && terminal == "lock.release"
+func canLinkHandleOperations(acquisition, terminal handleOperationNode) bool {
+	return acquisition.kind == "resource.acquire" && terminal.kind == "resource.release" ||
+		acquisition.kind == "transaction.begin" && (terminal.kind == "transaction.commit" || terminal.kind == "transaction.rollback") ||
+		acquisition.kind == "lock.acquire" && terminal.kind == "lock.release" && acquisition.mode != "" && acquisition.mode == terminal.mode
 }
 
 func isTupleValueType(typeName string) bool {
