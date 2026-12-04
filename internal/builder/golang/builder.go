@@ -1,0 +1,346 @@
+// Package golang converts Go loader and analyzer output into the public,
+// language-neutral System Model.
+package golang
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"sort"
+	"strings"
+
+	goanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/golang"
+	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
+	"github.com/kimata1007/codepolicy/pkg/model"
+)
+
+// Build combines repository, syntax, type, dependency, and call-graph results.
+// Features without an implementation are explicitly marked unsupported.
+func Build(metadata model.Metadata, repository goloader.Result, analysis goanalyzer.Analysis, calls goanalyzer.CallGraph) (model.Model, error) {
+	if metadata.SchemaVersion == "" {
+		metadata.SchemaVersion = model.SchemaVersion
+	} else if metadata.SchemaVersion != model.SchemaVersion {
+		return model.Model{}, fmt.Errorf("unsupported System Model schema version %q", metadata.SchemaVersion)
+	}
+	if metadata.Generator.Name == "" {
+		metadata.Generator.Name = "codepolicy"
+	}
+	if metadata.Generator.Version == "" {
+		metadata.Generator.Version = "0.1.0-dev"
+	}
+	if metadata.Repository.Root == "" {
+		metadata.Repository.Root = "."
+	}
+	if len(metadata.Languages) == 0 {
+		metadata.Languages = []string{"go"}
+	} else if !contains(metadata.Languages, "go") {
+		metadata.Languages = append(metadata.Languages, "go")
+	}
+	if metadata.AnalysisConditions == nil {
+		metadata.AnalysisConditions = map[string]any{
+			"goos":       repository.Conditions.GOOS,
+			"goarch":     repository.Conditions.GOARCH,
+			"go_version": repository.Conditions.GoVersion,
+			"build_tags": append([]string(nil), repository.Conditions.BuildTags...),
+		}
+	}
+
+	result := model.Model{
+		Metadata:    metadata,
+		Nodes:       map[string]model.Node{},
+		Edges:       []model.Edge{},
+		Facts:       []model.Fact{},
+		Evidence:    map[string]model.Evidence{},
+		Coverage:    []model.Coverage{},
+		Diagnostics: []model.Diagnostic{},
+	}
+	packageIDs := map[string]string{}
+	symbolIDs := map[string]string{}
+	fileIDs := map[string]string{}
+
+	addNodeWithKey := func(kind, name, key string, location *model.Location, attributes map[string]map[string]any, evidenceIDs ...string) string {
+		id := nodeID(kind, key)
+		if _, exists := result.Nodes[id]; exists {
+			return id
+		}
+		if attributes == nil {
+			attributes = map[string]map[string]any{}
+		}
+		if evidenceIDs == nil {
+			evidenceIDs = []string{}
+		}
+		result.Nodes[id] = model.Node{
+			ID: id, Kind: kind, Name: name, Language: "go", Location: location,
+			Attributes: attributes, EvidenceIDs: unique(evidenceIDs),
+		}
+		return id
+	}
+	addNode := func(kind, name string, location *model.Location, attributes map[string]map[string]any, evidenceIDs ...string) string {
+		return addNodeWithKey(kind, name, name, location, attributes, evidenceIDs...)
+	}
+	addEvidence := func(kind, extractor, file string, line, column int) string {
+		location := (*model.Location)(nil)
+		parts := []string{kind, extractor, file}
+		if file != "" && line > 0 {
+			location = &model.Location{Path: file, StartLine: line, StartColumn: column}
+			parts = append(parts, fmt.Sprint(line), fmt.Sprint(column))
+		}
+		id, _ := model.StableID("evidence", parts...)
+		if _, exists := result.Evidence[id]; !exists {
+			result.Evidence[id] = model.Evidence{ID: id, Kind: kind, Extractor: extractor, Location: location}
+		}
+		return id
+	}
+	addEdge := func(kind, from, to, provenance, certainty, source string, evidenceIDs []string, attributes map[string]map[string]any) {
+		if attributes == nil {
+			attributes = map[string]map[string]any{}
+		}
+		id, _ := model.StableID("edge", kind, from, to, provenance, certainty, source)
+		result.Edges = append(result.Edges, model.Edge{
+			ID: id, Kind: kind, From: from, To: to, Provenance: provenance,
+			Certainty: certainty, EvidenceIDs: unique(evidenceIDs), Attributes: attributes,
+		})
+	}
+	addFact := func(kind, subject, provenance, certainty, source string, evidenceIDs []string, attributes map[string]map[string]any) {
+		id, _ := model.StableID("fact", kind, subject, provenance, certainty, source)
+		result.Facts = append(result.Facts, model.Fact{
+			ID: id, Kind: kind, Subject: subject, Related: []string{}, Provenance: provenance,
+			Certainty: certainty, EvidenceIDs: unique(evidenceIDs), Attributes: attributes,
+		})
+	}
+
+	for _, pkg := range repository.Packages {
+		packageIDs[pkg.ImportPath] = addNode("package", pkg.ImportPath, nil, map[string]map[string]any{
+			"go": {"dir": pkg.Dir, "import_path": pkg.ImportPath},
+		})
+	}
+	for _, pkg := range analysis.Packages {
+		if packageIDs[pkg.ImportPath] == "" {
+			packageIDs[pkg.ImportPath] = addNode("package", pkg.ImportPath, nil, map[string]map[string]any{
+				"go": {"import_path": pkg.ImportPath},
+			})
+		}
+	}
+	for _, file := range repository.Files {
+		fileIDs[file.Path] = addNode("file", file.Path, &model.Location{Path: file.Path, StartLine: 1}, map[string]map[string]any{
+			"go": {"package": file.Package, "test": file.Test},
+		})
+		if packageID := packageIDs[file.Package]; packageID != "" {
+			addEdge("contains", packageID, fileIDs[file.Path], "extracted", "exact", "file:"+file.Path, nil, nil)
+		}
+	}
+	for _, pkg := range analysis.Packages {
+		packageID := packageIDs[pkg.ImportPath]
+		for _, declaration := range pkg.Declarations {
+			kind := declarationKind(declaration.Kind)
+			location := &model.Location{Path: declaration.File, StartLine: declaration.Line}
+			evidenceID := addEvidence("source.declaration", "go.analyzer", declaration.File, declaration.Line, 0)
+			attributes := map[string]map[string]any{"go": {"declaration_id": declaration.ID, "type": declaration.Type}}
+			node := addNodeWithKey(kind, declaration.Name, pkg.ImportPath+":"+declaration.ID, location, attributes, evidenceID)
+			symbolIDs[declaration.ID] = node
+			addEdge("contains", packageID, node, "extracted", "exact", declaration.ID, []string{evidenceID}, nil)
+		}
+	}
+
+	for _, dependency := range analysis.Dependencies {
+		from := packageIDs[dependency.From]
+		if from == "" {
+			continue
+		}
+		to := packageIDs[dependency.To]
+		if to == "" {
+			to = addNode("package", dependency.To, nil, map[string]map[string]any{
+				"go": {"import_path": dependency.To, "external": true},
+			})
+			packageIDs[dependency.To] = to
+		}
+		certainty := "exact"
+		if dependency.Resolution == "unresolved" {
+			certainty = "unknown"
+		}
+		evidenceID := addEvidence("source.import", "go.analyzer", dependency.File, dependency.Line, 0)
+		addEdge("depends_on", from, to, "extracted", certainty,
+			fmt.Sprintf("%s:%d:%s", dependency.File, dependency.Line, dependency.To), []string{evidenceID},
+			map[string]map[string]any{"go": {"resolution": dependency.Resolution}})
+	}
+
+	for _, call := range calls.Calls {
+		caller := symbolIDs[call.Caller]
+		if caller == "" {
+			caller = addNode("function", call.Caller, nil, map[string]map[string]any{"go": {"synthetic": true}})
+			symbolIDs[call.Caller] = caller
+		}
+		evidenceID := addEvidence("source.call", "go.callgraph", call.File, call.Line, call.Column)
+		if call.Resolution == "unknown" || call.Target == "" {
+			addFact("call.unresolved", caller, "extracted", "unknown",
+				fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
+				map[string]map[string]any{"go": {"call_kind": call.Kind}})
+			continue
+		}
+		target := symbolIDs[call.Target]
+		if target == "" {
+			target = addNode("function", call.Target, nil, map[string]map[string]any{"go": {"external": call.Resolution == "external"}})
+			symbolIDs[call.Target] = target
+		}
+		certainty := "exact"
+		if call.Resolution == "possible" {
+			certainty = "possible"
+		}
+		addEdge("calls", caller, target, "extracted", certainty,
+			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
+			map[string]map[string]any{"go": {"call_kind": call.Kind, "resolution": call.Resolution}})
+	}
+
+	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
+		item := model.Coverage{Feature: feature, Scope: "repository", Status: status, UnresolvedCount: unresolved}
+		if status != "complete" {
+			item.ReasonCode, item.Reason = reasonCode, reason
+		}
+		result.Coverage = append(result.Coverage, item)
+	}
+	loaderStatus := repository.Coverage.Status
+	if loaderStatus != "complete" && loaderStatus != "partial" && loaderStatus != "error" {
+		loaderStatus = "partial"
+	}
+	addCoverage("source_files", loaderStatus, "loader_incomplete", reasonOr(repository.Coverage.Reason, "repository file discovery was incomplete"), repository.Coverage.UnresolvedCount)
+	addCoverage("syntax", coverageStatus(analysis.Coverage.Syntax), "syntax_incomplete", "one or more Go files could not be parsed", countDiagnostics(analysis.Diagnostics, "syntax_error"))
+	addCoverage("types", coverageStatus(analysis.Coverage.Types), "types_incomplete", "one or more Go packages could not be type checked", countDiagnostics(analysis.Diagnostics, "type_error"))
+	addCoverage("symbols", coverageStatus(analysis.Coverage.Types), "symbols_incomplete", "symbol extraction depends on complete Go type information", countDiagnostics(analysis.Diagnostics, "type_error"))
+	dependencyStatus := coverageStatus(analysis.DependencyCoverage)
+	addCoverage("dependencies", dependencyStatus, "dependencies_incomplete", "one or more Go imports could not be resolved", countUnresolved(analysis.Dependencies))
+	callStatus := coverageStatus(calls.Coverage)
+	addCoverage("call_graph", callStatus, "call_graph_incomplete", "one or more Go call targets could not be resolved", countUnknownCalls(calls.Calls))
+	for _, feature := range []string{"control_flow", "data_flow", "semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
+	}
+
+	diagnosticIDs := map[string]bool{}
+	addDiagnostics := func(code, message, file string) {
+		id, _ := model.StableID("diagnostic", code, message, file)
+		if diagnosticIDs[id] {
+			return
+		}
+		diagnosticIDs[id] = true
+		severity := "warning"
+		if strings.Contains(code, "error") {
+			severity = "error"
+		}
+		diagnostic := model.Diagnostic{ID: id, Severity: severity, Code: safeReason(code), Message: message}
+		if file != "" {
+			evidenceID := addEvidence("source.diagnostic", "go.analyzer", file, 1, 0)
+			diagnostic.EvidenceIDs = []string{evidenceID}
+		}
+		result.Diagnostics = append(result.Diagnostics, diagnostic)
+	}
+	for _, diagnostic := range repository.Diagnostics {
+		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
+	}
+	for _, diagnostic := range analysis.Diagnostics {
+		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
+	}
+	for _, diagnostic := range calls.Diagnostics {
+		addDiagnostics(diagnostic.Code, diagnostic.Message, diagnostic.Path)
+	}
+
+	result.Normalize()
+	if err := result.Validate(); err != nil {
+		return model.Model{}, fmt.Errorf("validate Go system model: %w", err)
+	}
+	return result, nil
+}
+
+func nodeID(kind, name string) string {
+	digest := sha256.Sum256([]byte("go\x00" + kind + "\x00" + name))
+	return fmt.Sprintf("node:go:%s:sha256:%x", kind, digest)
+}
+
+func declarationKind(kind string) string {
+	switch kind {
+	case "function", "method", "type", "interface", "field":
+		return kind
+	default:
+		return "language_specific.go_" + kind
+	}
+}
+
+func coverageStatus(value string) string {
+	if value == "complete" {
+		return "complete"
+	}
+	if value == "error" {
+		return "error"
+	}
+	return "partial"
+}
+
+func reasonOr(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func safeReason(value string) string {
+	if value == "" {
+		return "analysis_error"
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '_' {
+			return "analysis_error"
+		}
+	}
+	return value
+}
+
+func countDiagnostics(diagnostics []goanalyzer.Diagnostic, code string) int {
+	count := 0
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == code {
+			count++
+		}
+	}
+	return count
+}
+
+func countUnresolved(dependencies []goanalyzer.Dependency) int {
+	count := 0
+	for _, dependency := range dependencies {
+		if dependency.Resolution == "unresolved" {
+			count++
+		}
+	}
+	return count
+}
+
+func countUnknownCalls(calls []goanalyzer.Call) int {
+	count := 0
+	for _, call := range calls {
+		if call.Resolution == "unknown" {
+			count++
+		}
+	}
+	return count
+}
+
+func unique(values []string) []string {
+	if len(values) == 0 {
+		return []string{}
+	}
+	values = append([]string(nil), values...)
+	sort.Strings(values)
+	result := values[:0]
+	for _, value := range values {
+		if len(result) == 0 || result[len(result)-1] != value {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func contains(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
