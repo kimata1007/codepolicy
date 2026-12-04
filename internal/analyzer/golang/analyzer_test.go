@@ -235,6 +235,42 @@ func Register() {
 	}
 }
 
+func TestBuildCallGraphExtractsHTTPResponseStatusCertainty(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import "net/http"
+func Respond(w http.ResponseWriter, r *http.Request, status int) {
+	w.WriteHeader(http.StatusForbidden)
+	http.Error(w, "private message", http.StatusUnauthorized)
+	http.Redirect(w, r, "/", http.StatusFound)
+	http.NotFound(w, r)
+	w.WriteHeader(status)
+}
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := BuildCallGraph(analysis).Calls
+	want := map[string]int64{"WriteHeader": 403, "Error": 401, "Redirect": 302, "NotFound": 404}
+	var dynamic bool
+	for _, call := range calls {
+		if !strings.HasPrefix(call.Target, "net/http.") {
+			continue
+		}
+		symbol := call.Target[strings.LastIndexByte(call.Target, '.')+1:]
+		if status, ok := want[symbol]; ok && call.ResponseResolution == "exact" && call.ResponseStatus == status {
+			delete(want, symbol)
+		}
+		if symbol == "WriteHeader" && call.ResponseResolution == "unknown" && call.ResponseStatus == 0 {
+			dynamic = true
+		}
+	}
+	if len(want) != 0 || !dynamic {
+		t.Fatalf("HTTP response calls = %#v; missing exact statuses %v or dynamic unknown", calls, want)
+	}
+}
+
 func TestAnalyzeRejectsSourcePathsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"../outside.go"}}}); err == nil {
