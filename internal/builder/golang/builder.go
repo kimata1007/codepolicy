@@ -539,7 +539,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			resourceReleaseSitesByAcquisition[acquisition.node] = append(resourceReleaseSitesByAcquisition[acquisition.node], release)
 		}
 		releaseProven := acquisition != nil && (release.kind == "resource.release" || release.kind == "lock.release") &&
-			handleReleaseOnAllReturns(*acquisition, release, controlFlow, calls.Calls, dataFlow)
+			handleReleasePairOnAllPaths(*acquisition, release, controlFlow, calls.Calls, dataFlow)
 		for index := range result.Facts {
 			fact := &result.Facts[index]
 			if fact.Subject == release.node && fact.Kind == release.kind {
@@ -562,7 +562,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	for acquisitionNode, releases := range resourceReleaseSitesByAcquisition {
 		acquisition := findHandleOperation(handleOperationNodes, acquisitionNode)
-		if acquisition == nil || !handleReleaseSitesOnAllReturns(*acquisition, releases, controlFlow, calls.Calls, dataFlow) {
+		if acquisition == nil || !handleReleaseSitesProven(*acquisition, releases, controlFlow, calls.Calls, dataFlow) {
 			continue
 		}
 		provenResourceHandles[acquisitionNode] = true
@@ -867,6 +867,223 @@ func setCodepolicyAttribute(fact *model.Fact, key, value string) {
 // the same function. Cycles and process exits are treated conservatively.
 func handleReleaseOnAllReturns(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
 	return handleReleaseSitesOnAllReturns(acquisition, []handleOperationNode{release}, controlFlow, calls, dataFlow)
+}
+
+func handleReleasePairOnAllPaths(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	if strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0] == strings.SplitN(release.ssaID, "#ssa:", 2)[0] {
+		return handleReleaseOnAllReturns(acquisition, release, controlFlow, calls, dataFlow)
+	}
+	return handleInterproceduralReleasePair(acquisition, release, controlFlow, calls, dataFlow)
+}
+
+func handleReleaseSitesProven(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	if len(releases) == 0 {
+		return false
+	}
+	if strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0] == strings.SplitN(releases[0].ssaID, "#ssa:", 2)[0] {
+		return handleReleaseSitesOnAllReturns(acquisition, releases, controlFlow, calls, dataFlow)
+	}
+	if len(releases) != 1 {
+		return false
+	}
+	return handleInterproceduralReleasePair(acquisition, releases[0], controlFlow, calls, dataFlow)
+}
+
+func handleInterproceduralReleasePair(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
+	if acquisition.ssaID == "" || release.ssaID == "" {
+		return false
+	}
+	acquireFunction := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
+	releaseFunction := strings.SplitN(release.ssaID, "#ssa:", 2)[0]
+	if acquireFunction == "" || releaseFunction == "" || acquireFunction == releaseFunction {
+		return false
+	}
+	acquireSitesByID := map[string]goanalyzer.Call{}
+	releaseSitesByID := map[string]goanalyzer.Call{}
+	for _, call := range calls {
+		if call.Kind != "direct" || call.Resolution != "exact" || call.SSAOperationID == "" {
+			continue
+		}
+		if call.Target == acquireFunction {
+			acquireSitesByID[call.SSAOperationID] = call
+		}
+		if call.Target == releaseFunction {
+			releaseSitesByID[call.SSAOperationID] = call
+		}
+	}
+	acquireSites := make([]goanalyzer.Call, 0, len(acquireSitesByID))
+	for _, call := range acquireSitesByID {
+		acquireSites = append(acquireSites, call)
+	}
+	releaseSites := make([]goanalyzer.Call, 0, len(releaseSitesByID))
+	for _, call := range releaseSitesByID {
+		releaseSites = append(releaseSites, call)
+	}
+	if len(acquireSites) != 1 || len(releaseSites) != 1 || acquireSites[0].Caller != releaseSites[0].Caller {
+		return false
+	}
+	if !allFunctionPathsReachOperation(acquireFunction, acquisition.ssaID, controlFlow, calls) ||
+		!allFunctionPathsReachOperation(releaseFunction, release.ssaID, controlFlow, calls) {
+		return false
+	}
+	callerAcquisition := handleOperationNode{ssaID: acquireSites[0].SSAOperationID}
+	callerRelease := handleOperationNode{ssaID: releaseSites[0].SSAOperationID, callKind: releaseSites[0].Kind}
+	return callerAcquisition.ssaID != "" && callerRelease.ssaID != "" &&
+		handleReleaseAcrossExpandedCalls(callerAcquisition, callerRelease, controlFlow, calls)
+}
+
+// handleReleaseAcrossExpandedCalls proves that every interprocedural CFG path
+// from the acquisition helper call reaches the release helper call. The
+// context-sensitive CFG replaces ordinary sequence edges at statically
+// resolved in-repository calls with call.target/call.return edges.
+func handleReleaseAcrossExpandedCalls(acquisition, release handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	if acquisition.ssaID == "" || release.ssaID == "" {
+		return false
+	}
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if strings.Contains(block.ID, "#ssa:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[acquisition.ssaID]; !ok {
+		return false
+	}
+	if _, ok := blocks[release.ssaID]; !ok {
+		return false
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		switch edge.Kind {
+		case "sequence", "successor", "branch.true", "branch.false", "call.target", "call.return", "defer.target", "defer.return":
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	nonReturning := map[string]bool{}
+	for _, call := range calls {
+		if call.SSAOperationID == "" || !isNonReturningTarget(call.Target) {
+			continue
+		}
+		for id := range blocks {
+			if id == call.SSAOperationID || strings.HasPrefix(id, call.SSAOperationID+"#ctx:") {
+				nonReturning[id] = true
+			}
+		}
+	}
+	state := map[string]uint8{}
+	var reachesRelease func(string) bool
+	reachesRelease = func(node string) bool {
+		if node == release.ssaID {
+			return true
+		}
+		switch state[node] {
+		case 1, 3:
+			return false
+		case 2:
+			return true
+		}
+		if nonReturning[node] {
+			state[node] = 3
+			return false
+		}
+		state[node] = 1
+		block := blocks[node]
+		if contains(block.Actions, "panic") {
+			state[node] = 3
+			return false
+		}
+		next := adjacency[node]
+		if len(next) == 0 || (block.Return && len(next) == 0) {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range next {
+			if !reachesRelease(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesRelease(acquisition.ssaID)
+}
+
+func allFunctionPathsReachOperation(functionID, terminalID string, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call) bool {
+	entry := ""
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, function := range controlFlow.Functions {
+		if function.ID == functionID {
+			entry = function.SSAEntryBlock
+			break
+		}
+	}
+	if entry == "" {
+		return false
+	}
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	if _, ok := blocks[entry]; !ok {
+		return false
+	}
+	if _, ok := blocks[terminalID]; !ok {
+		return false
+	}
+	exits := map[string]bool{}
+	for _, call := range calls {
+		if call.Caller == functionID && isNonReturningTarget(call.Target) && call.SSAOperationID != "" {
+			exits[call.SSAOperationID] = true
+		}
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, fromOK := blocks[edge.From]; !fromOK {
+			continue
+		}
+		if _, toOK := blocks[edge.To]; !toOK {
+			continue
+		}
+		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	state := map[string]uint8{}
+	var reachesTerminal func(string) bool
+	reachesTerminal = func(node string) bool {
+		if node == terminalID {
+			return true
+		}
+		if state[node] == 1 || state[node] == 3 || exits[node] {
+			return false
+		}
+		if state[node] == 2 {
+			return true
+		}
+		state[node] = 1
+		block := blocks[node]
+		if block.Return || contains(block.Actions, "panic") || len(adjacency[node]) == 0 {
+			state[node] = 3
+			return false
+		}
+		for _, next := range adjacency[node] {
+			if !reachesTerminal(next) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	return reachesTerminal(entry)
 }
 
 func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, calls []goanalyzer.Call, dataFlow goanalyzer.DataFlowGraph) bool {
