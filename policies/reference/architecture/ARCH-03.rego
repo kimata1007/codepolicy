@@ -37,7 +37,7 @@ uncertain_unknowns := [finding |
 	finding := {"message": "handler call may target a use case", "subject": edge.id, "reason": "call resolution does not prove the use-case path", "evidence": edge.evidence_ids}
 ]
 
-unknowns := unresolved_unknowns + uncertain_unknowns
+unknowns := array.concat(unresolved_unknowns, uncertain_unknowns)
 
 has_uncertain_call(handler_id) if {
 	has_unresolved_call(handler_id)
