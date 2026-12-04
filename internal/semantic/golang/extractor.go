@@ -72,6 +72,35 @@ func classify(packagePath, symbol string) string {
 			return "database.read"
 		case strings.HasPrefix(symbol, "Exec"):
 			return "database.write"
+		case symbol == "Close":
+			return "resource.release"
+		}
+	case "github.com/jmoiron/sqlx":
+		switch {
+		case strings.HasPrefix(symbol, "Query"), strings.HasPrefix(symbol, "QueryRow"), symbol == "Get", symbol == "GetContext", symbol == "Select", symbol == "SelectContext":
+			return "database.read"
+		case strings.HasPrefix(symbol, "Exec"), strings.HasPrefix(symbol, "NamedExec"):
+			return "database.write"
+		case symbol == "Close":
+			return "resource.release"
+		}
+	case "gorm.io/gorm":
+		switch symbol {
+		case "Find", "First", "Last", "Take", "Scan", "Pluck", "Count":
+			return "database.read"
+		case "Create", "Save", "Updates", "Update", "UpdateColumn", "UpdateColumns", "Delete", "Exec":
+			return "database.write"
+		case "Close":
+			return "resource.release"
+		}
+	case "github.com/redis/go-redis/v9":
+		switch symbol {
+		case "Get", "MGet", "HGet", "HGetAll", "SMembers", "Exists":
+			return "cache.read"
+		case "Set", "MSet", "HSet", "SAdd", "Del", "Delete", "Expire":
+			return "cache.write"
+		case "Close":
+			return "resource.release"
 		}
 	case "net/http":
 		switch symbol {
@@ -87,12 +116,18 @@ func classify(packagePath, symbol string) string {
 		}
 	case "os":
 		switch symbol {
-		case "Open", "OpenFile", "ReadFile":
+		case "Open", "ReadFile":
 			return "file.read"
 		case "Create", "WriteFile":
 			return "file.write"
 		case "Remove", "RemoveAll":
 			return "file.delete"
+		case "Close":
+			return "resource.release"
+		}
+	case "io":
+		if symbol == "Close" {
+			return "resource.release"
 		}
 	case "log", "log/slog":
 		switch symbol {
