@@ -1,0 +1,14 @@
+id: SEC-02
+title: Classified protected data updates require an earlier authorization call
+query: data.codepolicy.security.sec02.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete
