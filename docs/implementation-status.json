@@ -76,7 +76,7 @@
     {
       "id": "I08",
       "status": "in_progress",
-      "branch": "codex/i08-interprocedural-memory",
+      "branch": "codex/i08-call-transformations",
       "stacked_pull_requests": [
         34,
         35,
@@ -90,9 +90,10 @@
         45,
         46,
         47,
-        48
+        48,
+        49
       ],
-      "pull_request": 48
+      "pull_request": 49
     },
     {
       "id": "I09",
