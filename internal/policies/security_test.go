@@ -351,6 +351,122 @@ func Update(db *sql.DB, ctx context.Context) error {
 	}
 }
 
+func TestSEC05FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-05 policy is missing")
+	}
+	if _, err := rego.New(
+		rego.Query(policy.Manifest.Query),
+		rego.Module(policy.Path, policy.Module),
+		rego.Capabilities(ast.CapabilitiesForThisVersion()),
+	).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-05: %v", err)
+	}
+	tests := []struct {
+		name              string
+		body              string
+		classifyValidator bool
+		want              string
+	}{
+		{
+			name: "validated external value reaches database update",
+			body: `var validationFailure error
+func ValidateInput(input string) error { if input == "" { return validationFailure }; return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	if err := ValidateInput(input); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			classifyValidator: true,
+			want:              evaluator.StatusPass,
+		},
+		{
+			name: "external value reaches update without validation",
+			body: `func Update(input string, db *sql.DB, ctx context.Context) error {
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unchecked validation result is unknown",
+			body: `var validationFailure error
+func ValidateInput(input string) error { if input == "" { return validationFailure }; return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	_ = ValidateInput(input)
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			classifyValidator: true,
+			want:              evaluator.StatusUnknown,
+		},
+		{
+			name: "validation call checks a different value",
+			body: `var validationFailure error
+func ValidateInput(input string) error { if input == "" { return validationFailure }; return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	if err := ValidateInput("fixed"); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			classifyValidator: true,
+			want:              evaluator.StatusUnknown,
+		},
+		{
+			name: "unclassified preceding call is unknown",
+			body: `func Check(input string) error { return nil }
+func Update(input string, db *sql.DB, ctx context.Context) error {
+	if err := Check(input); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = ?", input)
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package updates\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
+			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
+				"values":   map[string]string{"external_input_validation_required": "true"},
+			}}
+			if test.classifyValidator {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "ValidateInput", "path": "internal/updates/updates.go"},
+					"values":   map[string]string{"security_role": "input_validator"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-05 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
 	t.Helper()
 	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
@@ -375,12 +491,14 @@ func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]
 func securityFlowDebug(system model.Model) string {
 	type summary struct {
 		AuthorizationCalls []model.Edge `json:"authorization_calls"`
+		ValidationCalls    []model.Edge `json:"validation_calls"`
 		Writes             []model.Node `json:"writes"`
 		RelevantNodes      []model.Node `json:"relevant_nodes"`
 		RelevantEdges      []model.Edge `json:"relevant_edges"`
 	}
 	out := summary{}
 	authorizationCallIDs := map[string]bool{}
+	validationCallIDs := map[string]bool{}
 	writeCallIDs := map[string]bool{}
 	for _, edge := range system.Edges {
 		if edge.Kind != "calls" {
@@ -391,6 +509,12 @@ func securityFlowDebug(system model.Model) string {
 			out.AuthorizationCalls = append(out.AuthorizationCalls, edge)
 			if id, ok := edge.Attributes["go"]["ssa_operation_id"].(string); ok {
 				authorizationCallIDs[id] = true
+			}
+		}
+		if target.Attributes["codepolicy"]["security_role"] == "input_validator" {
+			out.ValidationCalls = append(out.ValidationCalls, edge)
+			if id, ok := edge.Attributes["go"]["ssa_operation_id"].(string); ok {
+				validationCallIDs[id] = true
 			}
 		}
 	}
@@ -406,7 +530,7 @@ func securityFlowDebug(system model.Model) string {
 	}
 	for _, node := range system.Nodes {
 		kind, _ := node.Attributes["go"]["kind"].(string)
-		if authorizationCallIDs[node.Name] || writeCallIDs[node.Name] || kind == "ssa.BinOp" || kind == "ssa.If" {
+		if authorizationCallIDs[node.Name] || validationCallIDs[node.Name] || writeCallIDs[node.Name] || kind == "ssa.BinOp" || kind == "ssa.If" {
 			out.RelevantNodes = append(out.RelevantNodes, node)
 		}
 	}
@@ -414,9 +538,21 @@ func securityFlowDebug(system model.Model) string {
 		from, to := system.Nodes[edge.From], system.Nodes[edge.To]
 		fromKind, _ := from.Attributes["go"]["kind"].(string)
 		toKind, _ := to.Attributes["go"]["kind"].(string)
-		if authorizationCallIDs[from.Name] || writeCallIDs[from.Name] || writeCallIDs[to.Name] ||
+		if authorizationCallIDs[from.Name] || validationCallIDs[from.Name] || validationCallIDs[to.Name] ||
+			writeCallIDs[from.Name] || writeCallIDs[to.Name] ||
 			fromKind == "ssa.BinOp" || fromKind == "ssa.If" || toKind == "ssa.BinOp" || toKind == "ssa.If" {
 			out.RelevantEdges = append(out.RelevantEdges, edge)
+		}
+	}
+	relevantValueIDs := map[string]bool{}
+	for _, edge := range out.RelevantEdges {
+		relevantValueIDs[edge.From] = true
+		relevantValueIDs[edge.To] = true
+	}
+	for id := range relevantValueIDs {
+		node := system.Nodes[id]
+		if node.Kind == "language_specific.go_value" {
+			out.RelevantNodes = append(out.RelevantNodes, node)
 		}
 	}
 	encoded, _ := json.Marshal(out)
