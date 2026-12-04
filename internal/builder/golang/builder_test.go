@@ -795,6 +795,16 @@ func TestBuildProvesResourceReleaseOnAllExitPaths(t *testing.T) {
 			wantUnresolved: 2,
 		},
 		{
+			name:           "Goexit before direct close",
+			source:         `package app; import ("os"; "runtime"); func Run(path string) { file, _ := os.Open(path); runtime.Goexit(); _ = file.Close() }`,
+			wantUnresolved: 2,
+		},
+		{
+			name:          "deferred close runs during Goexit",
+			source:        `package app; import ("os"; "runtime"); func Run(path string) { file, _ := os.Open(path); defer file.Close(); runtime.Goexit() }`,
+			wantGuarantee: true,
+		},
+		{
 			name:           "early return bypasses close",
 			source:         `package app; import "os"; func Run(path string) { file, _ := os.Open(path); if path == "" { return }; _ = file.Close() }`,
 			wantUnresolved: 2,

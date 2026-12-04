@@ -84,7 +84,8 @@ and paths that return without an outcome remain unproven. The attribute means
 an outcome is attempted or registered; it does not assert that commit succeeds.
 If `os.Exit` or `syscall.Exit` is reachable after a deferred outcome
 registration, the analyzer leaves the outcome unproven because process exit
-does not run deferred calls.
+does not run deferred calls. `runtime.Goexit` is treated as non-returning, but
+its registered rollback defer is considered to run.
 For a repository, `transaction_state` remains partial while any relevant
 operation is unproven; its unresolved count excludes operations covered by this
 same-function successful-path proof.
@@ -115,7 +116,9 @@ recovery and runtime behavior are modeled. Direct releases before `os.Exit` are
 counted as attempts; a process exit reachable after a defer registration keeps
 that pair unresolved because the defer will not run. The selected process exit
 set includes `os.Exit`, `syscall.Exit`, and `log.Fatal*` calls. Cross-function
-pairs remain linked by identity but do not receive this guarantee. `TryLock` and
+pairs remain linked by identity but do not receive this guarantee. The CFG
+treats `runtime.Goexit` as a non-returning call while retaining the Go rule that
+registered defers run during Goexit. `TryLock` and
 `TryRLock` are not inferred because their acquisition depends on the returned
 boolean.
 

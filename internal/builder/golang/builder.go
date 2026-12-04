@@ -885,9 +885,15 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 		terminals[release.ssaID] = true
 	}
 	processExitNodes := map[string]bool{}
+	nonReturningNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
-			processExitNodes[call.SSAOperationID] = true
+		if call.Caller == functionID && call.SSAOperationID != "" {
+			if isProcessExitTarget(call.Target) {
+				processExitNodes[call.SSAOperationID] = true
+			}
+			if isNonReturningTarget(call.Target) {
+				nonReturningNodes[call.SSAOperationID] = true
+			}
 		}
 	}
 
@@ -935,7 +941,7 @@ func handleReleaseSitesOnAllReturns(acquisition handleOperationNode, releases []
 		case 2:
 			return true
 		}
-		if processExitNodes[node] {
+		if nonReturningNodes[node] {
 			state[node] = 3
 			return false
 		}
@@ -985,6 +991,10 @@ func isProcessExitTarget(target string) bool {
 		return true
 	}
 	return strings.HasPrefix(target, "log.Fatal") || strings.HasPrefix(target, "log.(*Logger).Fatal")
+}
+
+func isNonReturningTarget(target string) bool {
+	return isProcessExitTarget(target) || target == "runtime.Goexit"
 }
 
 func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {
@@ -1092,9 +1102,15 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 		}
 	}
 	processExitNodes := map[string]bool{}
+	nonReturningNodes := map[string]bool{}
 	for _, call := range calls {
-		if call.Caller == functionID && isProcessExitTarget(call.Target) && call.SSAOperationID != "" {
-			processExitNodes[call.SSAOperationID] = true
+		if call.Caller == functionID && call.SSAOperationID != "" {
+			if isProcessExitTarget(call.Target) {
+				processExitNodes[call.SSAOperationID] = true
+			}
+			if isNonReturningTarget(call.Target) {
+				nonReturningNodes[call.SSAOperationID] = true
+			}
 		}
 	}
 	for _, outcome := range outcomes {
@@ -1114,7 +1130,7 @@ func transactionOutcomeAttemptedOnAllSuccessPaths(acquisition handleOperationNod
 		if state[node] == 2 {
 			return true
 		}
-		if processExitNodes[node] {
+		if nonReturningNodes[node] {
 			state[node] = 3
 			return false
 		}
