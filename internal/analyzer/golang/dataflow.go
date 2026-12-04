@@ -294,9 +294,9 @@ func addSSAValueTransformation(graph *DataFlowGraph, instruction ssa.Instruction
 	}
 }
 
-// localFieldCellIDs identifies fields reached through function-local stack
-// allocation sites, including pointers stored in local pointer slots and merged
-// by SSA phi nodes. It refuses global, parameter, and unknown roots.
+// localFieldCellIDs identifies fields reached through local allocations,
+// parameters, pointers stored in local pointer slots, and SSA phi nodes. Static
+// pointer arguments are linked to caller allocations when both sides are known.
 func localFieldCellIDs(functionID string, address ssa.Value, valueIDs map[ssa.Value]string, aliases map[ssa.Value][]ssa.Value) []string {
 	switch address := address.(type) {
 	case *ssa.FieldAddr:
