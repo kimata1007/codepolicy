@@ -218,6 +218,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
 	var handleOperationNodes []handleOperationNode
+	type outboundRequest struct {
+		node, source, method, path, resolution, evidenceID string
+	}
+	var outboundRequests []outboundRequest
 	for _, operation := range semanticOperations {
 		caller := symbolIDs[operation.Caller]
 		if caller == "" {
@@ -235,6 +239,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
 			if operation.Destination != "" {
 				codepolicyAttributes["destination"] = operation.Destination
+			}
+			if operation.Kind == "network.request" {
+				codepolicyAttributes["request_resolution"] = operation.RequestResolution
+				if operation.RequestMethod != "" {
+					codepolicyAttributes["request_method"] = operation.RequestMethod
+				}
+				if operation.RequestPath != "" {
+					codepolicyAttributes["request_path"] = operation.RequestPath
+				}
 			}
 		}
 		if operation.Kind == "reliability.timeout" {
@@ -262,9 +275,20 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 		})
+		if operation.Kind == "network.request" {
+			outboundRequests = append(outboundRequests, outboundRequest{
+				node: operationNode, source: source, method: operation.RequestMethod, path: operation.RequestPath,
+				resolution: operation.RequestResolution, evidenceID: evidenceID,
+			})
+		}
 	}
 
 	apiRouteUnresolved := 0
+	type apiRouteContract struct {
+		node, method, path, resolution string
+		evidenceID                     string
+	}
+	var apiRoutes []apiRouteContract
 	for _, call := range calls.Calls {
 		if call.RouteResolution == "" {
 			continue
@@ -307,9 +331,46 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		addRelatedFact("api.route", routeNode, "extracted", call.RouteResolution, source, related, []string{evidenceID}, map[string]map[string]any{
 			"codepolicy": attributes,
 		})
+		apiRoutes = append(apiRoutes, apiRouteContract{node: routeNode, method: call.RouteMethod, path: call.RoutePath, resolution: call.RouteResolution, evidenceID: evidenceID})
 		if call.RouteResolution != "exact" || call.RouteHandlerResolution != "exact" {
 			apiRouteUnresolved++
 		}
+	}
+	componentCommunicationUnresolved := 0
+	for _, request := range outboundRequests {
+		matches := make([]apiRouteContract, 0, 1)
+		if request.resolution == "exact" {
+			for _, route := range apiRoutes {
+				if route.resolution == "exact" && route.path == request.path && (route.method == request.method || route.method == "ANY") {
+					matches = append(matches, route)
+				}
+			}
+		}
+		resolution, reason := "unknown", "request_destination_or_api_contract_unresolved"
+		var related []string
+		if request.resolution == "exact" && len(matches) == 1 {
+			// Method and path identify a contract candidate, but this version has
+			// no declared server host-to-component mapping to prove the destination.
+			resolution, reason = "possible", "destination_service_unmapped"
+			related = append(related, matches[0].node)
+			addEdge("references", request.node, matches[0].node, "derived", resolution,
+				"http-contract-candidate:"+request.source, []string{request.evidenceID, matches[0].evidenceID},
+				map[string]map[string]any{"codepolicy": {"method": request.method, "path": request.path}})
+		} else if len(matches) > 1 {
+			reason = "ambiguous_api_contract"
+		} else if request.resolution == "exact" {
+			reason = "no_matching_api_contract"
+		}
+		attributes := map[string]any{"resolution": resolution, "reason": reason}
+		if request.method != "" {
+			attributes["method"] = request.method
+		}
+		if request.path != "" {
+			attributes["path"] = request.path
+		}
+		addRelatedFact("component.communication", request.node, "derived", resolution, request.source,
+			related, []string{request.evidenceID}, map[string]map[string]any{"codepolicy": attributes})
+		componentCommunicationUnresolved++
 	}
 	apiResponseUnresolved := 0
 	for _, call := range calls.Calls {
@@ -656,10 +717,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 	}
 	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
-	for _, feature := range []string{"component_communication", "classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
+	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
-	addCoverage("api_contracts", "partial", "api_contracts_partial", "only net/http Handle and HandleFunc routes and selected response status calls are currently extracted; other frameworks and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
+	addCoverage("component_communication", "partial", "component_communication_partial", "net/http request method and path can be compared with extracted routes, but hostname-to-component mapping, RPC frameworks, and indirect transport configuration remain unresolved", componentCommunicationUnresolved)
+	addCoverage("api_contracts", "partial", "api_contracts_partial", "net/http request method/path, Handle and HandleFunc routes, and selected response status calls are extracted; host mapping, other frameworks, and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved+componentCommunicationUnresolved)
 	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
 	addCoverage("transaction_state", "partial", "transaction_state_partial", "transaction identity and successful-path outcome attempts are proven only for supported same-function flows; cross-function outcomes, ambiguous error values, and unfinished paths remain unresolved", countUnprovenTransactionOperations(handleOperationNodes, provenTransactionOperations))
 	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock handles are paired; unsupported APIs, process exits, and paths without a proven release remain unresolved", countUnprovenResourceOperations(handleOperationNodes, provenResourceHandles))
