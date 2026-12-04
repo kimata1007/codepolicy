@@ -803,6 +803,51 @@ func TestBuildLeavesAmbiguousResourceAliasesUnlinked(t *testing.T) {
 	}
 }
 
+func TestBuildLinksTransactionOutcomesToUniqueBegin(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc Run(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; defer tx.Rollback(); return tx.Commit() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Build() returned an invalid model: %v", err)
+	}
+	subjects := make(map[string]string)
+	for _, fact := range got.Facts {
+		if strings.HasPrefix(fact.Kind, "transaction.") {
+			subjects[fact.Kind] = fact.Subject
+		}
+	}
+	for _, kind := range []string{"transaction.begin", "transaction.commit", "transaction.rollback"} {
+		if subjects[kind] == "" {
+			t.Fatalf("missing %s fact: %#v", kind, got.Facts)
+		}
+	}
+	for _, fact := range got.Facts {
+		if fact.Kind == "transaction.begin" && fact.Subject == subjects[fact.Kind] {
+			if !contains(fact.Related, subjects["transaction.commit"]) || !contains(fact.Related, subjects["transaction.rollback"]) {
+				t.Fatalf("transaction begin does not reference both outcomes: %#v", fact)
+			}
+		}
+		if (fact.Kind == "transaction.commit" || fact.Kind == "transaction.rollback") && !contains(fact.Related, subjects["transaction.begin"]) {
+			t.Fatalf("%s does not reference its begin: %#v", fact.Kind, fact)
+		}
+	}
+	if coverageStatusFor(got.Coverage, "transaction_state") != "partial" {
+		t.Fatalf("transaction-state coverage = %#v, want partial until control-flow outcome proof", got.Coverage)
+	}
+}
+
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
 	filename := filepath.Join(root, filepath.FromSlash(name))
