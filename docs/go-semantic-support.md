@@ -1,0 +1,38 @@
+# Go semantic operation coverage
+
+The Go semantic extractor classifies only statically resolved external symbols
+from the package and symbol list below. The call-site symbol and source
+location are retained as evidence. Calls outside this list remain unclassified;
+`semantic_operations` coverage stays `partial` and reports the count of
+unclassified external calls.
+
+| Package | Symbols | Operation fact |
+|---|---|---|
+| `database/sql` | `Query*`, `QueryRow*` | `database.read` |
+| `database/sql` | `Exec*` | `database.write` |
+| `database/sql` | `Close` | `resource.release` |
+| `github.com/jmoiron/sqlx` | `Query*`, `QueryRow*`, `Get`, `GetContext`, `Select`, `SelectContext` | `database.read` |
+| `github.com/jmoiron/sqlx` | `Exec*`, `NamedExec*` | `database.write` |
+| `gorm.io/gorm` | `Find`, `First`, `Last`, `Take`, `Scan`, `Pluck`, `Count` | `database.read` |
+| `gorm.io/gorm` | `Create`, `Save`, `Update*`, `Updates`, `Delete`, `Exec` | `database.write` |
+| `github.com/redis/go-redis/v9` | `Get`, `MGet`, `HGet`, `HGetAll`, `SMembers`, `Exists` | `cache.read` |
+| `github.com/redis/go-redis/v9` | `Set`, `MSet`, `HSet`, `SAdd`, `Del`, `Delete`, `Expire` | `cache.write` |
+| `net/http` | `Get`, `Head`, `Post`, `PostForm`, `Do`, `NewRequest*` | `network.request` |
+| `net` | `Dial*` | `network.connect` |
+| `net` | `Listen*` | `network.listen` |
+| `os` | `Open`, `ReadFile` | `file.read` |
+| `os` | `Create`, `WriteFile` | `file.write` |
+| `os` | `Remove`, `RemoveAll` | `file.delete` |
+| `os/exec` | `Command`, `CommandContext` | `process.exec` |
+| `log`, `log/slog` | `Print*`, `Fatal*`, `Panic*`, `Debug`, `Info`, `Warn`, `Error` | `log.write` |
+
+The target table deliberately omits operations whose behavior depends on
+runtime values or receiver state. `os.OpenFile` is not classified because its
+flags can select read, write, or create behavior. ORM raw SQL calls are not
+classified unless their symbol has an explicit operation rule. Cache and ORM
+rules are based on resolved package paths, not method names alone.
+
+Network operation facts currently record the resolved call symbol and source
+site. Destination extraction and classification are a separate I10 slice;
+until it is implemented, policies that require a specific destination must
+return `UNKNOWN` when that fact is unavailable.
