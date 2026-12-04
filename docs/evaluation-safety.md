@@ -18,14 +18,16 @@ and error class; raw policy source and model values are not copied into the
 error result.
 
 The optional `EvaluateIsolated` API starts one `codepolicy-eval-worker` process
-per policy. The worker applies a hard operating-system memory limit before
-reading the request: 512 MiB by default, configurable from 128 MiB through
-2 GiB. Unix workers use `RLIMIT_DATA`; Windows workers use a Job Object process
-memory limit. If the OS cannot apply the limit, the worker exits and evaluation
-returns ERROR. Go's runtime memory limit is set below the OS ceiling as an
-additional guard. The parent bounds request and response sizes, kills the
-worker when the evaluation deadline expires, discards worker stderr, and
-returns sanitized errors.
+per policy. Its default memory budget is 512 MiB, configurable from 128 MiB
+through 2 GiB. Unix workers set and verify `RLIMIT_DATA`; macOS applies that
+limit before starting the Go runtime. Windows workers use a Job Object process
+memory limit. Go's runtime memory limit is set to 75% of the configured budget
+to trigger collection before reaching the OS limit. The runtime limit is a
+managed-heap target; `RLIMIT_DATA` limits the process data segment, while the
+Windows Job Object limits process memory. If the platform limit cannot be
+applied, the worker exits and evaluation returns ERROR. The parent bounds
+request and response sizes, kills the worker when the evaluation deadline
+expires, discards worker stderr, and returns sanitized errors.
 
 The worker is an explicit API at this stage; the CLI integration belongs to
 I16. I15 remains in progress until remaining dependency-access controls are
