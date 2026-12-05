@@ -262,14 +262,6 @@ func TestDATA05FromGoSource(t *testing.T) {
 				"values":   map[string]string{"sensitive_storage_input": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
-			if test.want == evaluator.StatusPass && test.stores {
-				t.Logf("DATA-05 pass fixture facts: %#v", system.Facts)
-				for _, edge := range system.Edges {
-					if edge.Kind == "flows_to" {
-						t.Logf("DATA-05 flow edge: %#v", edge)
-					}
-				}
-			}
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("DATA-05 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
