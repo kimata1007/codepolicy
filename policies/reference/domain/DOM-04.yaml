@@ -1,0 +1,14 @@
+id: DOM-04
+title: Require idempotency checks for payment state changes
+query: data.codepolicy.domain.dom04.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete
