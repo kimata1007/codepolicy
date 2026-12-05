@@ -103,3 +103,56 @@ func TestDOM02FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM03FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil { t.Fatalf("LoadDirectory() error = %v", err) }
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-03" { policy = candidate }
+	}
+	if policy.Manifest.ID == "" { t.Fatal("DOM-03 policy is missing") }
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-03: %v", err)
+	}
+	tests := []struct { name, source, want string }{
+		{
+			name: "successful error validation dominates state update",
+			source: "package domain\nimport \"errors\"\ntype Account struct { balance int64 }\nfunc (a *Account) Validate(value int64) error { if value < 0 { return errors.New(\"negative\") }; return nil }\nfunc (a *Account) SetBalance(value int64) error { if err := a.Validate(value); err != nil { return err }; a.balance = value; return nil }",
+			want: evaluator.StatusPass,
+		},
+		{
+			name: "state update without validation fails",
+			source: "package domain\ntype Account struct { balance int64 }\nfunc (a *Account) SetBalance(value int64) error { a.balance = value; return nil }",
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "boolean validation success is unknown",
+			source: "package domain\nimport \"errors\"\ntype Account struct { balance int64 }\nfunc (a *Account) Validate(value int64) bool { return value >= 0 }\nfunc (a *Account) SetBalance(value int64) error { if !a.Validate(value) { return errors.New(\"negative\") }; a.balance = value; return nil }",
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/domain/account.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "type", "name": "Account", "path": "internal/domain/account.go"},
+				"values": map[string]string{
+					"domain_state_type": "true",
+					"domain_state_change_methods": "SetBalance",
+					"domain_state_validation_methods": "Validate",
+				},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-03 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}

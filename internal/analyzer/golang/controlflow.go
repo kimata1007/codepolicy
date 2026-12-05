@@ -115,6 +115,7 @@ func BuildControlFlow(analysis Analysis, calls CallGraph) ControlFlowGraph {
 		}
 	}
 	appendSSAControlFlow(&result, calls)
+	appendSSADominatorEdges(&result, calls)
 	sort.Slice(result.Functions, func(i, j int) bool { return result.Functions[i].ID < result.Functions[j].ID })
 	sort.Slice(result.Blocks, func(i, j int) bool { return result.Blocks[i].ID < result.Blocks[j].ID })
 	sort.Slice(result.Edges, func(i, j int) bool {
@@ -885,4 +886,143 @@ func containsAction(actions []string, target string) bool {
 		}
 	}
 	return false
+}
+
+const maxControlFlowDominanceEdges = 200000
+
+func appendSSADominatorEdges(result *ControlFlowGraph, calls CallGraph) {
+	created := 0
+	for _, function := range calls.ssaFunctions {
+		if len(function.Blocks) == 0 {
+			continue
+		}
+		entry := function.Blocks[0].Index
+		blocks := make(map[int]ssaBlockFlow, len(function.Blocks))
+		predecessors := make(map[int][]int, len(function.Blocks))
+		for _, block := range function.Blocks {
+			blocks[block.Index] = block
+			for _, successor := range block.Successors {
+				predecessors[successor] = append(predecessors[successor], block.Index)
+			}
+		}
+		reachable := map[int]bool{entry: true}
+		queue := []int{entry}
+		for len(queue) > 0 {
+			current := queue[0]
+			queue = queue[1:]
+			for _, successor := range blocks[current].Successors {
+				if !reachable[successor] {
+					reachable[successor] = true
+					queue = append(queue, successor)
+				}
+			}
+		}
+		all := make(map[int]bool, len(reachable))
+		for index := range reachable {
+			all[index] = true
+		}
+		dominators := make(map[int]map[int]bool, len(reachable))
+		for index := range reachable {
+			if index == entry {
+				dominators[index] = map[int]bool{entry: true}
+			} else {
+				copy := make(map[int]bool, len(all))
+				for candidate := range all {
+					copy[candidate] = true
+				}
+				dominators[index] = copy
+			}
+		}
+		changed := true
+		for changed {
+			changed = false
+			for _, block := range function.Blocks {
+				index := block.Index
+				if index == entry || !reachable[index] {
+					continue
+				}
+				var next map[int]bool
+				for _, predecessor := range predecessors[index] {
+					if !reachable[predecessor] {
+						continue
+					}
+					if next == nil {
+						next = make(map[int]bool, len(dominators[predecessor]))
+						for candidate := range dominators[predecessor] {
+							next[candidate] = true
+						}
+						continue
+					}
+					for candidate := range next {
+						if !dominators[predecessor][candidate] {
+							delete(next, candidate)
+						}
+					}
+				}
+				if next == nil {
+					next = map[int]bool{}
+				}
+				next[index] = true
+				if !sameBlockSet(next, dominators[index]) {
+					dominators[index] = next
+					changed = true
+				}
+			}
+		}
+		candidateBlocks := make(map[int]bool)
+		for _, block := range function.Blocks {
+			if !block.Branch || len(block.Successors) != 2 {
+				continue
+			}
+			for _, successor := range block.Successors {
+				candidateBlocks[successor] = true
+			}
+		}
+		for targetIndex, block := range blocks {
+			if !reachable[targetIndex] {
+				continue
+			}
+			for _, instruction := range block.Instructions {
+				if instruction.Kind != "Store" {
+					continue
+				}
+				for candidateIndex := range candidateBlocks {
+					if !dominators[targetIndex][candidateIndex] {
+						continue
+					}
+					candidate := blocks[candidateIndex]
+					firstIndex := -1
+					if len(candidate.Instructions) > 0 {
+						firstIndex = candidate.Instructions[0].Index
+					}
+					result.Edges = append(result.Edges, ControlFlowEdge{
+						From: fmt.Sprintf("%s#ssa:%d:%d", function.ID, candidateIndex, firstIndex),
+						To:   fmt.Sprintf("%s#ssa:%d:%d", function.ID, targetIndex, instruction.Index),
+						Kind: "dominates",
+					})
+					created++
+					if created > maxControlFlowDominanceEdges {
+						result.Coverage = "partial"
+						result.Diagnostics = append(result.Diagnostics, Diagnostic{
+							Code: "control_flow_dominance_limit",
+							Message: "the control-flow dominance relation exceeded its resource limit",
+						})
+						return
+					}
+				}
+			}
+		}
+	}
+}
+
+func sameBlockSet(left, right map[int]bool) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for value := range left {
+		if !right[value] {
+			return false
+		}
+	}
+	return true
 }

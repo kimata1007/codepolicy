@@ -537,8 +537,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if edge.Condition != "" {
 			attributes["go"]["control_flow_condition"] = edge.Condition
 		}
-		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, nil,
-			attributes)
+		edgeKind := "flows_to"
+		if edge.Kind == "dominates" {
+			edgeKind = "control_flow_dominates"
+		}
+		addEdge(edgeKind, from, to, "extracted", "exact", edge.Kind, nil, attributes)
 	}
 	dataFlowValueIDs := make(map[string]string, len(dataFlow.Values))
 	for _, value := range dataFlow.Values {
@@ -573,8 +576,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if block := controlFlowByID[edge.To]; block.File != "" && block.Line > 0 {
 			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", block.File, block.Line, 0))
 		}
+		goAttributes := map[string]any{"data_flow_kind": edge.Kind}
+		if edge.OperationID != "" {
+			goAttributes["ssa_operation_id"] = edge.OperationID
+		}
 		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, evidenceIDs,
-			map[string]map[string]any{"go": {"data_flow_kind": edge.Kind}})
+			map[string]map[string]any{"go": goAttributes})
 	}
 	resourceValues := make(map[string]goanalyzer.DataFlowValue, len(dataFlow.Values))
 	for _, value := range dataFlow.Values {
