@@ -290,8 +290,11 @@ function main() {
       };
       if (["express", "@types/express", "@types/express-serve-static-core"].includes(module) && /^(get|post|put|patch|delete|head|options|all)$/.test(name.toLowerCase()) && (node.arguments || []).length >= 2) {
         const routePath = node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : "";
-        const handlerSymbol = node.arguments[1] && ts.isIdentifier(node.arguments[1]) ? unwrapSymbol(checker.getSymbolAtLocation(node.arguments[1])) : null;
-        const handler = handlerSymbol ? functionIDsBySymbol.get(handlerSymbol) || "" : "";
+        const handlerNode = node.arguments[1];
+        const handlerSymbol = handlerNode && ts.isIdentifier(handlerNode) ? unwrapSymbol(checker.getSymbolAtLocation(handlerNode)) : null;
+        const handler = handlerNode && (ts.isArrowFunction(handlerNode) || ts.isFunctionExpression(handlerNode))
+          ? functionIDsByNode.get(handlerNode) || ""
+          : (handlerSymbol ? functionIDsBySymbol.get(handlerSymbol) || "" : "");
         return { kind: "api.route", module, symbol: name, request_method: name.toUpperCase(), request_resolution: routePath ? "exact" : "unknown", request_path: routePath, handler };
       }
       if (!module && ts.isIdentifier(node.expression) && node.expression.text === "fetch") return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };

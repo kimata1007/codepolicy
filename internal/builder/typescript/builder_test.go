@@ -35,7 +35,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	write("src/model.ts", "export interface User { id: string }\nexport function user(id: string): User { return { id } }\n")
 	write("src/pg.d.ts", "declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }\n")
 	write("src/express.d.ts", "declare module 'express' { export interface Router { get(path: string, handler: (request: unknown, response: unknown) => void): void } }\n")
-	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nimport type { Router } from 'express'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('https://api.example.test/health', { method: 'GET' }) }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\nexport function route(router: Router, handler: (request: unknown, response: unknown) => void): void { router.get('/health', handler) }\n")
+	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nimport type { Router } from 'express'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('https://api.example.test/health', { method: 'GET' }) }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\nexport function route(router: Router, handler: (request: unknown, response: unknown) => void): void { router.get('/health', handler); router.post('/users', (_request, _response) => {}) }\n")
 	repository, err := loader.Load(loader.Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 			hasDatabaseRead = len(item.EvidenceIDs) > 0
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "api.route" {
-			hasRoute = item.Attributes["codepolicy"]["method"] == "GET" && item.Attributes["codepolicy"]["path"] == "/health"
+			hasRoute = hasRoute || (item.Attributes["codepolicy"]["method"] == "POST" && item.Attributes["codepolicy"]["path"] == "/users")
 		}
 	}
 	for _, edge := range system.Edges {
