@@ -89,3 +89,6 @@ Fact の `subject` は意味を持つ node（通常は operation または funct
 ## 7. Schema と追加検証
 
 JSON Schema は型・必須フィールド・閉じたトップレベル形・各 record の形を検査する。I03 の Go validator はさらに参照整合性、全 ID の一意性、map key と `id` の一致、相対パスの root containment、重複 coverage、status/reason の条件、安定出力を検証する。Policy Evaluator は I03 の検証を通過したモデルだけを受け入れる。
+
+
+SEC-09 uses the `credential_literals` feature and the `security_role: "credential"` classification. Go extraction records source identity and location only; literal contents are deliberately omitted from the System Model and policy findings. Unclassified credential-like identifiers produce UNKNOWN for owner review.
