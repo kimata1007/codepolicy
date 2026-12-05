@@ -34,7 +34,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	write("tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 	write("src/model.ts", "export interface User { id: string }\nexport function user(id: string): User { return { id } }\n")
 	write("src/pg.d.ts", "declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }\n")
-	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('/health') }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\n")
+	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('https://api.example.test/health', { method: 'GET' }) }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\n")
 	repository, err := loader.Load(loader.Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -53,13 +53,14 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	if len(system.Metadata.Languages) != 1 || system.Metadata.Languages[0] != "typescript" {
 		t.Fatalf("languages = %v", system.Metadata.Languages)
 	}
-	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead bool
+	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination bool
 	for _, item := range system.Nodes {
 		if item.Name == "user" && item.Attributes["typescript"]["type"] != "" {
 			hasTypedDeclaration = true
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "network.request" {
 			hasNetworkOperation = len(item.EvidenceIDs) > 0 && item.Location != nil
+			hasSafeDestination = item.Attributes["codepolicy"]["destination"] == "api.example.test" && item.Attributes["codepolicy"]["request_method"] == "GET"
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "log.write" {
 			hasLogOperation = len(item.EvidenceIDs) > 0
@@ -87,8 +88,8 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 			hasUnknownCallFact = true
 		}
 	}
-	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead {
-		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t network operation=%t log operation=%t database read=%t", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead)
+	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead || !hasSafeDestination {
+		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t network operation=%t log operation=%t database read=%t safe destination=%t", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination)
 	}
 	coverage := map[string]string{}
 	for _, item := range system.Coverage {

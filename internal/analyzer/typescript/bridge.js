@@ -261,17 +261,44 @@ function main() {
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
       const literal = (value) => ts.isStringLiteralLike(value) ? value.text.trim().toLowerCase() : "";
-      if (!module && name === "fetch") return { kind: "network.request", module: "global", symbol: name };
+      const propertyLiteral = (object, key) => {
+        if (!object || !ts.isObjectLiteralExpression(object)) return "";
+        const property = object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === key);
+        return property && ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer) ? property.initializer.text : "";
+      };
+      const requestMetadata = () => {
+        const options = node.arguments && node.arguments[1];
+        const rawURL = node.arguments && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : propertyLiteral(options, "url");
+        const methodName = /^(get|post|put|patch|delete|head)$/.test(name.toLowerCase()) ? name.toUpperCase() : "";
+        const requestMethod = methodName || propertyLiteral(options, "method").toUpperCase();
+        let destination = "";
+        let destinationResolution = "unknown";
+        if (rawURL) {
+          try {
+            const parsed = new URL(rawURL);
+            if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+              destination = parsed.hostname.toLowerCase();
+              destinationResolution = "exact";
+            }
+          } catch (_) {}
+        }
+        return { destination, destination_resolution: destinationResolution, request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown" };
+      };
+      if (!module && name === "fetch") return { kind: "network.request", module: "global", symbol: name, ...requestMetadata() };
       if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") return { kind: "log.write", module: "global", symbol: `console.${name}` };
-      if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name };
+      if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name, ...requestMetadata() };
       if (["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(module)) {
-        if (/^(readFile|readFileSync|readdir|readdirSync|stat|statSync|open|openSync)$/.test(name)) return { kind: "file.read", module, symbol: name };
+        if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name };
+        if (/^(readFile|readFileSync|readdir|readdirSync|stat|statSync)$/.test(name)) return { kind: "file.read", module, symbol: name };
         if (/^(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream)$/.test(name)) return { kind: "file.write", module, symbol: name };
         if (/^(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)$/.test(name)) return { kind: "file.delete", module, symbol: name };
       }
       if (["node:child_process", "child_process"].includes(module) && /^(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)$/.test(name)) return { kind: "process.exec", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
         const sql = node.arguments && node.arguments.length ? literal(node.arguments[0]) : "";
+        if (/^(begin|start transaction)\\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
+        if (/^commit\\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
+        if (/^rollback\\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
         const operation = /^(select|show|describe|explain)\\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\\b/.test(sql) ? "database.write" : "database.query";
         return { kind: operation, module, symbol: name };
       }
@@ -282,6 +309,10 @@ function main() {
       if (["redis", "ioredis", "@redis/client"].includes(baseModule)) {
         if (/^(get|mget|hget|hgetall|smembers|exists)$/.test(name.toLowerCase())) return { kind: "cache.read", module, symbol: name };
         if (/^(set|mset|hset|sadd|del|unlink|expire)$/.test(name.toLowerCase())) return { kind: "cache.write", module, symbol: name };
+      }
+      if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "AbortSignal" && name === "timeout") {
+        const milliseconds = node.arguments && node.arguments[0] && ts.isNumericLiteral(node.arguments[0]) ? Number(node.arguments[0].text) : NaN;
+        return { kind: "reliability.timeout", module: "global", symbol: "AbortSignal.timeout", duration_ns: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? milliseconds * 1000000 : 0, duration_resolution: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? "exact" : "unknown" };
       }
       if (["console", "winston", "pino", "bunyan", "@opentelemetry/api"].some((candidate) => module === candidate || module.startsWith(`${candidate}/`)) && /^(debug|info|warn|error|log|trace)$/.test(name.toLowerCase())) return { kind: module.includes("opentelemetry") ? "observability.trace" : "log.write", module, symbol: name };
       return null;

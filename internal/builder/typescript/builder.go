@@ -209,6 +209,22 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.operation", operation.File, operation.Line, operation.Column)
 		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
+		if strings.HasPrefix(operation.Kind, "network.") {
+			attributes["destination_resolution"] = operation.DestinationResolution
+			attributes["request_resolution"] = operation.RequestResolution
+			if operation.Destination != "" {
+				attributes["destination"] = operation.Destination
+			}
+			if operation.RequestMethod != "" {
+				attributes["request_method"] = operation.RequestMethod
+			}
+		}
+		if operation.Kind == "reliability.timeout" {
+			attributes["duration_resolution"] = operation.DurationResolution
+			if operation.DurationResolution == "exact" {
+				attributes["duration_ns"] = operation.DurationNanos
+			}
+		}
 		id, _ := model.StableID("node", "typescript", "operation", operation.Kind, site)
 		operationNode := id
 		result.Nodes[operationNode] = model.Node{ID: operationNode, Kind: "operation", Name: operation.Kind, Language: "typescript", Location: location, Attributes: map[string]map[string]any{"codepolicy": attributes, "typescript": {"caller": operation.Caller, "resolution": operation.Resolution}}, EvidenceIDs: []string{evidence}}
@@ -254,6 +270,14 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			if !semanticOperationSites[site] {
 				semanticUnknown++
 			}
+		}
+	}
+	for _, operation := range analysis.SemanticOperations {
+		if strings.HasPrefix(operation.Kind, "network.") && (operation.DestinationResolution != "exact" || operation.RequestResolution != "exact") {
+			semanticUnknown++
+		}
+		if operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact" {
+			semanticUnknown++
 		}
 	}
 	semanticStatus, semanticReason := "complete", ""

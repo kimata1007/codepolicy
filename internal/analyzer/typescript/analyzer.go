@@ -140,15 +140,21 @@ type DataFlowEdge struct {
 
 // SemanticOperation is a conservatively recognized library or runtime effect.
 type SemanticOperation struct {
-	Kind       string `json:"kind"`
-	Caller     string `json:"caller"`
-	Target     string `json:"target"`
-	Module     string `json:"module"`
-	Symbol     string `json:"symbol"`
-	Resolution string `json:"resolution"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Column     int    `json:"column"`
+	Kind                  string `json:"kind"`
+	Caller                string `json:"caller"`
+	Target                string `json:"target"`
+	Module                string `json:"module"`
+	Symbol                string `json:"symbol"`
+	Resolution            string `json:"resolution"`
+	Destination           string `json:"destination"`
+	DestinationResolution string `json:"destination_resolution"`
+	RequestMethod         string `json:"request_method"`
+	RequestResolution     string `json:"request_resolution"`
+	DurationNanos         int64  `json:"duration_ns"`
+	DurationResolution    string `json:"duration_resolution"`
+	File                  string `json:"file"`
+	Line                  int    `json:"line"`
+	Column                int    `json:"column"`
 }
 
 type bridgeRequest struct {
