@@ -863,7 +863,7 @@ func mergeCalls(existing, added []Call) []Call {
 	responseBodies := make(map[string]string)
 	for _, call := range existing {
 		if call.ResponseBodyResolution != "" {
-			responseBodies[callSiteKey(call)] = call.ResponseBodyResolution
+			responseBodies[responseBodyCallKey(call)] = call.ResponseBodyResolution
 		}
 	}
 	seen := make(map[string]int, len(existing)+len(added))
@@ -876,7 +876,7 @@ func mergeCalls(existing, added []Call) []Call {
 	}
 	for _, call := range added {
 		if call.ResponseBodyResolution == "" {
-			call.ResponseBodyResolution = responseBodies[callSiteKey(call)]
+			call.ResponseBodyResolution = responseBodies[responseBodyCallKey(call)]
 		}
 		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
 			if existing[index].SSAOperationID == "" {
@@ -907,6 +907,11 @@ func deferredCallLineKey(call Call) string {
 
 func callKey(call Call) string {
 	return fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target)
+}
+
+func responseBodyCallKey(call Call) string {
+	_, symbol := splitQualifiedTarget(call.Target)
+	return fmt.Sprintf("%s:%d:%s:%s", call.File, call.Line, call.Caller, symbol)
 }
 
 func discardResolvedUnknownCalls(calls []Call) []Call {
