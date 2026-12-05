@@ -41,16 +41,16 @@ func TestDATA01FromGoSource(t *testing.T) {
 			want: evaluator.StatusPass,
 		},
 		{
-			name: "personal data parameter is logged directly",
-			body: "func Handle(email string) { slog.Info(\"contact\", \"email\", email) }",
+			name:             "personal data parameter is logged directly",
+			body:             "func Handle(email string) { slog.Info(\"contact\", \"email\", email) }",
 			logsPersonalData: true,
-			want: evaluator.StatusFail,
+			want:             evaluator.StatusFail,
 		},
 		{
-			name: "aliased personal data logging is unknown",
-			body: "func Handle(email string) { value := email; slog.Info(\"contact\", \"email\", value) }",
+			name:             "aliased personal data logging is unknown",
+			body:             "func Handle(email string) { value := email; slog.Info(\"contact\", \"email\", value) }",
 			logsPersonalData: true,
-			want: evaluator.StatusUnknown,
+			want:             evaluator.StatusUnknown,
 		},
 	}
 	for _, test := range tests {
@@ -64,7 +64,7 @@ func TestDATA01FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/contacts/contacts.go", "package contacts\n"+imports+test.body+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/contacts/contacts.go"},
-				"values": map[string]string{"personal_data_input": "true"},
+				"values":   map[string]string{"personal_data_input": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
