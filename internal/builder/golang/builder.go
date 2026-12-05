@@ -293,7 +293,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 	}
 
-		tlsConfigurations := goanalyzer.ExtractTLSVerificationConfigurations(analysis)
+	tlsConfigurations := goanalyzer.ExtractTLSVerificationConfigurations(analysis)
 	for _, configuration := range tlsConfigurations {
 		caller := symbolIDs[configuration.Function]
 		if caller == "" && configuration.Function != "" {
@@ -304,8 +304,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		evidenceID := addEvidence("source.security_configuration", "go.tls_config", configuration.File, configuration.Line, configuration.Column)
 		location := &model.Location{Path: configuration.File, StartLine: configuration.Line, StartColumn: configuration.Column}
 		attributes := map[string]any{
-			"setting": "tls_certificate_verification",
-			"enabled": configuration.Enabled,
+			"setting":    "tls_certificate_verification",
+			"enabled":    configuration.Enabled,
 			"resolution": configuration.Resolution,
 		}
 		certainty := configuration.Resolution

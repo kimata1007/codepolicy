@@ -589,12 +589,22 @@ func TestSEC06FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
 	policies, err := manifest.LoadDirectory(policyDir)
-	if err != nil { t.Fatalf("LoadDirectory() error = %v", err) }
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
 	var policy manifest.Policy
-	for _, candidate := range policies { if candidate.Manifest.ID == "SEC-06" { policy = candidate } }
-	if policy.Manifest.ID == "" { t.Fatal("SEC-06 policy is missing") }
-	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil { t.Fatalf("compile SEC-06: %v", err) }
-	tests := []struct { name, body, want string }{
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-06 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-06: %v", err)
+	}
+	tests := []struct{ name, body, want string }{
 		{name: "certificate verification remains enabled", body: "func Update() *tls.Config { return &tls.Config{InsecureSkipVerify: false} }", want: evaluator.StatusPass},
 		{name: "certificate verification is disabled", body: "func Update() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }", want: evaluator.StatusFail},
 		{name: "dynamic certificate verification setting is unknown", body: "func Update(enabled bool) *tls.Config { return &tls.Config{InsecureSkipVerify: enabled} }", want: evaluator.StatusUnknown},
@@ -607,7 +617,9 @@ func TestSEC06FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/updates/updates.go", "package updates\nimport \"crypto/tls\"\n"+test.body+"\n")
 			system := analyzeSecuritySource(t, root, nil)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
-			if result.Status != test.want { t.Fatalf("SEC-06 from source = %s, want %s; result: %#v", result.Status, test.want, result) }
+			if result.Status != test.want {
+				t.Fatalf("SEC-06 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
 			assertSecurityResultEvidence(t, result)
 		})
 	}
