@@ -104,9 +104,7 @@ unresolved_validation := [finding |
 	writer := writer_for(function_id)
 	approved_method(object.get(object.get(state.attributes, "codepolicy", {}), "domain_state_change_methods", ""), writer.name)
 	store_operation := object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "")
-	store_operation == ""
-		or not validation_call_exists(writer.id, validation_methods)
-		or (validation_call_exists(writer.id, validation_methods) and not validation_guard_exists(writer.id, validation_methods))
+	(store_operation == "" or not validation_call_exists(writer.id, validation_methods) or (validation_call_exists(writer.id, validation_methods) and not validation_guard_exists(writer.id, validation_methods)))
 	finding := {"message": "validation success cannot be established for the state update", "subject": field.id, "related": [state.id, writer.id], "reason": "the Go slice requires a resolved error-returning validation method and an error-nil control-flow guard", "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
