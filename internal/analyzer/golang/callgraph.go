@@ -936,13 +936,13 @@ func mergeCalls(existing, added []Call) []Call {
 	for _, call := range added {
 		if call.SSAOperationID != "" && call.Interface != "" {
 			bestIndex, bestDistance := -1, int(^uint(0)>>1)
-			_, addedMethod := splitTarget(call.Target)
+			addedMethod := callMethodName(call.Target)
 			for index, existingCall := range existing {
 				if existingCall.Interface == "" || existingCall.File != call.File ||
 					existingCall.Line != call.Line || existingCall.Caller != call.Caller {
 					continue
 				}
-				_, existingMethod := splitTarget(existingCall.Target)
+				existingMethod := callMethodName(existingCall.Target)
 				if existingMethod != addedMethod {
 					continue
 				}
@@ -1006,6 +1006,13 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	return existing
+}
+
+func callMethodName(target string) string {
+	if index := strings.LastIndexByte(target, '.'); index >= 0 {
+		return target[index+1:]
+	}
+	return target
 }
 
 func deferredCallLineKey(call Call) string {
