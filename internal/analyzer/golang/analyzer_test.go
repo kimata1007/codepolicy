@@ -1506,16 +1506,16 @@ func TestExtractTLSVerificationConfigurations(t *testing.T) {
 		name := strings.TrimPrefix(configuration.Function, "app.go:")
 		got[name] = configuration
 	}
-	if !got["3:function:Unsafe"].Enabled || got["2:function:Unsafe"].Resolution != "exact" {
+	if !got["3:function:Unsafe"].Enabled || got["3:function:Unsafe"].Resolution != "exact" {
 		t.Fatalf("unsafe TLS configuration=%#v", got)
 	}
-	if got["4:function:Safe"].Enabled || got["3:function:Safe"].Resolution != "exact" {
+	if got["4:function:Safe"].Enabled || got["4:function:Safe"].Resolution != "exact" {
 		t.Fatalf("safe TLS configuration=%#v", got)
 	}
 	if got["5:function:Dynamic"].Resolution != "unknown" {
 		t.Fatalf("dynamic TLS configuration=%#v", got)
 	}
-	if !got["6:function:Assigned"].Enabled || got["5:function:Assigned"].Resolution != "exact" {
+	if !got["6:function:Assigned"].Enabled || got["6:function:Assigned"].Resolution != "exact" {
 		t.Fatalf("assigned TLS configuration=%#v", got)
 	}
 }

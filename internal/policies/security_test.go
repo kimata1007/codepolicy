@@ -615,7 +615,7 @@ func TestSEC06FromGoSource(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "internal/updates/updates.go", "package updates\nimport \"crypto/tls\"\n"+test.body+"\n")
-			system := analyzeSecuritySource(t, root, nil)
+			system := analyzeSecuritySource(t, root, []map[string]any{})
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("SEC-06 from source = %s, want %s; result: %#v", result.Status, test.want, result)
