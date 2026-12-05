@@ -31,7 +31,7 @@ var (
 var featureSet = stringSet{
 	"source_files": true, "syntax": true, "types": true, "symbols": true,
 	"dependencies": true, "call_graph": true, "control_flow": true,
-	"data_flow": true, "semantic_operations": true,
+	"data_flow": true, "semantic_operations": true, "security_configuration": true, "credential_literals": true,
 	"component_communication": true, "transaction_state": true,
 	"resource_state": true, "classifications": true, "api_contracts": true,
 	"security_flows": true, "privacy_flows": true, "reliability": true,
