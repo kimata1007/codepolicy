@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -145,6 +146,61 @@ func TestArchitectureReferencePoliciesFromGoSource(t *testing.T) {
 			result := evaluator.EvaluateWithLimits(context.Background(), arch01, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("ARCH-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestArchitectureReferencePoliciesFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch01 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-01" {
+			arch01 = policy
+		}
+	}
+	if arch01.Manifest.ID == "" {
+		t.Fatal("ARCH-01 policy is missing")
+	}
+	for _, test := range []struct {
+		name       string
+		target     string
+		classifyTo string
+		want       string
+	}{
+		{name: "allowed application dependency", target: "application", classifyTo: "application", want: evaluator.StatusPass},
+		{name: "forbidden persistence dependency", target: "persistence", classifyTo: "persistence", want: evaluator.StatusFail},
+		{name: "unclassified dependency target", target: "unclassified", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/domain.ts", `import "./`+test.target+`";
+export function runDomain() {}`)
+			writeReferenceSource(t, root, "src/"+test.target+".ts", "export const value = 1;\n")
+			declarations := []map[string]any{
+				{"selector": map[string]string{"kind": "file", "name": "src/domain.ts", "path": "src/domain.ts"}, "values": map[string]string{"layer": "domain"}},
+			}
+			if test.classifyTo != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "file", "name": "src/" + test.target + ".ts", "path": "src/" + test.target + ".ts"},
+					"values":   map[string]string{"layer": test.classifyTo},
+				})
+			}
+			result := evaluateArchitectureSource(t, arch01, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 		})
 	}
