@@ -381,7 +381,6 @@ func TestDOM06FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestDOM07FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
