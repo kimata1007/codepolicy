@@ -249,7 +249,7 @@ func TestDATA05FromGoSource(t *testing.T) {
 	}{
 		{name: "sensitive data is not stored", source: "func Store(data []byte) { _ = data }", want: evaluator.StatusPass},
 		{name: "plaintext is stored directly", source: "func Store(data []byte) error { return os.WriteFile(\"data.bin\", data, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusFail},
-		{name: "classified value is encrypted with AEAD before storage", source: "func Store(aead cipher.AEAD, nonce, data []byte) error { encrypted := aead.Seal(nil, nonce, data, nil); return os.WriteFile(\"data.bin\", encrypted, 0600) }", imports: "import (\"crypto/cipher\"; \"os\")\n", stores: true, want: evaluator.StatusPass},
+		{name: "classified value is encrypted with AEAD before storage", source: "func Store(aead cipher.AEAD, nonce, data []byte) error {\n encrypted := aead.Seal(nil, nonce, data, nil)\n return os.WriteFile(\"data.bin\", encrypted, 0600)\n}", imports: "import (\"crypto/cipher\"; \"os\")\n", stores: true, want: evaluator.StatusPass},
 		{name: "transformed value storage is not proven", source: "func Store(data []byte) error { transformed := append([]byte(nil), data...); return os.WriteFile(\"data.bin\", transformed, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
