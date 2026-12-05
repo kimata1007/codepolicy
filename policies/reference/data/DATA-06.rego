@@ -19,10 +19,10 @@ violations := [finding |
 	some package_edge in input.edges
 	package_edge.kind == "contains"
 	package_edge.to == owner.id
-	package := input.nodes[package_edge.from]
-	object.get(object.get(package.attributes, "codepolicy", {}), "component", "") != ""
-	object.get(object.get(package.attributes, "codepolicy", {}), "sensitive_data_access_allowed", "false") != "true"
-	finding := {"message": "sensitive data access occurs outside an allowed component", "subject": operation.id, "related": [owner.id, package.id], "evidence": fact.evidence_ids}
+	component_package := input.nodes[package_edge.from]
+	object.get(object.get(component_package.attributes, "codepolicy", {}), "component", "") != ""
+	object.get(object.get(component_package.attributes, "codepolicy", {}), "sensitive_data_access_allowed", "false") != "true"
+	finding := {"message": "sensitive data access occurs outside an allowed component", "subject": operation.id, "related": [owner.id, component_package.id], "evidence": fact.evidence_ids}
 ]
 
 unknowns := [finding |
@@ -50,6 +50,6 @@ has_classified_component(owner) if {
 	some package_edge in input.edges
 	package_edge.kind == "contains"
 	package_edge.to == owner.id
-	package := input.nodes[package_edge.from]
-	object.get(object.get(package.attributes, "codepolicy", {}), "component", "") != ""
+	component_package := input.nodes[package_edge.from]
+	object.get(object.get(component_package.attributes, "codepolicy", {}), "component", "") != ""
 }
