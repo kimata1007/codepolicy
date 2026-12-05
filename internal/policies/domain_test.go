@@ -497,7 +497,6 @@ func TestDOM08FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestDOM09FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
@@ -521,21 +520,21 @@ func TestDOM09FromGoSource(t *testing.T) {
 		name, source, factoryMethods, want string
 	}{
 		{
-			name: "designated factory owns object construction",
-			source: "package domain\ntype Refund struct { Amount int }\nfunc NewRefund() *Refund { return &Refund{} }\nfunc Process() { _ = NewRefund() }",
+			name:           "designated factory owns object construction",
+			source:         "package domain\ntype Refund struct { Amount int }\nfunc NewRefund() *Refund { return &Refund{} }\nfunc Process() { _ = NewRefund() }",
 			factoryMethods: "example.test/app/internal/domain.NewRefund",
-			want: evaluator.StatusPass,
+			want:           evaluator.StatusPass,
 		},
 		{
-			name: "direct construction outside the factory fails",
-			source: "package domain\ntype Refund struct { Amount int }\nfunc NewRefund() *Refund { return &Refund{} }\nfunc Process() { _ = &Refund{} }",
+			name:           "direct construction outside the factory fails",
+			source:         "package domain\ntype Refund struct { Amount int }\nfunc NewRefund() *Refund { return &Refund{} }\nfunc Process() { _ = &Refund{} }",
 			factoryMethods: "example.test/app/internal/domain.NewRefund",
-			want: evaluator.StatusFail,
+			want:           evaluator.StatusFail,
 		},
 		{
-			name: "missing factory declaration is unknown",
+			name:   "missing factory declaration is unknown",
 			source: "package domain\ntype Refund struct { Amount int }\nfunc Process() { _ = &Refund{} }",
-			want: evaluator.StatusUnknown,
+			want:   evaluator.StatusUnknown,
 		},
 	}
 	for _, test := range tests {
@@ -549,7 +548,7 @@ func TestDOM09FromGoSource(t *testing.T) {
 			}
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "type", "name": "Refund", "path": "internal/domain/refund.go"},
-				"values": values,
+				"values":   values,
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
