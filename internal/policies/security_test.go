@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
+	"runtime"\n\t"strconv"
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/cli"
@@ -625,6 +625,35 @@ func TestSEC06FromGoSource(t *testing.T) {
 			if result.Status != test.want {
 				t.Fatalf("SEC-06 from source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestSEC07FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil { t.Fatalf("LoadDirectory() error = %v", err) }
+	var policy manifest.Policy
+	for _, candidate := range policies { if candidate.Manifest.ID == "SEC-07" { policy = candidate } }
+	if policy.Manifest.ID == "" { t.Fatal("SEC-07 policy is missing") }
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil { t.Fatalf("compile SEC-07: %v", err) }
+	tests := []struct { name, url, want string }{
+		{name: "classified communication uses HTTPS", url: "https://service.example.test/items", want: evaluator.StatusPass},
+		{name: "classified communication uses plain HTTP", url: "http://service.example.test/items", want: evaluator.StatusFail},
+		{name: "classified communication has dynamic protocol", url: "endpoint", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			body := "func Update() { _, _ = http.Get("+strconv.Quote(test.url)+") }"
+			writeReferenceSource(t, root, "internal/updates/updates.go", "package updates\nimport \"net/http\"\n"+body+"\n")
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"}, "values": map[string]string{"plaintext_http_forbidden": "true"}}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want { t.Fatalf("SEC-07 from source = %s, want %s; result: %#v", result.Status, test.want, result) }
 			assertSecurityResultEvidence(t, result)
 		})
 	}

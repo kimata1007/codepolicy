@@ -41,6 +41,8 @@ type Call struct {
 	DestinationResolution  string
 	RequestMethod          string
 	RequestPath            string
+	RequestScheme          string
+	RequestSchemeResolution string
 	RequestResolution      string
 	RouteMethod            string
 	RoutePath              string
@@ -173,6 +175,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if item.Resolution == "external" {
 						item.Destination, item.DestinationResolution = resolveNetworkDestination(pkg.typeInfo, call, item.Target)
 						item.RequestMethod, item.RequestPath, item.RequestResolution = resolveHTTPClientRequest(pkg.typeInfo, call, item.Target)
+						item.RequestScheme, item.RequestSchemeResolution = resolveHTTPScheme(pkg.typeInfo, call, item.Target)
 						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
 						item.DurationNanos, item.DurationResolution = resolveContextTimeout(pkg.typeInfo, call, item.Target)
 					}
@@ -343,6 +346,35 @@ func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target stri
 	return host, "exact"
 }
 
+
+func resolveHTTPScheme(info *types.Info, call *ast.CallExpr, target string) (string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" && !strings.HasPrefix(packagePath, "net/http.") {
+		return "", ""
+	}
+	urlIndex := -1
+	switch symbol {
+	case "Get", "Head", "Post", "PostForm":
+		urlIndex = 0
+	case "NewRequest":
+		urlIndex = 1
+	case "NewRequestWithContext":
+		urlIndex = 2
+	case "Do":
+		return "", "unknown"
+	default:
+		return "", ""
+	}
+	if urlIndex < 0 || urlIndex >= len(call.Args) {
+		return "", "unknown"
+	}
+	value := constantStringArgument(info, call.Args[urlIndex])
+	parsed, err := url.Parse(value)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", "unknown"
+	}
+	return parsed.Scheme, "exact"
+}
 func resolveHTTPClientRequest(info *types.Info, call *ast.CallExpr, target string) (string, string, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
 	if packagePath != "net/http" && !strings.HasPrefix(packagePath, "net/http.") {
