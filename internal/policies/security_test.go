@@ -104,9 +104,8 @@ func TestSEC01FromTypeScriptSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
-			writeReferenceSource(t, root, "src/express.d.ts", `declare module "express" {
-  export interface Application { get(path: string, handler: (...args: any[]) => void): void }
-}`)
+			writeReferenceSource(t, root, "node_modules/express/package.json", `{"types":"index.d.ts"}`)
+			writeReferenceSource(t, root, "node_modules/express/index.d.ts", `export interface Application { get(path: string, handler: (...args: any[]) => void): void }`)
 			route := `"/orders"`
 			if test.dynamicPath {
 				route = "getRoute()"

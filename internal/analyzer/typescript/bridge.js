@@ -45,6 +45,7 @@ function main() {
       return false;
     }
     const relative = path.relative(root, resolved);
+    if (relative.split(path.sep).includes("node_modules")) return false;
     return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
   };
   const relative = (value) => path.relative(root, canonical(value)).split(path.sep).join("/");
