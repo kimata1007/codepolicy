@@ -6,7 +6,7 @@ result := {"violations": violations, "unknowns": unknowns}
 
 violations := [finding |
 	some fact in input.facts
-	fact.kind == "command.execute"
+	fact.kind == "process.exec"
 	operation := input.nodes[fact.subject]
 	some owner_edge in input.edges
 	owner_edge.kind == "contains"
@@ -19,7 +19,7 @@ violations := [finding |
 
 unknowns := [finding |
 	some fact in input.facts
-	fact.kind == "command.execute"
+	fact.kind == "process.exec"
 	operation := input.nodes[fact.subject]
 	some owner_edge in input.edges
 	owner_edge.kind == "contains"

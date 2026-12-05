@@ -184,11 +184,6 @@ func classify(packagePath, symbol string) string {
 		case "Close":
 			return "resource.release"
 		}
-	case "os/exec":
-		switch symbol {
-		case "Command", "CommandContext":
-			return "command.execute"
-		}
 	case "net/http":
 		switch symbol {
 		case "Get", "Head", "Post", "PostForm", "Do", "NewRequest", "NewRequestWithContext":
