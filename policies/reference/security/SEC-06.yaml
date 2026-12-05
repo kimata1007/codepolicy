@@ -1,0 +1,8 @@
+id: SEC-06
+title: TLS certificate verification must not be disabled
+query: data.codepolicy.security.sec06.result
+model_version: "0.1"
+requires:
+  - feature: security_configuration
+    scope: repository
+    coverage: complete
