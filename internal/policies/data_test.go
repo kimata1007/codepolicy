@@ -304,13 +304,14 @@ func TestDATA06FromGoSource(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "internal/finance/storage.go", "package finance\n"+test.imports+test.source+"\n")
-			declarations := []map[string]any{}
+			accessValue := "false"
 			if test.access {
-				declarations = append(declarations, map[string]any{
-					"selector": map[string]string{"kind": "function", "name": "Read", "path": "internal/finance/storage.go"},
-					"values":   map[string]string{"sensitive_data_access": "true"},
-				})
+				accessValue = "true"
 			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Read", "path": "internal/finance/storage.go"},
+				"values":   map[string]string{"sensitive_data_access": accessValue},
+			}}
 			if test.classifyComponent {
 				allowed := "false"
 				if test.allowed {
