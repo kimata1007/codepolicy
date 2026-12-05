@@ -543,12 +543,13 @@ func TestDOM09FromGoSource(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "internal/domain/refund.go", test.source)
+			values := map[string]string{"domain_object_type": "true"}
+			if test.factoryMethods != "" {
+				values["domain_object_factory_methods"] = test.factoryMethods
+			}
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "type", "name": "Refund", "path": "internal/domain/refund.go"},
-				"values": map[string]string{
-					"domain_object_type": "true",
-					"domain_object_factory_methods": test.factoryMethods,
-				},
+				"values": values,
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
