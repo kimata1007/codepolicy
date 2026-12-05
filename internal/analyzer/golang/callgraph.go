@@ -55,6 +55,7 @@ type Call struct {
 	ResponseResolution      string
 	ResponseBodyResolution  string
 	SSAOperationID          string
+	SemanticTarget          string
 }
 
 type ssaFunctionFlow struct {
@@ -681,9 +682,14 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			if !position.IsValid() {
 				continue
 			}
+			semanticTarget := functionName(target)
+			if object := target.Object(); object != nil {
+				semanticTarget = qualifiedObjectName(object)
+			}
 			item := Call{
 				Caller:         callerID,
 				Target:         ssaFunctionName(target, functionIDs),
+				SemanticTarget: semanticTarget,
 				Kind:           ssaCallKind(edge.Site),
 				Resolution:     "exact",
 				File:           relativePathForPosition(analysis, position.Filename),

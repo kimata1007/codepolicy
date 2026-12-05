@@ -50,6 +50,18 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 	}
 }
 
+func TestExtractUsesSemanticTargetWhenCallGraphTargetIsAnInternalID(t *testing.T) {
+	calls := []goanalyzer.Call{{
+		Caller: "store", Target: "client.go:5:method:Set",
+		SemanticTarget: "github.com/redis/go-redis/v9.Set", Resolution: "exact",
+		File: "cache.go", Line: 8, Column: 9,
+	}}
+	got := Extract(calls)
+	if len(got) != 1 || got[0].Kind != "cache.write" || got[0].Target != calls[0].Target {
+		t.Fatalf("Extract() = %#v, want cache.write retaining the model target", got)
+	}
+}
+
 func TestExtractLeavesUnknownAndUnresolvedCallsUnclassified(t *testing.T) {
 	calls := []goanalyzer.Call{
 		{Target: "fmt.Sprint", Resolution: "external"},

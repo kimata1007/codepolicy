@@ -42,7 +42,11 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		if call.Target == "" {
 			continue
 		}
-		packagePath, symbol := splitTarget(call.Target)
+		target := call.Target
+		if call.SemanticTarget != "" {
+			target = call.SemanticTarget
+		}
+		packagePath, symbol := splitTarget(target)
 		aeadSeal := isAEADSealCall(call, packagePath, symbol)
 		kind := classify(packagePath, symbol)
 		if call.Resolution != "external" && !(call.Resolution == "exact" && kind != "") && !aeadSeal {
