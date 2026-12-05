@@ -322,3 +322,61 @@ func TestDOM05FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM06FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-06 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-06: %v", err)
+	}
+	tests := []struct{ name, source, want string }{
+		{
+			name:   "successful inventory check dominates order confirmation",
+			source: "package orders\nimport \"errors\"\ntype Order struct { confirmed bool }\nfunc (o *Order) CheckInventory(sku string) error { if sku == \"\" { return errors.New(\"missing sku\") }; return nil }\nfunc (o *Order) ConfirmOrder(sku string) error { if err := o.CheckInventory(sku); err != nil { return err }; o.confirmed = true; return nil }",
+			want:   evaluator.StatusPass,
+		},
+		{
+			name:   "order confirmation without inventory check fails",
+			source: "package orders\ntype Order struct { confirmed bool }\nfunc (o *Order) ConfirmOrder(sku string) error { o.confirmed = true; return nil }",
+			want:   evaluator.StatusFail,
+		},
+		{
+			name:   "boolean inventory check has unknown success semantics",
+			source: "package orders\nimport \"errors\"\ntype Order struct { confirmed bool }\nfunc (o *Order) CheckInventory(sku string) bool { return sku != \"\" }\nfunc (o *Order) ConfirmOrder(sku string) error { if !o.CheckInventory(sku) { return errors.New(\"out of stock\") }; o.confirmed = true; return nil }",
+			want:   evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/orders/order.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "method", "name": "ConfirmOrder", "path": "internal/orders/order.go"},
+				"values": map[string]string{
+					"order_confirmation":      "true",
+					"inventory_check_methods": "CheckInventory",
+				},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-06 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
