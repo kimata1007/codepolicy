@@ -103,3 +103,5 @@ For DATA-08, classify functions that receive personal data with `personal_data_i
 
 
 For DOM-01, mark each function that performs a monetary calculation with `monetary_calculation: "true"`. Go source analysis reports FAIL when a floating-point value type occurs in that function's SSA values. Arithmetic on a custom named type whose underlying numeric type is unavailable in the language-independent model is UNKNOWN.
+
+For DOM-02, classify each domain state type with `domain_state_type: "true"` and set `domain_state_change_methods` to the comma-separated method names that may change it (for example, `"SetBalance,Close"`). The Go rule checks direct field writes whose receiver type is identified by the analyzer. If method configuration is absent or the writer cannot be linked to a method declaration, the result is UNKNOWN.

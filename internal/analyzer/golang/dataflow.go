@@ -28,6 +28,8 @@ type DataFlowValue struct {
 	Type     string
 	File     string
 	Line     int
+	FieldOwnerPackage string
+	FieldOwnerType    string
 }
 
 type DataFlowEdge struct {
@@ -563,11 +565,11 @@ func addAliasedFieldCell(graph *DataFlowGraph, id, functionID, rootID string, ta
 	}
 	for _, value := range values {
 		if value.ID == rootID {
-			graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: value.File, Line: value.Line})
+			graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: value.File, Line: value.Line, FieldOwnerPackage: target.FieldOwnerPackage, FieldOwnerType: target.FieldOwnerType})
 			return
 		}
 	}
-	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: target.File, Line: target.Line})
+	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: target.Type, File: target.File, Line: target.Line, FieldOwnerPackage: target.FieldOwnerPackage, FieldOwnerType: target.FieldOwnerType})
 }
 
 func addInterproceduralFieldAliases(graph *DataFlowGraph, callerID, calleeID string, callerRoots, calleeRoots []string) {
@@ -643,7 +645,19 @@ func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value
 	if file == "" {
 		file, line = functionSourceLocation(function, fset, analysis)
 	}
-	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: address.Type().String(), File: file, Line: line})
+	ownerPackage, ownerType := fieldOwner(address)
+	graph.Values = append(graph.Values, DataFlowValue{ID: id, Function: functionID, Kind: "field", Type: address.Type().String(), File: file, Line: line, FieldOwnerPackage: ownerPackage, FieldOwnerType: ownerType})
+}
+
+func fieldOwner(address ssa.Value) (string, string) {
+	field, ok := address.(*ssa.FieldAddr)
+	if !ok { return "", "" }
+	receiver := types.Unalias(field.X.Type())
+	pointer, ok := receiver.(*types.Pointer)
+	if !ok { return "", "" }
+	named, ok := types.Unalias(pointer.Elem()).(*types.Named)
+	if !ok || named.Obj() == nil || named.Obj().Pkg() == nil { return "", "" }
+	return named.Obj().Pkg().Path(), named.Obj().Name()
 }
 
 func addDataFlowCell(graph *DataFlowGraph, id, functionID string, address ssa.Value, function *ssa.Function, fset *token.FileSet, analysis Analysis) {

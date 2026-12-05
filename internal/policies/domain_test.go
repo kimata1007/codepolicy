@@ -56,3 +56,42 @@ func TestDOM01FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM02FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil { t.Fatalf("LoadDirectory() error = %v", err) }
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-02" { policy = candidate }
+	}
+	if policy.Manifest.ID == "" { t.Fatal("DOM-02 policy is missing") }
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-02: %v", err)
+	}
+	tests := []struct { name, source, allowedMethods, want string }{
+		{name: "designated state method passes", source: "type Account struct { balance int64 }\nfunc (a *Account) SetBalance(value int64) { a.balance = value }", allowedMethods: "SetBalance", want: evaluator.StatusPass},
+		{name: "state write outside designated method fails", source: "type Account struct { balance int64 }\nfunc (a *Account) Reset() { a.balance = 0 }", allowedMethods: "SetBalance", want: evaluator.StatusFail},
+		{name: "missing designated method configuration is unknown", source: "type Account struct { balance int64 }\nfunc (a *Account) Update(value int64) { a.balance = value }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/domain/account.go", "package domain\n"+test.source+"\n")
+			values := map[string]string{"domain_state_type": "true"}
+			if test.allowedMethods != "" { values["domain_state_change_methods"] = test.allowedMethods }
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "type", "name": "Account", "path": "internal/domain/account.go"},
+				"values": values,
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-02 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
