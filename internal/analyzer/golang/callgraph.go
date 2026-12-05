@@ -679,6 +679,35 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			calls = append(calls, item)
 		}
 	}
+	for _, function := range functionList {
+		callerID := functionIDs[function]
+		if callerID == "" {
+			continue
+		}
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				site, ok := instruction.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				common := site.Common()
+				if common == nil || common.Method == nil || common.Value == nil ||
+					common.Method.Name() != "Write" || interfaceName(common.Value.Type()) != "ResponseWriter" {
+					continue
+				}
+				position := fset.Position(site.Pos())
+				if !position.IsValid() {
+					continue
+				}
+				calls = append(calls, Call{
+					Caller: callerID, Target: qualifiedObjectName(common.Method), Kind: "interface",
+					Resolution: "possible", Interface: "ResponseWriter",
+					File: relativePathForPosition(analysis, position.Filename), Line: position.Line, Column: position.Column,
+					ResponseBodyResolution: "exact", SSAOperationID: ssaOperationID(function, site, callerID),
+				})
+			}
+		}
+	}
 	return calls, diagnostics, "complete", flows, dataFlow
 }
 
@@ -885,6 +914,27 @@ func mergeCalls(existing, added []Call) []Call {
 			continue
 		}
 		key := callKey(call)
+		if call.ResponseBodyResolution != "" && call.SSAOperationID != "" {
+			bestIndex, bestDistance := -1, int(^uint(0)>>1)
+			for index, existingCall := range existing {
+				if existingCall.ResponseBodyResolution == "" || responseBodyCallKey(existingCall) != responseBodyCallKey(call) {
+					continue
+				}
+				distance := existingCall.Column - call.Column
+				if distance < 0 {
+					distance = -distance
+				}
+				if distance < bestDistance {
+					bestIndex, bestDistance = index, distance
+				}
+			}
+			if bestIndex >= 0 {
+				if existing[bestIndex].SSAOperationID == "" {
+					existing[bestIndex].SSAOperationID = call.SSAOperationID
+				}
+				continue
+			}
+		}
 		if index, ok := seen[key]; ok {
 			if existing[index].SSAOperationID == "" {
 				existing[index].SSAOperationID = call.SSAOperationID
