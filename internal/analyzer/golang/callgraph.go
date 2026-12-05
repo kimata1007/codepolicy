@@ -211,6 +211,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 	})
 	ssaCalls, diagnostics, coverage, ssaFunctions, dataFlow := buildSSAEdges(analysis)
 	result.Calls = mergeCalls(result.Calls, ssaCalls)
+	attachMissingSSAOperationIDs(result.Calls, ssaFunctions)
 	result.ssaFunctions = ssaFunctions
 	result.dataFlow = dataFlow
 	result.Calls = discardResolvedUnknownCalls(result.Calls)
@@ -1006,6 +1007,45 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	return existing
+}
+
+func attachMissingSSAOperationIDs(calls []Call, functions []ssaFunctionFlow) {
+	for index := range calls {
+		call := &calls[index]
+		if call.SSAOperationID != "" || call.Interface == "" {
+			continue
+		}
+		bestID, bestDistance, tied := "", int(^uint(0)>>1), false
+		for _, function := range functions {
+			if function.ID != call.Caller {
+				continue
+			}
+			for _, block := range function.Blocks {
+				for _, instruction := range block.Instructions {
+					if instruction.Kind != "Call" || instruction.File != call.File || instruction.Line != call.Line {
+						continue
+					}
+					if instruction.Target != "" && callMethodName(instruction.Target) != callMethodName(call.Target) {
+						continue
+					}
+					distance := instruction.Column - call.Column
+					if distance < 0 {
+						distance = -distance
+					}
+					if distance < bestDistance {
+						bestID = fmt.Sprintf("%s#ssa:%d:%d", function.ID, instruction.BlockIndex, instruction.Index)
+						bestDistance = distance
+						tied = false
+					} else if distance == bestDistance {
+						tied = true
+					}
+				}
+			}
+		}
+		if bestID != "" && !tied {
+			call.SSAOperationID = bestID
+		}
+	}
 }
 
 func callMethodName(target string) string {
