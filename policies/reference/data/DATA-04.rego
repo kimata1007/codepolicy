@@ -7,6 +7,7 @@ result := {"violations": violations, "unknowns": unknowns}
 violations := [finding |
 	some fact in input.facts
 	fact.kind == "api.response"
+	fact.certainty == "exact"
 	operation := input.nodes[fact.subject]
 	object.get(object.get(operation.attributes, "codepolicy", {}), "body_write", false) == true
 	some owner_edge in input.edges
@@ -28,9 +29,17 @@ unknowns := [finding |
 	owner_edge.to == operation.id
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "personal_data_input", "") == "true"
-	not has_direct_parameter_flow(operation)
-	finding := {"message": "personal data may be returned by the API", "subject": operation.id, "reason": "response body masking and indirect data flow are not proven by the current Go analysis", "evidence": fact.evidence_ids}
+	unproven_response_flow(operation, fact)
+	finding := {"message": "personal data may be returned by the API", "subject": operation.id, "reason": "response body association, masking, or indirect data flow is not proven by the current Go analysis", "evidence": fact.evidence_ids}
 ]
+
+unproven_response_flow(operation, fact) if {
+	fact.certainty != "exact"
+}
+
+unproven_response_flow(operation, fact) if {
+	not has_direct_parameter_flow(operation)
+}
 
 has_direct_parameter_flow(operation) if {
 	ssa_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")

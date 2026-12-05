@@ -450,7 +450,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		attributes := map[string]any{
 			"resolution": certainty,
 			"target":     call.Target,
-			"body_write": call.ResponseBodyResolution == "exact",
+			"body_write": call.ResponseBodyResolution != "",
 		}
 		if call.SSAOperationID != "" {
 			attributes["ssa_operation_id"] = call.SSAOperationID

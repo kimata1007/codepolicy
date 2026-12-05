@@ -196,18 +196,20 @@ func TestDATA04FromGoSource(t *testing.T) {
 		t.Fatalf("compile DATA-04: %v", err)
 	}
 	tests := []struct {
-		name, body, want string
+		name, body, want, imports string
 	}{
 		{name: "no API response", body: "func Handle(data []byte) { _ = data }", want: evaluator.StatusPass},
-		{name: "personal data written to response", body: "func Handle(w http.ResponseWriter, data []byte) { _, _ = w.Write(data) }", want: evaluator.StatusFail},
-		{name: "personal data written through http.Error", body: "func Handle(w http.ResponseWriter, data string) { http.Error(w, data, http.StatusBadRequest) }", want: evaluator.StatusFail},
-		{name: "masked response flow is not proven", body: "func mask(value string) string { return \"***\" }\nfunc Handle(w http.ResponseWriter, data string) { _, _ = w.Write([]byte(mask(data))) }", want: evaluator.StatusUnknown},
+		{name: "personal data written to response", body: "func Handle(w http.ResponseWriter, data []byte) { _, _ = w.Write(data) }", imports: "import \"net/http\"\n", want: evaluator.StatusFail},
+		{name: "personal data written through http.Error", body: "func Handle(w http.ResponseWriter, data string) { http.Error(w, data, http.StatusBadRequest) }", imports: "import \"net/http\"\n", want: evaluator.StatusFail},
+		{name: "personal data written with io.WriteString", body: "func Handle(w http.ResponseWriter, data string) { _, _ = io.WriteString(w, data) }", imports: "import (\"net/http\"; \"io\")\n", want: evaluator.StatusFail},
+		{name: "JSON encoder response is not proven", body: "func Handle(w http.ResponseWriter, data []byte) { _ = json.NewEncoder(w).Encode(data) }", imports: "import (\"net/http\"; \"encoding/json\")\n", want: evaluator.StatusUnknown},
+		{name: "masked response flow is not proven", body: "func mask(value string) string { return \"***\" }\nfunc Handle(w http.ResponseWriter, data string) { _, _ = w.Write([]byte(mask(data))) }", imports: "import \"net/http\"\n", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			writeReferenceSource(t, root, "internal/contacts/contacts.go", "package contacts\nimport \"net/http\"\n"+test.body+"\n")
+			writeReferenceSource(t, root, "internal/contacts/contacts.go", "package contacts\n"+test.imports+test.body+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/contacts/contacts.go"},
 				"values":   map[string]string{"personal_data_input": "true"},

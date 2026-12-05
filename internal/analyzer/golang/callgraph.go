@@ -444,16 +444,46 @@ func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) 
 func resolveHTTPResponseBody(info *types.Info, call *ast.CallExpr) string {
 	if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
 		if selection := info.Selections[selector]; selection != nil &&
-			selection.Obj().Name() == "Write" && interfaceName(selection.Recv()) == "ResponseWriter" {
+			selection.Obj().Name() == "Write" && isHTTPResponseWriterType(selection.Recv()) {
 			return "exact"
 		}
 	}
 	object := calledObject(info, call.Fun)
 	function, ok := object.(*types.Func)
-	if !ok || function.Pkg() == nil || function.Pkg().Path() != "net/http" || function.Name() != "Error" {
+	if !ok || function.Pkg() == nil {
 		return ""
 	}
-	return "exact"
+	switch function.Pkg().Path() {
+	case "net/http":
+		if function.Name() == "Error" {
+			return "exact"
+		}
+	case "io":
+		if function.Name() == "WriteString" && len(call.Args) > 0 && isHTTPResponseWriterType(info.TypeOf(call.Args[0])) {
+			return "exact"
+		}
+	case "fmt":
+		if (function.Name() == "Fprint" || function.Name() == "Fprintf" || function.Name() == "Fprintln") &&
+			len(call.Args) > 0 && isHTTPResponseWriterType(info.TypeOf(call.Args[0])) {
+			return "exact"
+		}
+	case "encoding/json":
+		if function.Name() == "Encode" {
+			// Encoder may wrap an HTTP response writer, but that association is
+			// not proven for every alias path.
+			return "possible"
+		}
+	}
+	return ""
+}
+
+func isHTTPResponseWriterType(value types.Type) bool {
+	if value == nil {
+		return false
+	}
+	value = types.Unalias(value)
+	named, ok := value.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "net/http" && named.Obj().Name() == "ResponseWriter"
 }
 
 func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
