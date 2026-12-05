@@ -880,7 +880,17 @@ func TestSEC11FromGoSource(t *testing.T) {
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				t.Fatalf("SEC-11 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+				var debugEdges []map[string]any
+				for _, edge := range system.Edges {
+					if edge.Kind == "calls" || edge.Attributes["go"]["data_flow_kind"] == "direct_call_argument" {
+						debugEdges = append(debugEdges, map[string]any{
+							"kind": edge.Kind, "from": system.Nodes[edge.From].Name, "from_id": edge.From,
+							"to": system.Nodes[edge.To].Name, "to_id": edge.To, "attributes": edge.Attributes,
+						})
+					}
+				}
+				debug, _ := json.Marshal(debugEdges)
+				t.Fatalf("SEC-11 from source = %s, want %s; result: %#v; edges: %s", result.Status, test.want, result, debug)
 			}
 			assertSecurityResultEvidence(t, result)
 		})
