@@ -14,6 +14,10 @@ import (
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
 
+type databaseWriteOperation struct {
+	node, receiverValueID, receiverType string
+}
+
 type handleOperationNode struct {
 	kind     string
 	ssaID    string
@@ -225,6 +229,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
 	var handleOperationNodes []handleOperationNode
+	var databaseWriteOperations []databaseWriteOperation
 	type outboundRequest struct {
 		node, source, method, path, resolution, evidenceID string
 	}
@@ -244,6 +249,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
 		if operation.SSAOperationID != "" {
 			codepolicyAttributes["ssa_operation_id"] = operation.SSAOperationID
+		}
+		if operation.SSAReceiverValueID != "" {
+			codepolicyAttributes["ssa_receiver_value_id"] = operation.SSAReceiverValueID
+		}
+		if operation.SSAReceiverType != "" {
+			codepolicyAttributes["ssa_receiver_type"] = operation.SSAReceiverType
 		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
@@ -277,6 +288,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
+		if operation.Kind == "database.write" {
+			databaseWriteOperations = append(databaseWriteOperations, databaseWriteOperation{node: operationNode, receiverValueID: operation.SSAReceiverValueID, receiverType: operation.SSAReceiverType})
+		}
 		if isHandleOperationKind(operation.Kind) {
 			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode, callKind: operation.CallKind})
 		}
@@ -635,6 +649,36 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			queue = append(queue, resourceAliases[current]...)
 		}
 		return seen
+	}
+	for _, write := range databaseWriteOperations {
+		matches := make([]string, 0, 1)
+		if write.receiverValueID != "" {
+			for _, acquisition := range handleOperationNodes {
+				if acquisition.kind != "transaction.begin" || len(acquiredValues[acquisition.node]) == 0 {
+					continue
+				}
+				if reachable(acquiredValues[acquisition.node])[write.receiverValueID] {
+					matches = append(matches, acquisition.node)
+				}
+			}
+		}
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject != write.node || fact.Kind != "database.write" {
+				continue
+			}
+			if len(matches) == 1 {
+				fact.Related = unique(append(fact.Related, matches[0]))
+				setCodepolicyAttribute(fact, "transaction_handle_resolution", "exact")
+			} else if len(matches) > 1 {
+				setCodepolicyAttribute(fact, "transaction_handle_resolution", "ambiguous")
+			} else {
+				setCodepolicyAttribute(fact, "transaction_handle_resolution", "unresolved")
+			}
+			if write.receiverType != "" {
+				setCodepolicyAttribute(fact, "ssa_receiver_type", write.receiverType)
+			}
+		}
 	}
 	provenResourceHandles := make(map[string]bool)
 	resourceReleaseSitesByAcquisition := make(map[string][]handleOperationNode)

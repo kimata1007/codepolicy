@@ -55,6 +55,8 @@ type Call struct {
 	ResponseResolution      string
 	ResponseBodyResolution  string
 	SSAOperationID          string
+	SSAReceiverValueID      string
+	SSAReceiverType         string
 	SemanticTarget          string
 }
 
@@ -701,6 +703,20 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
 			}
 			common := edge.Site.Common()
+			if common != nil && len(common.Args) > 0 {
+				receiver := target.Signature.Recv()
+				if receiver == nil {
+					if object := target.Object(); object != nil {
+						if signature, ok := object.Type().(*types.Signature); ok {
+							receiver = signature.Recv()
+						}
+					}
+				}
+				if receiver != nil || isKnownDatabaseWriteMethod(target) {
+					item.SSAReceiverValueID = ssaValueID(caller, common.Args[0], callerID)
+					item.SSAReceiverType = types.TypeString(common.Args[0].Type(), func(pkg *types.Package) string { return pkg.Path() })
+				}
+			}
 			if common != nil && common.Method != nil && common.Value != nil {
 				if _, isInterface := common.Value.Type().Underlying().(*types.Interface); isInterface {
 					item.Kind = "interface"
@@ -872,6 +888,45 @@ func ssaOperationID(function *ssa.Function, site ssa.CallInstruction, functionID
 	return ""
 }
 
+func ssaValueID(function *ssa.Function, value ssa.Value, functionID string) string {
+	if function == nil || value == nil || functionID == "" {
+		return ""
+	}
+	for index, parameter := range function.Params {
+		if parameter == value {
+			return fmt.Sprintf("%s#value:param:%d", functionID, index)
+		}
+	}
+	for index, variable := range function.FreeVars {
+		if variable == value {
+			return fmt.Sprintf("%s#value:freevar:%d", functionID, index)
+		}
+	}
+	for _, block := range function.Blocks {
+		for index, instruction := range block.Instrs {
+			if result, ok := instruction.(ssa.Value); ok && result == value {
+				return fmt.Sprintf("%s#value:%d:%d", functionID, block.Index, index)
+			}
+		}
+	}
+	return ""
+}
+
+func isKnownDatabaseWriteMethod(target *ssa.Function) bool {
+	if target == nil || target.Pkg == nil || target.Pkg.Pkg == nil {
+		return false
+	}
+	packagePath, symbol := target.Pkg.Pkg.Path(), target.Name()
+	switch packagePath {
+	case "database/sql", "github.com/jmoiron/sqlx":
+		return strings.HasPrefix(symbol, "Exec") || strings.HasPrefix(symbol, "NamedExec")
+	case "gorm.io/gorm":
+		return symbol == "Create" || symbol == "Save" || strings.HasPrefix(symbol, "Update") || symbol == "Delete" || symbol == "Exec"
+	default:
+		return false
+	}
+}
+
 func ssaDeclaredFunctionID(analysis Analysis, object types.Object) string {
 	function, ok := object.(*types.Func)
 	if !ok || function.Pkg() == nil {
@@ -971,18 +1026,14 @@ func mergeCalls(existing, added []Call) []Call {
 				}
 			}
 			if bestIndex >= 0 {
-				if existing[bestIndex].SSAOperationID == "" {
-					existing[bestIndex].SSAOperationID = call.SSAOperationID
-				}
+				mergeSSAAttributes(&existing[bestIndex], call)
 			}
 		}
 		if call.ResponseBodyResolution == "" {
 			call.ResponseBodyResolution = responseBodies[responseBodyCallKey(call)]
 		}
 		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
-			if existing[index].SSAOperationID == "" {
-				existing[index].SSAOperationID = call.SSAOperationID
-			}
+			mergeSSAAttributes(&existing[index], call)
 			continue
 		}
 		key := callKey(call)
@@ -1001,16 +1052,12 @@ func mergeCalls(existing, added []Call) []Call {
 				}
 			}
 			if bestIndex >= 0 {
-				if existing[bestIndex].SSAOperationID == "" {
-					existing[bestIndex].SSAOperationID = call.SSAOperationID
-				}
+				mergeSSAAttributes(&existing[bestIndex], call)
 				continue
 			}
 		}
 		if index, ok := seen[key]; ok {
-			if existing[index].SSAOperationID == "" {
-				existing[index].SSAOperationID = call.SSAOperationID
-			}
+			mergeSSAAttributes(&existing[index], call)
 			continue
 		}
 		index := len(existing)
@@ -1021,6 +1068,18 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	return existing
+}
+
+func mergeSSAAttributes(existing *Call, added Call) {
+	if existing.SSAOperationID == "" {
+		existing.SSAOperationID = added.SSAOperationID
+	}
+	if existing.SSAReceiverValueID == "" {
+		existing.SSAReceiverValueID = added.SSAReceiverValueID
+	}
+	if existing.SSAReceiverType == "" {
+		existing.SSAReceiverType = added.SSAReceiverType
+	}
 }
 
 func attachMissingSSAOperationIDs(calls []Call, functions []ssaFunctionFlow) {
