@@ -321,10 +321,10 @@ function main() {
       if (["node:child_process", "child_process"].includes(module) && /^(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)$/.test(name)) return { kind: "process.exec", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
         const sql = node.arguments && node.arguments.length ? literal(node.arguments[0]) : "";
-        if (/^(begin|start transaction)\\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
-        if (/^commit\\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
-        if (/^rollback\\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
-        const operation = /^(select|show|describe|explain)\\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\\b/.test(sql) ? "database.write" : "database.query";
+        if (/^(begin|start transaction)\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
+        if (/^commit\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
+        if (/^rollback\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
+        const operation = /^(select|show|describe|explain)\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\b/.test(sql) ? "database.write" : "database.query";
         return { kind: operation, module, symbol: name };
       }
       if (baseModule === "@prisma/client") {
@@ -503,7 +503,7 @@ function main() {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
             if (operation) {
-              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: target.resolution === "unknown" ? "unknown" : "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
+              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);
