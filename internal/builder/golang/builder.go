@@ -293,6 +293,34 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 	}
 
+		tlsConfigurations := goanalyzer.ExtractTLSVerificationConfigurations(analysis)
+	for _, configuration := range tlsConfigurations {
+		caller := symbolIDs[configuration.Function]
+		if caller == "" && configuration.Function != "" {
+			caller = addNode("function", configuration.Function, nil, map[string]map[string]any{"go": {"synthetic": true}})
+			symbolIDs[configuration.Function] = caller
+		}
+		source := fmt.Sprintf("%s:%d:%d:tls.InsecureSkipVerify", configuration.File, configuration.Line, configuration.Column)
+		evidenceID := addEvidence("source.security_configuration", "go.tls_config", configuration.File, configuration.Line, configuration.Column)
+		location := &model.Location{Path: configuration.File, StartLine: configuration.Line, StartColumn: configuration.Column}
+		attributes := map[string]any{
+			"setting": "tls_certificate_verification",
+			"enabled": configuration.Enabled,
+			"resolution": configuration.Resolution,
+		}
+		certainty := configuration.Resolution
+		if certainty != "exact" {
+			certainty = "unknown"
+		}
+		configurationNode := addNodeWithKey("operation", "security.tls_certificate_verification", source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"go":         {"caller": configuration.Function, "resolution": configuration.Resolution},
+		}, evidenceID)
+		if caller != "" {
+			addEdge("contains", caller, configurationNode, "extracted", certainty, "tls-config:"+source, []string{evidenceID}, nil)
+		}
+		addFact("security.tls_certificate_verification", configurationNode, "extracted", certainty, source, []string{evidenceID}, map[string]map[string]any{"codepolicy": attributes})
+	}
 	apiRouteUnresolved := 0
 	type apiRouteContract struct {
 		node, method, path, resolution string
@@ -685,6 +713,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		result.Coverage = append(result.Coverage, item)
 	}
+	securityConfigurationStatus := "complete"
+	if analysis.Coverage.Syntax != "complete" || analysis.Coverage.Types != "complete" {
+		securityConfigurationStatus = "partial"
+	}
+	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_incomplete", "TLS verification configuration extraction requires complete Go syntax and type analysis", 1)
 	loaderStatus := repository.Coverage.Status
 	if loaderStatus != "complete" && loaderStatus != "partial" && loaderStatus != "error" {
 		loaderStatus = "partial"
