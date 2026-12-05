@@ -22,12 +22,12 @@ type DataFlowGraph struct {
 }
 
 type DataFlowValue struct {
-	ID       string
-	Function string
-	Kind     string
-	Type     string
-	File     string
-	Line     int
+	ID                string
+	Function          string
+	Kind              string
+	Type              string
+	File              string
+	Line              int
 	FieldOwnerPackage string
 	FieldOwnerType    string
 }
@@ -651,12 +651,18 @@ func addFieldCell(graph *DataFlowGraph, id, functionID string, address ssa.Value
 
 func fieldOwner(address ssa.Value) (string, string) {
 	field, ok := address.(*ssa.FieldAddr)
-	if !ok { return "", "" }
+	if !ok {
+		return "", ""
+	}
 	receiver := types.Unalias(field.X.Type())
 	pointer, ok := receiver.(*types.Pointer)
-	if !ok { return "", "" }
+	if !ok {
+		return "", ""
+	}
 	named, ok := types.Unalias(pointer.Elem()).(*types.Named)
-	if !ok || named.Obj() == nil || named.Obj().Pkg() == nil { return "", "" }
+	if !ok || named.Obj() == nil || named.Obj().Pkg() == nil {
+		return "", ""
+	}
 	return named.Obj().Pkg().Path(), named.Obj().Name()
 }
 
