@@ -759,7 +759,7 @@ func TestSEC09FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/config/credentials.go", "package config\n"+imports+"func Configure() {}\n"+test.source+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Configure", "path": "internal/config/credentials.go"},
-				"values": map[string]string{"security_role": "credential_provider"},
+				"values":   map[string]string{"security_role": "credential_provider"},
 			}}
 			if test.classifyCredential {
 				declarations = append(declarations, map[string]any{
@@ -783,3 +783,4 @@ func TestSEC09FromGoSource(t *testing.T) {
 		})
 	}
 }
+
