@@ -242,7 +242,23 @@ function main() {
     };
     const semanticKind = (node, symbol) => {
       const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
-      const module = importModuleFor(symbol);
+      let module = importModuleFor(symbol);
+      if (!module && ts.isPropertyAccessExpression(node.expression)) {
+        const receiver = checker.getTypeAtLocation(node.expression.expression).getSymbol();
+        module = importModuleFor(receiver);
+        if (!module && receiver) {
+          for (const declaration of receiver.declarations || []) {
+            const filename = declaration.getSourceFile().fileName.replaceAll("\\\\", "/");
+            const marker = "/node_modules/";
+            const index = filename.lastIndexOf(marker);
+            if (index >= 0) {
+              const parts = filename.slice(index + marker.length).split("/");
+              module = parts[0].startsWith("@") ? `${parts[0]}/${parts[1] || ""}` : parts[0];
+              break;
+            }
+          }
+        }
+      }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
       const literal = (value) => ts.isStringLiteralLike(value) ? value.text.trim().toLowerCase() : "";
       if (!module && name === "fetch") return { kind: "network.request", module: "global", symbol: name };
