@@ -100,3 +100,6 @@ For DATA-06, mark sensitive-data access functions and the packages allowed to pe
 
 
 For DATA-08, classify functions that receive personal data with `personal_data_input: "true"`. Set `analytics_service: "true"` when requests in the function target an analytics service; use `analytics_service: "false"` only when the function's request destinations are known not to be analytics services. A missing service value leaves requests UNKNOWN because the destination service cannot be inferred from a hostname. The initial Go policy slice recognizes direct parameter flow to `net/http` request calls and treats indirect or unresolved flows as UNKNOWN.
+
+
+For DOM-01, mark each function that performs a monetary calculation with `monetary_calculation: "true"`. Go source analysis reports FAIL when a floating-point value type occurs in that function's SSA values. Arithmetic on a custom named type whose underlying numeric type is unavailable in the language-independent model is UNKNOWN.

@@ -1,0 +1,56 @@
+package codepolicy.domain.dom01
+
+import rego.v1
+
+result := {"violations": violations, "unknowns": unknowns}
+
+violations := [finding |
+	some owner_id
+	owner := input.nodes[owner_id]
+	owner.kind == "function"
+	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
+	function_id := object.get(object.get(owner.attributes, "go", {}), "declaration_id", "")
+	some value_id
+	value := input.nodes[value_id]
+	value.kind == "language_specific.go_value"
+	object.get(object.get(value.attributes, "go", {}), "function_id", "") == function_id
+	value_type := object.get(object.get(value.attributes, "go", {}), "type", "")
+	contains(value_type, "float32") or contains(value_type, "float64")
+	finding := {"message": "monetary calculation uses a floating-point value", "subject": value.id, "related": [owner.id], "evidence": value.evidence_ids}
+]
+
+unknowns := array.concat(custom_numeric_operations, missing_type_information)
+
+custom_numeric_operations := [finding |
+	some owner_id
+	owner := input.nodes[owner_id]
+	owner.kind == "function"
+	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
+	function_id := object.get(object.get(owner.attributes, "go", {}), "declaration_id", "")
+	some block_id
+	block := input.nodes[block_id]
+	block.kind == "language_specific.go_basic_block"
+	object.get(object.get(block.attributes, "go", {}), "function_id", "") == function_id
+	object.get(object.get(block.attributes, "go", {}), "kind", "") == "ssa.BinOp"
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.to == block.id
+	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "value.use"
+	value := input.nodes[edge.from]
+	value.kind == "language_specific.go_value"
+	value_type := object.get(object.get(value.attributes, "go", {}), "type", "")
+	contains(value_type, ".")
+	not contains(value_type, "float32")
+	not contains(value_type, "float64")
+	finding := {"message": "monetary arithmetic uses a custom numeric type whose underlying representation is not modeled", "subject": block.id, "related": [owner.id], "reason": "the Go analysis does not expose the underlying type of this named value in the shared model", "evidence": block.evidence_ids}
+]
+
+missing_type_information := [finding |
+	some owner_id
+	owner := input.nodes[owner_id]
+	owner.kind == "function"
+	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
+	go_type := object.get(object.get(owner.attributes, "go", {}), "type", "")
+	(go_type == "" or contains(go_type, "invalid type"))
+	finding := {"message": "monetary value types cannot be established", "subject": owner.id, "reason": "the function's Go type information is unavailable or invalid", "evidence": owner.evidence_ids}
+]
