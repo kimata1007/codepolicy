@@ -29,10 +29,18 @@ unknowns := [finding |
 	owner_edge.to == operation.id
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "sensitive_storage_input", "") == "true"
+	unproven_storage_flow(operation, fact)
+	finding := {"message": "sensitive storage encryption cannot be proven", "subject": operation.id, "reason": "the storage operation or the data flow to it is not proven by the current Go analysis", "evidence": fact.evidence_ids}
+]
+
+unproven_storage_flow(operation, fact) if {
+	fact.certainty != "exact"
+}
+
+unproven_storage_flow(operation, _) if {
 	not has_direct_parameter_flow(operation)
 	not has_proven_encryption_flow(operation)
-	finding := {"message": "sensitive storage encryption cannot be proven", "subject": operation.id, "reason": "the stored value is not a direct classified parameter or a value returned by a recognized AEAD Seal call", "evidence": fact.evidence_ids}
-]
+}
 
 has_direct_parameter_flow(operation) if {
 	ssa_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
