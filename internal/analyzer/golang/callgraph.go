@@ -702,6 +702,8 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 					} else {
 						item.Target = functionName(target)
 					}
+				} else {
+					item.Target = functionName(target)
 				}
 			}
 			if target.Pkg != nil && target.Pkg.Pkg != nil && !isAnalyzedPackage(analysis, target.Pkg.Pkg.Path()) {
