@@ -3,6 +3,8 @@ package policies
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -162,6 +164,7 @@ func TestDOM03FromGoSource(t *testing.T) {
 				if result.Status == evaluator.StatusError {
 					rawEvalError = rawDOM03EvaluationError(t, policy, system)
 				}
+				t.Logf("DOM-03 graph: %s", summarizeDOM03Graph(system))
 				t.Fatalf("DOM-03 from source = %s, want %s; result: %#v; raw Rego evaluation error: %v", result.Status, test.want, result, rawEvalError)
 			}
 			assertSecurityResultEvidence(t, result)
@@ -190,4 +193,19 @@ func rawDOM03EvaluationError(t *testing.T, policy manifest.Policy, system model.
 	}
 	_, err = prepared.Eval(context.Background())
 	return err
+}
+
+func summarizeDOM03Graph(system model.Model) string {
+	var lines []string
+	for _, edge := range system.Edges {
+		dataKind := edge.Attributes["go"]["data_flow_kind"]
+		condition := edge.Attributes["go"]["control_flow_condition"]
+		controlKind := edge.Attributes["go"]["control_flow_kind"]
+		if edge.Kind != "calls" && edge.Kind != "control_flow_dominates" && dataKind == nil && condition == nil && controlKind == nil {
+			continue
+		}
+		from, to := system.Nodes[edge.From], system.Nodes[edge.To]
+		lines = append(lines, fmt.Sprintf("%s %s(%s) -> %s(%s) data=%v cond=%v branch=%v ssa=%v", edge.Kind, from.Kind, from.Name, to.Kind, to.Name, dataKind, condition, controlKind, edge.Attributes["go"]["ssa_operation_id"]))
+	}
+	return strings.Join(lines, "; ")
 }
