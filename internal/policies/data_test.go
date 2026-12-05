@@ -379,6 +379,19 @@ func TestDATA07FromGoSource(t *testing.T) {
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
+				for _, fact := range system.Facts {
+					t.Logf("fact kind=%s subject=%s certainty=%s", fact.Kind, fact.Subject, fact.Certainty)
+				}
+				for _, edge := range system.Edges {
+					if edge.Kind == "calls" {
+						t.Logf("call edge from=%s to=%s certainty=%s", edge.From, edge.To, edge.Certainty)
+					}
+				}
+				for id, node := range system.Nodes {
+					if node.Kind == "operation" || node.Kind == "function" {
+						t.Logf("node id=%s kind=%s name=%s attrs=%#v", id, node.Kind, node.Name, node.Attributes)
+					}
+				}
 				t.Fatalf("DATA-07 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
 			}
 			assertSecurityResultEvidence(t, result)
