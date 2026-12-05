@@ -720,7 +720,6 @@ func TestSEC08FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestSEC09FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
@@ -762,7 +761,7 @@ func TestSEC09FromGoSource(t *testing.T) {
 			if test.classifyCredential {
 				declarations = append(declarations, map[string]any{
 					"selector": map[string]string{"kind": "language_specific.go_var", "name": "apiToken", "path": "internal/config/credentials.go"},
-					"values": map[string]string{"security_role": "credential"},
+					"values":   map[string]string{"security_role": "credential"},
 				})
 			}
 			system := analyzeSecuritySource(t, root, declarations)

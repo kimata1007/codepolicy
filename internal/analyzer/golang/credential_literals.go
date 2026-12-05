@@ -37,7 +37,9 @@ func ExtractStringLiteralDeclarations(analysis Analysis) []StringLiteralDeclarat
 						continue
 					}
 					kind := "var"
-					if group.Tok == token.CONST { kind = "const" }
+					if group.Tok == token.CONST {
+						kind = "const"
+					}
 					for _, name := range values.Names {
 						object := sourcePackage.typeInfo.Defs[name]
 						if object == nil || !isStringLiteralType(object.Type()) {
@@ -75,8 +77,12 @@ func ExtractStringLiteralDeclarations(analysis Analysis) []StringLiteralDeclarat
 		}
 	}
 	sort.Slice(literals, func(i, j int) bool {
-		if literals[i].File != literals[j].File { return literals[i].File < literals[j].File }
-		if literals[i].Line != literals[j].Line { return literals[i].Line < literals[j].Line }
+		if literals[i].File != literals[j].File {
+			return literals[i].File < literals[j].File
+		}
+		if literals[i].Line != literals[j].Line {
+			return literals[i].Line < literals[j].Line
+		}
 		return literals[i].Column < literals[j].Column
 	})
 	return literals
