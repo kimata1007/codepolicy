@@ -69,21 +69,6 @@ func TestDATA01FromGoSource(t *testing.T) {
 				"values":   map[string]string{"personal_data_input": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
-			if test.redis {
-				repository, err := goloader.Load(goloader.Options{Root: root})
-				if err != nil {
-					t.Fatal(err)
-				}
-				analysis, err := golang.Analyze(root, repository.Packages)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, call := range golang.BuildCallGraph(analysis).Calls {
-					if call.File == "internal/cache/cache.go" {
-						t.Logf("DATA07 source call: %#v", call)
-					}
-				}
-			}
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("DATA-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
@@ -393,6 +378,21 @@ func TestDATA07FromGoSource(t *testing.T) {
 				"values":   map[string]string{"sensitive_cache_data": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
+			if test.redis {
+				repository, err := goloader.Load(goloader.Options{Root: root})
+				if err != nil {
+					t.Fatal(err)
+				}
+				analysis, err := golang.Analyze(root, repository.Packages)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, call := range golang.BuildCallGraph(analysis).Calls {
+					if call.File == "internal/cache/cache.go" {
+						t.Logf("DATA07 source call: %#v", call)
+					}
+				}
+			}
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("DATA-07 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
