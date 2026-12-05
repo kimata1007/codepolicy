@@ -784,7 +784,6 @@ func TestSEC09FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestSEC10FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
