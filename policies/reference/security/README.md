@@ -38,3 +38,6 @@ SEC-09 classifies credential declarations with `security_role: "credential"`. Co
 
 
 SEC-10 classifies functions that receive untrusted command input with `untrusted_input: "true"`. Direct parameter flow into Go `os/exec.Command` or `CommandContext` is FAIL. A command in a classified function with no direct flow proof is UNKNOWN because alias and transformation coverage is incomplete. The initial policy does not yet model command construction through arbitrary wrappers or prove shell escaping.
+
+
+SEC-11 classifies data-access functions with `tenant_scope_required: "true"` and tenant checks with `security_role: "tenant_validation"`. It requires the same direct function parameter to reach both the validator and each Go database read/write. It does not parse SQL semantics or prove authorization inside the validator; aliases and indirect tenant flow return UNKNOWN.
