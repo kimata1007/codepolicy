@@ -1,0 +1,8 @@
+id: DOM-09
+title: Restrict domain object construction to designated factories
+query: data.codepolicy.domain.dom09.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
