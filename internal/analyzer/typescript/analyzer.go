@@ -37,22 +37,23 @@ type Options struct {
 }
 
 type Analysis struct {
-	Files                []File            `json:"files"`
-	Declarations         []Declaration     `json:"declarations"`
-	Dependencies         []Dependency      `json:"dependencies"`
-	Calls                []Call            `json:"calls"`
-	ControlFlowFunctions []ControlFunction `json:"control_flow_functions"`
-	ControlFlowBlocks    []ControlBlock    `json:"control_flow_blocks"`
-	ControlFlowEdges     []ControlEdge     `json:"control_flow_edges"`
-	DataFlowValues       []DataFlowValue   `json:"data_flow_values"`
-	DataFlowEdges        []DataFlowEdge    `json:"data_flow_edges"`
-	Diagnostics          []Diagnostic      `json:"diagnostics"`
-	Syntax               string            `json:"syntax_coverage"`
-	Types                string            `json:"types_coverage"`
-	DependenciesCoverage string            `json:"dependencies_coverage"`
-	CallCoverage         string            `json:"call_coverage"`
-	ControlFlowCoverage  string            `json:"control_flow_coverage"`
-	DataFlowCoverage     string            `json:"data_flow_coverage"`
+	Files                []File              `json:"files"`
+	Declarations         []Declaration       `json:"declarations"`
+	Dependencies         []Dependency        `json:"dependencies"`
+	Calls                []Call              `json:"calls"`
+	ControlFlowFunctions []ControlFunction   `json:"control_flow_functions"`
+	ControlFlowBlocks    []ControlBlock      `json:"control_flow_blocks"`
+	ControlFlowEdges     []ControlEdge       `json:"control_flow_edges"`
+	DataFlowValues       []DataFlowValue     `json:"data_flow_values"`
+	DataFlowEdges        []DataFlowEdge      `json:"data_flow_edges"`
+	SemanticOperations   []SemanticOperation `json:"semantic_operations"`
+	Diagnostics          []Diagnostic        `json:"diagnostics"`
+	Syntax               string              `json:"syntax_coverage"`
+	Types                string              `json:"types_coverage"`
+	DependenciesCoverage string              `json:"dependencies_coverage"`
+	CallCoverage         string              `json:"call_coverage"`
+	ControlFlowCoverage  string              `json:"control_flow_coverage"`
+	DataFlowCoverage     string              `json:"data_flow_coverage"`
 }
 
 type File struct {
@@ -135,6 +136,29 @@ type DataFlowEdge struct {
 	To        string `json:"to"`
 	Kind      string `json:"kind"`
 	Certainty string `json:"certainty"`
+}
+
+// SemanticOperation is a conservatively recognized library or runtime effect.
+type SemanticOperation struct {
+	Kind                  string `json:"kind"`
+	Caller                string `json:"caller"`
+	Target                string `json:"target"`
+	Module                string `json:"module"`
+	Symbol                string `json:"symbol"`
+	Resolution            string `json:"resolution"`
+	Destination           string `json:"destination"`
+	DestinationResolution string `json:"destination_resolution"`
+	RequestMethod         string `json:"request_method"`
+	RequestResolution     string `json:"request_resolution"`
+	RequestPath           string `json:"request_path"`
+	Handler               string `json:"handler"`
+	ResourcePath          string `json:"resource_path"`
+	ResourceResolution    string `json:"resource_resolution"`
+	DurationNanos         int64  `json:"duration_ns"`
+	DurationResolution    string `json:"duration_resolution"`
+	File                  string `json:"file"`
+	Line                  int    `json:"line"`
+	Column                int    `json:"column"`
 }
 
 type bridgeRequest struct {

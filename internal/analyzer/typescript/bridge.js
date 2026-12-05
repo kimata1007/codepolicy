@@ -26,6 +26,7 @@ function main() {
   const controlFlowEdges = [];
   const dataFlowValues = new Map();
   const dataFlowEdges = [];
+  const semanticOperations = [];
   const diagnostics = [];
   const diagnosticKeys = new Set();
   let typeErrors = 0;
@@ -219,6 +220,129 @@ function main() {
       }
       return { target: "", resolution: "unknown" };
     };
+    const importModuleFor = (symbol) => {
+      if (!symbol) return "";
+      if (symbol.flags & ts.SymbolFlags.Alias) {
+        for (const declaration of symbol.declarations || []) {
+          let current = declaration;
+          while (current && !ts.isImportDeclaration(current) && !ts.isExportDeclaration(current)) current = current.parent;
+          if (current && current.moduleSpecifier && ts.isStringLiteralLike(current.moduleSpecifier)) return current.moduleSpecifier.text;
+        }
+      }
+      for (const declaration of symbol.declarations || []) {
+        let parent = declaration.parent;
+        while (parent && !ts.isModuleDeclaration(parent)) parent = parent.parent;
+        if (parent && ts.isStringLiteralLike(parent.name)) return parent.name.text;
+        const filename = declaration.getSourceFile().fileName.replaceAll("\\\\", "/");
+        const marker = "/node_modules/";
+        const index = filename.lastIndexOf(marker);
+        if (index >= 0) {
+          const parts = filename.slice(index + marker.length).split("/");
+          return parts[0].startsWith("@") ? `${parts[0]}/${parts[1] || ""}` : parts[0];
+        }
+      }
+      return "";
+    };
+    const semanticKind = (node, symbol) => {
+      const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
+      let module = importModuleFor(symbol);
+      if (symbol && (symbol.declarations || []).some((declaration) => /[/\\]typescript[/\\]lib[/\\]lib\.[^/\\]+\.d\.ts$/i.test(declaration.getSourceFile().fileName))) {
+        module = "";
+      }
+      if (!module && ts.isPropertyAccessExpression(node.expression)) {
+        const receiverType = checker.getTypeAtLocation(node.expression.expression);
+        const receiver = receiverType.aliasSymbol || receiverType.getSymbol();
+        module = importModuleFor(receiver);
+        if (!module && receiver) {
+          for (const declaration of receiver.declarations || []) {
+            const filename = declaration.getSourceFile().fileName.replaceAll("\\\\", "/");
+            const marker = "/node_modules/";
+            const index = filename.lastIndexOf(marker);
+            if (index >= 0) {
+              const parts = filename.slice(index + marker.length).split("/");
+              module = parts[0].startsWith("@") ? `${parts[0]}/${parts[1] || ""}` : parts[0];
+              break;
+            }
+          }
+        }
+      }
+      const baseModule = module.replace(/^node:/, "").split("/")[0];
+      const literal = (value) => ts.isStringLiteralLike(value) ? value.text.trim().toLowerCase() : "";
+      const propertyLiteral = (object, key) => {
+        if (!object || !ts.isObjectLiteralExpression(object)) return "";
+        const property = object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === key);
+        return property && ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer) ? property.initializer.text : "";
+      };
+      const requestMetadata = () => {
+        const options = node.arguments && node.arguments[1];
+        const rawURL = node.arguments && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : propertyLiteral(options, "url");
+        const methodName = /^(get|post|put|patch|delete|head)$/.test(name.toLowerCase()) ? name.toUpperCase() : "";
+        const requestMethod = methodName || propertyLiteral(options, "method").toUpperCase();
+        let destination = "";
+        let destinationResolution = "unknown";
+        if (rawURL) {
+          try {
+            const parsed = new URL(rawURL);
+            if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+              destination = parsed.hostname.toLowerCase();
+              destinationResolution = "exact";
+            }
+          } catch (_) {}
+        }
+        return { destination, destination_resolution: destinationResolution, request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown" };
+      };
+      const resourceMetadata = () => {
+        const value = node.arguments && node.arguments[0];
+        const resourcePath = value && ts.isStringLiteralLike(value) ? value.text : "";
+        return { resource_path: resourcePath, resource_resolution: resourcePath ? "exact" : "unknown" };
+      };
+      if (["express", "@types/express", "@types/express-serve-static-core"].includes(module) && /^(get|post|put|patch|delete|head|options|all)$/.test(name.toLowerCase()) && (node.arguments || []).length >= 2) {
+        const routePath = node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : "";
+        const handlerNode = node.arguments[1];
+        const handlerSymbol = handlerNode && ts.isIdentifier(handlerNode) ? unwrapSymbol(checker.getSymbolAtLocation(handlerNode)) : null;
+        const handler = handlerNode && (ts.isArrowFunction(handlerNode) || ts.isFunctionExpression(handlerNode))
+          ? functionIDsByNode.get(handlerNode) || ""
+          : (handlerSymbol ? functionIDsBySymbol.get(handlerSymbol) || "" : "");
+        return { kind: "api.route", module, symbol: name, request_method: name.toUpperCase(), request_resolution: routePath ? "exact" : "unknown", request_path: routePath, handler };
+      }
+      if (!module && ts.isIdentifier(node.expression) && node.expression.text === "fetch") return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };
+      if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") {
+        const consoleSymbol = checker.getSymbolAtLocation(node.expression.expression);
+        const isLocalShadow = consoleSymbol && (consoleSymbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName));
+        if (!isLocalShadow) return { kind: "log.write", module: "global", symbol: `console.${node.expression.name.text}` };
+      }
+      if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name, ...requestMetadata() };
+      if (["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(module)) {
+        if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name, ...resourceMetadata() };
+        if (/^(readFile|readFileSync|readdir|readdirSync|stat|statSync)$/.test(name)) return { kind: "file.read", module, symbol: name, ...resourceMetadata() };
+        if (/^(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream)$/.test(name)) return { kind: "file.write", module, symbol: name, ...resourceMetadata() };
+        if (/^(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)$/.test(name)) return { kind: "file.delete", module, symbol: name, ...resourceMetadata() };
+      }
+      if (["node:child_process", "child_process"].includes(module) && /^(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)$/.test(name)) return { kind: "process.exec", module, symbol: name };
+      if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
+        const sql = node.arguments && node.arguments.length ? literal(node.arguments[0]) : "";
+        if (/^(begin|start transaction)\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
+        if (/^commit\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
+        if (/^rollback\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
+        const operation = /^(select|show|describe|explain)\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\b/.test(sql) ? "database.write" : "database.query";
+        return { kind: operation, module, symbol: name };
+      }
+      if (baseModule === "@prisma/client") {
+        if (/^(findUnique|findFirst|findMany|count|aggregate|groupBy)$/.test(name)) return { kind: "database.read", module, symbol: name };
+        if (/^(create|createMany|update|updateMany|upsert|delete|deleteMany)$/.test(name)) return { kind: "database.write", module, symbol: name };
+      }
+      if (["redis", "ioredis", "@redis/client"].includes(baseModule)) {
+        if (/^(get|mget|hget|hgetall|smembers|exists)$/.test(name.toLowerCase())) return { kind: "cache.read", module, symbol: name };
+        if (/^(set|mset|hset|sadd|del|unlink|expire)$/.test(name.toLowerCase())) return { kind: "cache.write", module, symbol: name };
+      }
+      if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "AbortSignal" && name === "timeout") {
+        const milliseconds = node.arguments && node.arguments[0] && ts.isNumericLiteral(node.arguments[0]) ? Number(node.arguments[0].text) : NaN;
+        return { kind: "reliability.timeout", module: "global", symbol: "AbortSignal.timeout", duration_ns: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? milliseconds * 1000000 : 0, duration_resolution: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? "exact" : "unknown" };
+      }
+      if ((module === "@opentelemetry/api" || module.startsWith("@opentelemetry/api/")) && /^(startSpan|startActiveSpan|recordException|addEvent|setStatus|end)$/.test(name)) return { kind: "observability.trace", module, symbol: name };
+      if (["console", "winston", "pino", "bunyan"].some((candidate) => module === candidate || module.startsWith(`${candidate}/`)) && /^(debug|info|warn|error|log|trace)$/.test(name.toLowerCase())) return { kind: "log.write", module, symbol: name };
+      return null;
+    };
     for (const fn of functionNodes) {
       const params = [];
       for (let index = 0; index < (fn.node.parameters || []).length; index++) {
@@ -376,6 +500,18 @@ function main() {
           const call = { caller: fn.id, target: target.target, kind: callKind, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
+          if (ts.isCallExpression(node)) {
+            const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
+            const operation = semanticKind(node, symbol);
+            if (operation) {
+              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
+              if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
+              if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
+              if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);
+            } else if (target.resolution === "external") {
+              addDiagnostic("semantic_external_call_unclassified", "semantic_operations", fn.file, position.line + 1);
+            }
+          }
           if (target.resolution === "unknown") {
             callPartial = true;
             addDiagnostic("call_graph_dynamic_target_unresolved", "call_graph", fn.file, position.line + 1);
@@ -462,6 +598,7 @@ function main() {
   dependencies.sort((a, b) => `${a.file}:${a.line}:${a.specifier}`.localeCompare(`${b.file}:${b.line}:${b.specifier}`));
   declarations.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.name}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.name}`));
   calls.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.caller}:${a.target}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.caller}:${b.target}`));
+  semanticOperations.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.kind}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.kind}`));
   controlFlowFunctions.sort((a, b) => a.id.localeCompare(b.id));
   controlFlowBlocks.sort((a, b) => a.id.localeCompare(b.id));
   controlFlowEdges.sort((a, b) => `${a.from}:${a.to}:${a.kind}:${a.condition}`.localeCompare(`${b.from}:${b.to}:${b.kind}:${b.condition}`));
@@ -479,6 +616,7 @@ function main() {
     control_flow_edges: controlFlowEdges,
     data_flow_values: valueList,
     data_flow_edges: flowEdgeList,
+    semantic_operations: semanticOperations,
     diagnostics,
     syntax_coverage: parseErrors === 0 ? "complete" : "partial",
     types_coverage: typeErrors === 0 ? "complete" : "partial",

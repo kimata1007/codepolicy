@@ -2,7 +2,10 @@
 
 CodePolicy analyzes Go projects and TypeScript projects with a `tsconfig.json`.
 TypeScript analysis requires Node.js 24 or 26 LTS and a locally available
-TypeScript 6.0.x compiler API (in the project or through `NODE_PATH`). CodePolicy
+TypeScript 6.0.x compiler API (in the project or through `NODE_PATH`). The analyzer
+records selected HTTP, database, cache, filesystem, process, logging, and tracing
+operations when their library symbols resolve; dynamic SQL and unknown libraries
+remain partial coverage and can produce `UNKNOWN`. CodePolicy
 does not run repository code or package scripts, download project dependencies,
 or load modules through the network.
 
