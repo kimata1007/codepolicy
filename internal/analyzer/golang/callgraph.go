@@ -712,7 +712,7 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 						}
 					}
 				}
-				if receiver != nil {
+				if receiver != nil || isKnownDatabaseWriteMethod(target) {
 					item.SSAReceiverValueID = ssaValueID(caller, common.Args[0], callerID)
 					item.SSAReceiverType = types.TypeString(common.Args[0].Type(), func(pkg *types.Package) string { return pkg.Path() })
 				}
@@ -910,6 +910,21 @@ func ssaValueID(function *ssa.Function, value ssa.Value, functionID string) stri
 		}
 	}
 	return ""
+}
+
+func isKnownDatabaseWriteMethod(target *ssa.Function) bool {
+	if target == nil || target.Pkg == nil || target.Pkg.Pkg == nil {
+		return false
+	}
+	packagePath, symbol := target.Pkg.Pkg.Path(), target.Name()
+	switch packagePath {
+	case "database/sql", "github.com/jmoiron/sqlx":
+		return strings.HasPrefix(symbol, "Exec") || strings.HasPrefix(symbol, "NamedExec")
+	case "gorm.io/gorm":
+		return symbol == "Create" || symbol == "Save" || strings.HasPrefix(symbol, "Update") || symbol == "Delete" || symbol == "Exec"
+	default:
+		return false
+	}
 }
 
 func ssaDeclaredFunctionID(analysis Analysis, object types.Object) string {
