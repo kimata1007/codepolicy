@@ -78,3 +78,22 @@ output, for example:
 This declaration is an explicit service mapping for the selected request; a
 hostname alone is not treated as a component identity. Missing, ambiguous, or
 conflicting matches keep the communication fact possible or unknown.
+
+
+For DATA-06, mark sensitive-data access functions and the packages allowed to perform that access:
+
+```json
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": { "kind": "package", "name": "example.com/app/internal/finance" },
+      "values": { "component": "finance", "sensitive_data_access_allowed": "true" }
+    },
+    {
+      "selector": { "kind": "function", "name": "ReadCustomer", "path": "internal/finance/customer.go" },
+      "values": { "sensitive_data_access": "true" }
+    }
+  ]
+}
+```
