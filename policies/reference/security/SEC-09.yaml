@@ -6,6 +6,3 @@ requires:
   - feature: credential_literals
     scope: repository
     coverage: complete
-  - feature: classifications
-    scope: repository
-    coverage: complete
