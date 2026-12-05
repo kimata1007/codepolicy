@@ -1,0 +1,8 @@
+id: SEC-09
+title: Prohibit hard-coded credentials
+query: data.codepolicy.security.sec09.result
+model_version: "0.1"
+requires:
+  - feature: credential_literals
+    scope: repository
+    coverage: complete
