@@ -198,6 +198,31 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}
 		addEdge("flows_to", from, to, certainty, edge.Kind, nil, map[string]map[string]any{"typescript": {"data_flow_kind": edge.Kind}})
 	}
+	semanticOperationSites := make(map[string]bool, len(analysis.SemanticOperations))
+	for _, operation := range analysis.SemanticOperations {
+		caller := symbols[operation.Caller]
+		if caller == "" {
+			continue
+		}
+		site := fmt.Sprintf("%s:%d:%d:%s", operation.File, operation.Line, operation.Column, operation.Target)
+		semanticOperationSites[site] = true
+		evidence := addEvidence("source.operation", operation.File, operation.Line, operation.Column)
+		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
+		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
+		id, _ := model.StableID("node", "typescript", "operation", operation.Kind, site)
+		operationNode := id
+		result.Nodes[operationNode] = model.Node{ID: operationNode, Kind: "operation", Name: operation.Kind, Language: "typescript", Location: location, Attributes: map[string]map[string]any{"codepolicy": attributes, "typescript": {"caller": operation.Caller, "resolution": operation.Resolution}}, EvidenceIDs: []string{evidence}}
+		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)
+		factID, _ := model.StableID("fact", operation.Kind, operationNode, site)
+		certainty := "exact"
+		if operation.Resolution != "exact" || operation.Kind == "database.query" {
+			certainty = "unknown"
+		}
+		result.Facts = append(result.Facts, model.Fact{ID: factID, Kind: operation.Kind, Subject: operationNode, Related: []string{}, Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"codepolicy": attributes}})
+		if target := symbols[operation.Target]; target != "" {
+			addEdge("references", operationNode, target, "exact", site+":target", []string{evidence}, nil)
+		}
+	}
 	for _, diagnostic := range analysis.Diagnostics {
 		evidence := addEvidence("source.diagnostic", diagnostic.Path, diagnostic.Line, 1)
 		id, _ := model.StableID("diagnostic", diagnostic.Code, diagnostic.Path, fmt.Sprint(diagnostic.Line))
@@ -222,7 +247,25 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	addCoverage("call_graph", coverageStatus(analysis.CallCoverage), "call_graph_incomplete", "one or more TypeScript call targets could not be resolved", countUnknownCalls(analysis.Calls))
 	addCoverage("control_flow", coverageStatus(analysis.ControlFlowCoverage), "control_flow_incomplete", "one or more TypeScript control-flow constructs are not modeled", countDiagnosticsForFeature(analysis.Diagnostics, "control_flow"))
 	addCoverage("data_flow", coverageStatus(analysis.DataFlowCoverage), "data_flow_incomplete", "TypeScript data flow covers direct values and resolved calls; aliases and path-sensitive state are unresolved", countDiagnosticsForFeature(analysis.Diagnostics, "data_flow"))
-	for _, feature := range []string{"semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	semanticUnknown := 0
+	for _, call := range analysis.Calls {
+		if call.Resolution == "external" {
+			site := fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target)
+			if !semanticOperationSites[site] {
+				semanticUnknown++
+			}
+		}
+	}
+	semanticStatus, semanticReason := "complete", ""
+	if semanticUnknown > 0 {
+		semanticStatus, semanticReason = "partial", "one or more resolved external calls do not match the supported TypeScript operation catalog"
+	}
+	if hasUnknownDatabaseQuery(analysis.SemanticOperations) {
+		semanticStatus, semanticReason = "partial", "database query text is dynamic or unsupported and its read/write effect is unknown"
+		semanticUnknown++
+	}
+	addCoverage("semantic_operations", semanticStatus, "semantic_operations_partial", semanticReason, semanticUnknown)
+	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
 	sort.Slice(result.Edges, func(i, j int) bool { return result.Edges[i].ID < result.Edges[j].ID })
@@ -233,6 +276,15 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		return model.Model{}, fmt.Errorf("validate TypeScript System Model: %w", err)
 	}
 	return result, nil
+}
+
+func hasUnknownDatabaseQuery(operations []analyzer.SemanticOperation) bool {
+	for _, operation := range operations {
+		if operation.Kind == "database.query" {
+			return true
+		}
+	}
+	return false
 }
 
 func coverageStatus(value string) string {
