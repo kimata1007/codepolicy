@@ -106,10 +106,6 @@ func lockMode(packagePath, symbol string) string {
 
 func acquiresResource(packagePath, symbol string) bool {
 	switch packagePath {
-	case "crypto/cipher", "crypto/aes":
-		if symbol == "Seal" {
-			return "data.encrypt"
-		}
 	case "database/sql":
 		return symbol == "Open" || symbol == "OpenDB" || strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || symbol == "Begin" || symbol == "BeginTx"
 	case "github.com/jmoiron/sqlx":
@@ -160,6 +156,10 @@ func isAEADSealCall(call goanalyzer.Call, packagePath, symbol string) bool {
 
 func classify(packagePath, symbol string) string {
 	switch packagePath {
+	case "crypto/cipher", "crypto/aes":
+		if symbol == "Seal" {
+			return "data.encrypt"
+		}
 	case "database/sql":
 		switch {
 		case strings.HasPrefix(symbol, "Query"), strings.HasPrefix(symbol, "QueryRow"):
