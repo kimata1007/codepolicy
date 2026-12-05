@@ -245,7 +245,7 @@ func TestDATA05FromGoSource(t *testing.T) {
 	}
 	tests := []struct {
 		name, source, imports, want string
-		stores bool
+		stores                      bool
 	}{
 		{name: "sensitive data is not stored", source: "func Store(data []byte) { _ = data }", want: evaluator.StatusPass},
 		{name: "plaintext is stored directly", source: "func Store(data []byte) error { return os.WriteFile(\"data.bin\", data, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusFail},
