@@ -267,3 +267,58 @@ func TestDOM04FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM05FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-05 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-05: %v", err)
+	}
+	tests := []struct{ name, source, want string }{
+		{
+			name:   "transaction handle covers transfer database write",
+			source: "package payment\nimport (\"context\"; \"database/sql\")\ntype Service struct{}\nfunc (s *Service) Transfer(ctx context.Context, db *sql.DB) error { tx, err := db.BeginTx(ctx, nil); if err != nil { return err }; defer tx.Rollback(); if _, err := tx.ExecContext(ctx, \"UPDATE accounts SET balance = balance - 1\"); err != nil { return err }; return tx.Commit() }",
+			want:   evaluator.StatusPass,
+		},
+		{
+			name:   "direct database write fails transfer transaction requirement",
+			source: "package payment\nimport (\"context\"; \"database/sql\")\ntype Service struct{}\nfunc (s *Service) Transfer(ctx context.Context, db *sql.DB) error { _, err := db.ExecContext(ctx, \"UPDATE accounts SET balance = balance - 1\"); return err }",
+			want:   evaluator.StatusFail,
+		},
+		{
+			name:   "transaction handle passed from caller is unknown",
+			source: "package payment\nimport (\"context\"; \"database/sql\")\ntype Service struct{}\nfunc (s *Service) Transfer(ctx context.Context, tx *sql.Tx) error { _, err := tx.ExecContext(ctx, \"UPDATE accounts SET balance = balance - 1\"); return err }",
+			want:   evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/payment/service.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "method", "name": "Transfer", "path": "internal/payment/service.go"},
+				"values":   map[string]string{"transfer_operation": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-05 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
