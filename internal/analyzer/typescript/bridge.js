@@ -339,7 +339,8 @@ function main() {
         const milliseconds = node.arguments && node.arguments[0] && ts.isNumericLiteral(node.arguments[0]) ? Number(node.arguments[0].text) : NaN;
         return { kind: "reliability.timeout", module: "global", symbol: "AbortSignal.timeout", duration_ns: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? milliseconds * 1000000 : 0, duration_resolution: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? "exact" : "unknown" };
       }
-      if (["console", "winston", "pino", "bunyan", "@opentelemetry/api"].some((candidate) => module === candidate || module.startsWith(`${candidate}/`)) && /^(debug|info|warn|error|log|trace)$/.test(name.toLowerCase())) return { kind: module.includes("opentelemetry") ? "observability.trace" : "log.write", module, symbol: name };
+      if ((module === "@opentelemetry/api" || module.startsWith("@opentelemetry/api/")) && /^(startSpan|startActiveSpan|recordException|addEvent|setStatus|end)$/.test(name)) return { kind: "observability.trace", module, symbol: name };
+      if (["console", "winston", "pino", "bunyan"].some((candidate) => module === candidate || module.startsWith(`${candidate}/`)) && /^(debug|info|warn|error|log|trace)$/.test(name.toLowerCase())) return { kind: "log.write", module, symbol: name };
       return null;
     };
     for (const fn of functionNodes) {

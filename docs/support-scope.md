@@ -13,6 +13,19 @@ TypeScript is selected as the second language from the candidate named in `imple
 
 The Go analyzer will use the Go toolchain declared by `go.mod`; the TypeScript analyzer will use the stable TypeScript 6.0 compiler API, not execute application JavaScript. TypeScript 7.0 is excluded until its stable programmatic API is available. Dependency resolution is offline by default. A user may provide an already-resolved dependency tree, but CodePolicy will not invoke `go generate`, npm lifecycle scripts, or equivalent project commands. The I20 TypeScript slice reads root and nested `tsconfig.json` files, extracts declarations and compiler types, and resolves static import/export module references. I21 adds directly resolved calls and constructors, statement-level branches/loops/returns, and direct identifier flows through resolved function arguments and returns. I22 recognizes selected HTTP, database, cache, filesystem, process, logging, and tracing effects as evidence-backed System Model operations for common resolved TypeScript/JavaScript libraries. Coverage remains partial for dynamic calls and SQL, unsupported control-flow constructs, aliases, heap/property state, implicit flows, path-sensitive conditions, and libraries outside the operation catalog.
 
+The I22 TypeScript operation catalog is intentionally symbol- and syntax-based:
+
+| Operation family | Recognized patterns | Evidence and limits |
+|---|---|---|
+| HTTP | Global `fetch`; `axios`, `got`, and `undici` request/get/post/put/patch/delete/head calls | A literal absolute HTTP(S) URL contributes only its hostname. A literal method is recorded. Relative or computed URLs and missing methods remain unresolved. |
+| Database | `pg`, `mysql`, `mysql2`, `sequelize`, and `knex` query/execute/raw calls; Prisma Client read/write methods | A leading SQL keyword classifies a literal query as read/write or transaction begin/commit/rollback. Dynamic or unrecognized SQL is an unknown `database.query`. Prisma methods are mapped by resolved symbol name. |
+| Cache | Common read/write methods from `redis`, `ioredis`, and `@redis/client` | The package symbol and source call site are recorded; key values and cache state are not inferred. |
+| Filesystem and processes | Selected `node:fs`, `node:fs/promises`, `fs`, `node:child_process`, and `child_process` calls | Literal file paths are retained with exact resolution. Computed paths, resource lifetime, command arguments, and process outcomes are not inferred. |
+| API routes | Express `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, and `all` registrations | Literal paths and inline handler declarations are recorded. Dynamically supplied handlers and route contracts remain unknown. |
+| Logging, tracing, and timeout | Global `console` methods, common `winston`/`pino`/`bunyan` methods, selected `@opentelemetry/api` span methods, and `AbortSignal.timeout` | Log message values are not copied into the model. Timeout duration is exact only when its argument is a numeric literal. |
+
+This catalog does not imply full TypeScript semantic coverage. Unclassified external calls, dynamic queries, and unresolved operation parameters retain partial coverage and source diagnostics; downstream policies must treat missing facts as UNKNOWN.
+
 ## Policy evaluation
 
 | Item | Proposed baseline |
