@@ -155,6 +155,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Kind = kind
 					}
 					object := calledObject(pkg.typeInfo, call.Fun)
+					if function, ok := object.(*types.Func); ok {
+						item.SemanticTarget = qualifiedObjectName(function)
+					}
 					if _, ok := object.(*types.Builtin); ok {
 						return true
 					}
