@@ -68,6 +68,22 @@ func TestDATA01FromGoSource(t *testing.T) {
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want && test.want == evaluator.StatusFail {
+				for _, fact := range system.Facts {
+					if fact.Kind == "api.response" {
+						node := system.Nodes[fact.Subject]
+						t.Logf("DATA-04 response node attributes=%#v fact attributes=%#v", node.Attributes, fact.Attributes)
+					}
+				}
+				for _, edge := range system.Edges {
+					if edge.Kind == "flows_to" {
+						from, to := system.Nodes[edge.From], system.Nodes[edge.To]
+						if edge.Attributes["go"]["data_flow_kind"] == "direct_call_argument" {
+							t.Logf("DATA-04 direct flow from=%#v to=%#v", from.Attributes, to.Name)
+						}
+					}
+				}
+			}
 			if result.Status != test.want {
 				t.Fatalf("DATA-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
