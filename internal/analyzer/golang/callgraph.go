@@ -692,16 +692,16 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
 			}
 			common := edge.Site.Common()
-			if common != nil && common.Method != nil {
-				item.Kind = "interface"
-				item.Resolution = "possible"
-				if common.Value != nil {
+			if common != nil && common.Method != nil && common.Value != nil {
+				if _, isInterface := common.Value.Type().Underlying().(*types.Interface); isInterface {
+					item.Kind = "interface"
+					item.Resolution = "possible"
 					item.Interface = interfaceName(common.Value.Type())
-				}
-				if receiver := target.Signature.Recv(); receiver != nil {
-					item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
-				} else {
-					item.Target = functionName(target)
+					if receiver := target.Signature.Recv(); receiver != nil {
+						item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
+					} else {
+						item.Target = functionName(target)
+					}
 				}
 			}
 			if target.Pkg != nil && target.Pkg.Pkg != nil && !isAnalyzedPackage(analysis, target.Pkg.Pkg.Path()) {

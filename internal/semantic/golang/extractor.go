@@ -44,10 +44,10 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		}
 		packagePath, symbol := splitTarget(call.Target)
 		aeadSeal := isAEADSealCall(call, packagePath, symbol)
-		if call.Resolution != "external" && !aeadSeal {
+		kind := classify(packagePath, symbol)
+		if call.Resolution != "external" && !(call.Resolution == "exact" && kind != "") && !aeadSeal {
 			continue
 		}
-		kind := classify(packagePath, symbol)
 		if aeadSeal {
 			kind = "data.encrypt"
 		}
