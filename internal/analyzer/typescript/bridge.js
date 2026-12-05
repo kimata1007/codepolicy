@@ -20,10 +20,20 @@ function main() {
   const files = new Map();
   const declarations = [];
   const dependencies = [];
+  const calls = [];
+  const controlFlowFunctions = [];
+  const controlFlowBlocks = [];
+  const controlFlowEdges = [];
+  const dataFlowValues = new Map();
+  const dataFlowEdges = [];
   const diagnostics = [];
+  const diagnosticKeys = new Set();
   let typeErrors = 0;
   let unresolved = 0;
   let parseErrors = 0;
+  let callPartial = false;
+  let controlFlowPartial = false;
+  let dataFlowPartial = false;
   const host = ts.createCompilerHost({});
   const canonical = (value) => path.resolve(value);
   const insideRoot = (value) => {
@@ -40,7 +50,14 @@ function main() {
   const sourceExtension = /\.(?:ts|tsx|mts|cts)$/i;
   const declarationFile = /\.d\.(?:ts|mts|cts)$/i;
   const externalName = (specifier) => `external:${specifier}`;
+  const addDiagnostic = (code, feature, sourcePath, line) => {
+    const key = `${code}:${sourcePath}:${line}`;
+    if (diagnosticKeys.has(key)) return;
+    diagnosticKeys.add(key);
+    diagnostics.push({ code, feature, path: sourcePath, line });
+  };
 
+  const configSettings = [];
   for (const configRel of [...request.configs].sort()) {
     const configPath = canonical(path.join(root, configRel));
     const read = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -48,38 +65,75 @@ function main() {
     const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(configPath), {}, configPath);
     for (const diagnostic of parsed.errors) {
       const file = diagnostic.file && insideRoot(diagnostic.file.fileName) ? relative(diagnostic.file.fileName) : configRel;
-      diagnostics.push({ code: `tsconfig_${diagnostic.code}`, path: file, line: diagnostic.file ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start || 0).line + 1 : 0 });
+      addDiagnostic(`tsconfig_${diagnostic.code}`, "syntax", file, diagnostic.file ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start || 0).line + 1 : 0);
       parseErrors++;
     }
+    configSettings.push({ config: configRel, configPath, parsed, dir: path.dirname(configPath) });
+  }
+  configSettings.sort((a, b) => b.dir.length - a.dir.length || a.config.localeCompare(b.config));
+  const ownerByFile = new Map();
+  for (const entry of configSettings) {
+    for (const name of entry.parsed.fileNames) {
+      const absolute = canonical(name);
+      if (!ownerByFile.has(absolute)) ownerByFile.set(absolute, entry.config);
+    }
+  }
+  const ownerConfig = (file, fallback) => {
+    const target = canonical(file);
+    if (ownerByFile.has(target)) return ownerByFile.get(target);
+    const fallbackSettings = configSettings.find((entry) => entry.config === fallback);
+    if (!fallbackSettings) return "";
+    const rel = path.relative(fallbackSettings.dir, target);
+    return rel === "" || (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel)) ? fallback : "";
+  };
+
+  for (const configSetting of configSettings) {
+    const { config: configRel, configPath, parsed } = configSetting;
+    dataFlowPartial = true;
+    addDiagnostic("data_flow_aliases_and_path_sensitivity_unmodeled", "data_flow", configRel, 0);
     const options = { ...parsed.options, noEmit: true, incremental: false, tsBuildInfoFile: undefined };
     const program = ts.createProgram({ rootNames: parsed.fileNames, options, projectReferences: parsed.projectReferences, host });
     const checker = program.getTypeChecker();
-    const projectSources = new Set();
+    const functionNodes = [];
+    const functionIDsByNode = new WeakMap();
+    const functionIDsBySymbol = new Map();
+    const valuesBySymbol = new Map();
+    const returnValuesByFunction = new Map();
+    const parametersByFunction = new Map();
+    const callTargetsByNode = new WeakMap();
+    const constructorIDsByClass = new Map();
     for (const source of program.getSourceFiles()) {
       if (!insideRoot(source.fileName) || !sourceExtension.test(source.fileName) || declarationFile.test(source.fileName)) continue;
       const absolute = canonical(source.fileName);
       if (absolute.split(path.sep).includes("node_modules")) continue;
-      projectSources.add(absolute);
-    }
-    for (const source of program.getSourceFiles()) {
-      if (!insideRoot(source.fileName) || !sourceExtension.test(source.fileName) || declarationFile.test(source.fileName)) continue;
-      const absolute = canonical(source.fileName);
-      if (absolute.split(path.sep).includes("node_modules")) continue;
+      if (ownerConfig(absolute, configRel) !== configRel) continue;
       const sourcePath = relative(absolute);
       const record = files.get(sourcePath) || { path: sourcePath, config: configRel, line_count: source.getLineAndCharacterOfPosition(source.end).line + 1 };
       files.set(sourcePath, record);
 
+      const addFunctionNode = (node, id, name, kind, type, line, column, declaredSymbol) => {
+        const fn = { node, id, name, kind, file: sourcePath, line, column, isConstructor: ts.isConstructorDeclaration(node) };
+        functionNodes.push(fn);
+        functionIDsByNode.set(node, id);
+        const symbol = declaredSymbol || (node.name ? checker.getSymbolAtLocation(node.name) : null);
+        if (symbol) functionIDsBySymbol.set(symbol, id);
+        return fn;
+      };
       const visit = (node) => {
         let kind = "";
         if (ts.isFunctionDeclaration(node)) kind = "function";
         else if (ts.isMethodDeclaration(node)) kind = "method";
+        else if (ts.isConstructorDeclaration(node)) kind = "method";
         else if (ts.isClassDeclaration(node)) kind = "type";
         else if (ts.isInterfaceDeclaration(node)) kind = "interface";
         else if (ts.isTypeAliasDeclaration(node)) kind = "type";
         else if (ts.isEnumDeclaration(node)) kind = "type";
         else if (ts.isVariableDeclaration(node) && node.parent && ts.isVariableDeclarationList(node.parent) && node.parent.parent && ts.isVariableStatement(node.parent.parent)) kind = "variable";
-        if (kind && node.name && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))) {
-          const symbol = checker.getSymbolAtLocation(node.name);
+        const callableVariable = kind === "variable" && node.initializer && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer));
+        if (callableVariable) kind = "function";
+        const isConstructor = ts.isConstructorDeclaration(node);
+        if (kind && ((node.name && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))) || isConstructor)) {
+          const symbol = isConstructor ? null : checker.getSymbolAtLocation(node.name);
           let type = "unknown";
           try {
             type = checker.typeToString(checker.getTypeAtLocation(node.name), node.name, ts.TypeFormatFlags.NoTruncation);
@@ -87,11 +141,35 @@ function main() {
             type = "unknown";
           }
           const position = source.getLineAndCharacterOfPosition(node.getStart(source));
-          const name = node.name.text;
+          const name = isConstructor ? `${node.parent.name ? node.parent.name.text : "class"}.constructor` : node.name.text;
           const id = `${sourcePath}:${node.getStart(source)}:${kind}:${name}`;
-          const modifierTarget = kind === "variable" ? node.parent.parent : node;
-          const modifiers = ts.canHaveModifiers(modifierTarget) ? ts.getModifiers(modifierTarget) || [] : [];
+          const modifierTarget = (kind === "variable" || callableVariable) ? node.parent.parent : node;
+          const modifiers = isConstructor ? [] : (ts.canHaveModifiers(modifierTarget) ? ts.getModifiers(modifierTarget) || [] : []);
           declarations.push({ id, name, kind, file: sourcePath, line: position.line + 1, column: position.character + 1, type, exported: modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) || !!(symbol && (symbol.getFlags() & ts.SymbolFlags.ExportValue)) });
+          if (kind === "function" || kind === "method") {
+            const fnNode = callableVariable ? node.initializer : node;
+            addFunctionNode(fnNode, id, name, kind, type, position.line + 1, position.character + 1, symbol);
+            if (isConstructor && node.parent.name) {
+              const classSymbol = checker.getSymbolAtLocation(node.parent.name);
+              if (classSymbol) constructorIDsByClass.set(classSymbol, id);
+            }
+          } else if (kind === "type" && ts.isClassDeclaration(node) && symbol) {
+            functionIDsBySymbol.set(symbol, id);
+          } else if (kind === "variable") {
+            const value = { id, function: "", name, kind: "variable", type, file: sourcePath, line: position.line + 1, column: position.character + 1 };
+            dataFlowValues.set(id, value);
+            if (symbol) valuesBySymbol.set(symbol, id);
+          }
+        } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+          if (!functionIDsByNode.has(node)) {
+            const position = source.getLineAndCharacterOfPosition(node.getStart(source));
+            const name = `<anonymous@${position.line + 1}:${position.character + 1}>`;
+            let type = "unknown";
+            try { type = checker.typeToString(checker.getTypeAtLocation(node), node, ts.TypeFormatFlags.NoTruncation); } catch (_) {}
+            const id = `${sourcePath}:${node.getStart(source)}:function:anonymous`;
+            declarations.push({ id, name, kind: "function", file: sourcePath, line: position.line + 1, column: position.character + 1, type, exported: false });
+            addFunctionNode(node, id, name, "function", type, position.line + 1, position.character + 1);
+          }
         }
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
           const specifier = node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier) ? node.moduleSpecifier.text : "";
@@ -101,7 +179,7 @@ function main() {
             let to = externalName(specifier);
             let resolution = "external";
             if (resolved && insideRoot(resolved.resolvedFileName)) {
-              if (projectSources.has(canonical(resolved.resolvedFileName))) {
+              if (sourceExtension.test(resolved.resolvedFileName) && !declarationFile.test(resolved.resolvedFileName)) {
                 to = relative(resolved.resolvedFileName);
                 resolution = "exact";
               } else {
@@ -119,11 +197,256 @@ function main() {
       };
       visit(source);
     }
+
+    const isFunctionNode = (node) => ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node);
+    const unwrapSymbol = (symbol) => {
+      if (symbol && (symbol.flags & ts.SymbolFlags.Alias)) {
+        try { return checker.getAliasedSymbol(symbol); } catch (_) { return symbol; }
+      }
+      return symbol;
+    };
+    const resolveCall = (node) => {
+      let symbol = checker.getSymbolAtLocation(node.expression);
+      if (!symbol && ts.isPropertyAccessExpression(node.expression)) symbol = checker.getSymbolAtLocation(node.expression.name);
+      symbol = unwrapSymbol(symbol);
+      const constructorTarget = symbol && ts.isNewExpression(node) && constructorIDsByClass.get(symbol);
+      if (constructorTarget) return { target: constructorTarget, resolution: "exact" };
+      const target = symbol && functionIDsBySymbol.get(symbol);
+      if (target) return { target, resolution: "exact" };
+      if (symbol) {
+        const internal = (symbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName));
+        return { target: internal ? "" : externalName(symbol.getName()), resolution: internal ? "unknown" : "external" };
+      }
+      return { target: "", resolution: "unknown" };
+    };
+    for (const fn of functionNodes) {
+      const params = [];
+      for (let index = 0; index < (fn.node.parameters || []).length; index++) {
+        const parameter = fn.node.parameters[index];
+        if (!ts.isIdentifier(parameter.name)) {
+          dataFlowPartial = true;
+          addDiagnostic("data_flow_destructured_parameter", "data_flow", fn.file, fn.line);
+          params.push("");
+          continue;
+        }
+        const symbol = checker.getSymbolAtLocation(parameter.name);
+        const parameterSource = parameter.name.getSourceFile();
+        const parameterPosition = parameterSource.getLineAndCharacterOfPosition(parameter.name.getStart(parameterSource));
+        let type = "unknown";
+        try { type = checker.typeToString(checker.getTypeAtLocation(parameter.name), parameter.name, ts.TypeFormatFlags.NoTruncation); } catch (_) {}
+        const id = `${fn.id}#parameter:${index}`;
+        dataFlowValues.set(id, { id, function: fn.id, name: parameter.name.text, kind: "parameter", type, file: insideRoot(parameterSource.fileName) ? relative(parameterSource.fileName) : fn.file, line: parameterPosition.line + 1, column: parameterPosition.character + 1 });
+        if (symbol) valuesBySymbol.set(symbol, id);
+        params.push(id);
+      }
+      parametersByFunction.set(fn.id, params);
+      if (!fn.isConstructor) {
+        const returnID = `${fn.id}#return`;
+        dataFlowValues.set(returnID, { id: returnID, function: fn.id, name: "return", kind: "return", type: "unknown", file: fn.file, line: fn.line, column: fn.column });
+        returnValuesByFunction.set(fn.id, returnID);
+      }
+    }
+
+    const valueIDForExpression = (expression) => {
+      while (expression && ts.isParenthesizedExpression(expression)) expression = expression.expression;
+      if (expression && ts.isAwaitExpression(expression)) expression = expression.expression;
+      if (expression && ts.isIdentifier(expression)) {
+        const symbol = unwrapSymbol(checker.getSymbolAtLocation(expression));
+        return symbol ? valuesBySymbol.get(symbol) || "" : "";
+      }
+      return "";
+    };
+    const addDataFlow = (from, to, kind) => {
+      if (!from || !to) return;
+      dataFlowEdges.push({ from, to, kind, certainty: "exact" });
+    };
+    const connectExpression = (expression, targetID, kind) => {
+      if (!expression || !targetID) return;
+      const sourceID = valueIDForExpression(expression);
+      if (sourceID) {
+        addDataFlow(sourceID, targetID, kind);
+        return;
+      }
+      if (ts.isCallExpression(expression) || ts.isNewExpression(expression)) {
+        const target = callTargetsByNode.get(expression) || resolveCall(expression);
+        if (target.resolution === "exact") {
+          const returnID = returnValuesByFunction.get(target.target);
+          if (returnID) addDataFlow(returnID, targetID, "call.return");
+          else dataFlowPartial = true;
+          return;
+        }
+      }
+      dataFlowPartial = true;
+    };
+
+    const cfgBlockIDs = new Set();
+    const addControlBlock = (id, functionID, kind, file, line) => {
+      if (!cfgBlockIDs.has(id)) {
+        cfgBlockIDs.add(id);
+        controlFlowBlocks.push({ id, function: functionID, kind, file, line });
+      }
+      return id;
+    };
+    const cfgEdges = new Set();
+    const addControlEdge = (from, to, kind, condition = "") => {
+      if (!from || !to) return;
+      const key = `${from}\u0000${to}\u0000${kind}\u0000${condition}`;
+      if (cfgEdges.has(key)) return;
+      cfgEdges.add(key);
+      controlFlowEdges.push({ from, to, kind, condition });
+    };
+    for (const fn of functionNodes) {
+      if (!fn.node.body) continue;
+      const entry = `${fn.id}#cfg:entry`;
+      const exit = `${fn.id}#cfg:exit`;
+      addControlBlock(entry, fn.id, "entry", fn.file, fn.line);
+      addControlBlock(exit, fn.id, "exit", fn.file, fn.line);
+      controlFlowFunctions.push({ id: fn.id, entry_block: entry, exit_block: exit });
+      const blockFor = (statement, kind) => {
+        const position = statement ? fn.node.getSourceFile().getLineAndCharacterOfPosition(statement.getStart(fn.node.getSourceFile())) : { line: fn.line - 1 };
+        const line = position.line + 1;
+        const start = statement ? statement.getStart(fn.node.getSourceFile()) : 0;
+        return addControlBlock(`${fn.id}#cfg:${start}:${kind}`, fn.id, kind, fn.file, line);
+      };
+      const buildStatements = (statements, next) => {
+        let current = next;
+        for (let index = statements.length - 1; index >= 0; index--) current = buildStatement(statements[index], current);
+        return current;
+      };
+      const buildStatement = (statement, next) => {
+        if (ts.isBlock(statement)) return buildStatements(statement.statements, next);
+        if (ts.isIfStatement(statement)) {
+          const branch = blockFor(statement, "branch");
+          const thenEntry = buildStatement(statement.thenStatement, next);
+          const elseEntry = statement.elseStatement ? buildStatement(statement.elseStatement, next) : next;
+          addControlEdge(branch, thenEntry, "branch", "true");
+          addControlEdge(branch, elseEntry, "branch", "false");
+          return branch;
+        }
+        if (ts.isWhileStatement(statement) || ts.isForStatement(statement) || ts.isForInStatement(statement) || ts.isForOfStatement(statement)) {
+          const loop = blockFor(statement, "loop");
+          const body = buildStatement(statement.statement, loop);
+          addControlEdge(loop, body, "loop", "true");
+          const hasCondition = !ts.isForStatement(statement) || !!statement.condition;
+          if (hasCondition || ts.isForInStatement(statement) || ts.isForOfStatement(statement)) addControlEdge(loop, next, "loop", "false");
+          return loop;
+        }
+        if (ts.isDoStatement(statement)) {
+          const condition = blockFor(statement, "loop_condition");
+          const body = buildStatement(statement.statement, condition);
+          addControlEdge(condition, body, "loop", "true");
+          addControlEdge(condition, next, "loop", "false");
+          return body;
+        }
+        if (ts.isReturnStatement(statement)) {
+          const block = blockFor(statement, "return");
+          addControlEdge(block, exit, "return");
+          return block;
+        }
+        if (ts.isThrowStatement(statement)) {
+          const block = blockFor(statement, "throw");
+          addControlEdge(block, exit, "throw");
+          controlFlowPartial = true;
+          addDiagnostic("control_flow_exception_edges_unmodeled", "control_flow", fn.file, fn.line);
+          return block;
+        }
+        if (ts.isSwitchStatement(statement) || ts.isTryStatement(statement) || ts.isBreakStatement(statement) || ts.isContinueStatement(statement) || ts.isLabeledStatement(statement)) {
+          const block = blockFor(statement, "unsupported_control");
+          addControlEdge(block, next, "unsupported");
+          controlFlowPartial = true;
+          addDiagnostic("control_flow_construct_unmodeled", "control_flow", fn.file, fn.line);
+          return block;
+        }
+        const block = blockFor(statement, "statement");
+        addControlEdge(block, next, "next");
+        return block;
+      };
+      const body = fn.node.body;
+      const bodyEntry = ts.isBlock(body) ? buildStatements(body.statements, exit) : blockFor(body, "expression");
+      if (!ts.isBlock(body)) addControlEdge(bodyEntry, exit, "return");
+      addControlEdge(entry, bodyEntry || exit, "entry");
+
+      const returnID = returnValuesByFunction.get(fn.id);
+      const walk = (node) => {
+        if (node !== body && isFunctionNode(node)) return;
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+          const target = resolveCall(node);
+          const position = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart(node.getSourceFile()));
+          const callKind = ts.isNewExpression(node) ? "constructor" : (ts.isAwaitExpression(node.parent) ? "await" : (node.questionDotToken ? "optional" : "direct"));
+          const call = { caller: fn.id, target: target.target, kind: callKind, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          calls.push(call);
+          callTargetsByNode.set(node, target);
+          if (target.resolution === "unknown") {
+            callPartial = true;
+            addDiagnostic("call_graph_dynamic_target_unresolved", "call_graph", fn.file, position.line + 1);
+          }
+          if (target.resolution === "exact") {
+            const parameters = parametersByFunction.get(target.target) || [];
+            const argumentsList = node.arguments || [];
+            for (let index = 0; index < argumentsList.length; index++) {
+              const sourceID = valueIDForExpression(argumentsList[index]);
+              const targetID = parameters[index];
+              if (sourceID && targetID) addDataFlow(sourceID, targetID, "call.argument");
+              else if (targetID) dataFlowPartial = true;
+            }
+          }
+        }
+        if (ts.isVariableDeclaration(node) && node.name && ts.isIdentifier(node.name)) {
+          const symbol = checker.getSymbolAtLocation(node.name);
+          const targetID = symbol ? valuesBySymbol.get(symbol) : "";
+          if (targetID) {
+            const value = dataFlowValues.get(targetID);
+            value.function = fn.id;
+            dataFlowValues.set(targetID, value);
+            connectExpression(node.initializer, targetID, "assignment");
+          } else if (node.initializer && !ts.isArrowFunction(node.initializer) && !ts.isFunctionExpression(node.initializer)) {
+            dataFlowPartial = true;
+          }
+        }
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          const sourceID = valueIDForExpression(node.right);
+          const targetSymbol = ts.isIdentifier(node.left) ? unwrapSymbol(checker.getSymbolAtLocation(node.left)) : null;
+          const targetID = targetSymbol ? valuesBySymbol.get(targetSymbol) : "";
+          if (sourceID && targetID) addDataFlow(sourceID, targetID, "assignment");
+          else if (node.right) dataFlowPartial = true;
+        }
+        if (ts.isReturnStatement(node) && node.expression) connectExpression(node.expression, returnID, "return");
+        ts.forEachChild(node, walk);
+      };
+      if (ts.isBlock(body)) walk(body);
+      else connectExpression(body, returnID, "return");
+    }
+
+    for (const source of program.getSourceFiles()) {
+      if (!insideRoot(source.fileName) || !sourceExtension.test(source.fileName) || declarationFile.test(source.fileName)) continue;
+      if (ownerConfig(source.fileName, configRel) !== configRel) continue;
+      const inspectModuleScope = (node) => {
+        if (isFunctionNode(node)) return;
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+          const position = source.getLineAndCharacterOfPosition(node.getStart(source));
+          callPartial = true;
+          controlFlowPartial = true;
+          addDiagnostic("call_graph_module_initializer_unmodeled", "call_graph", relative(source.fileName), position.line + 1);
+          addDiagnostic("control_flow_module_initializer_unmodeled", "control_flow", relative(source.fileName), position.line + 1);
+        }
+        if (ts.isImportDeclaration(node) && !node.importClause) {
+          const position = source.getLineAndCharacterOfPosition(node.getStart(source));
+          controlFlowPartial = true;
+          addDiagnostic("control_flow_side_effect_import_unmodeled", "control_flow", relative(source.fileName), position.line + 1);
+        }
+        ts.forEachChild(node, inspectModuleScope);
+      };
+      inspectModuleScope(source);
+    }
+
+    const syntaxDiagnostics = new Set(program.getSyntacticDiagnostics().map((diagnostic) => `${diagnostic.code}:${diagnostic.file ? diagnostic.file.fileName : ""}:${diagnostic.start || 0}`));
     for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
       if (diagnostic.category !== ts.DiagnosticCategory.Error) continue;
-      typeErrors++;
+      const isSyntax = syntaxDiagnostics.has(`${diagnostic.code}:${diagnostic.file ? diagnostic.file.fileName : ""}:${diagnostic.start || 0}`);
+      if (isSyntax) parseErrors++;
+      else typeErrors++;
       const file = diagnostic.file && insideRoot(diagnostic.file.fileName) ? relative(diagnostic.file.fileName) : configRel;
-      diagnostics.push({ code: `type_${diagnostic.code}`, path: file, line: diagnostic.file ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start || 0).line + 1 : 0 });
+      addDiagnostic(`${isSyntax ? "syntax" : "type"}_${diagnostic.code}`, isSyntax ? "syntax" : "types", file, diagnostic.file ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start || 0).line + 1 : 0);
     }
   }
 
@@ -138,15 +461,31 @@ function main() {
   }
   dependencies.sort((a, b) => `${a.file}:${a.line}:${a.specifier}`.localeCompare(`${b.file}:${b.line}:${b.specifier}`));
   declarations.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.name}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.name}`));
-  diagnostics.sort((a, b) => `${a.path}:${a.line}:${a.code}`.localeCompare(`${b.path}:${b.line}:${b.code}`));
+  calls.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.caller}:${a.target}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.caller}:${b.target}`));
+  controlFlowFunctions.sort((a, b) => a.id.localeCompare(b.id));
+  controlFlowBlocks.sort((a, b) => a.id.localeCompare(b.id));
+  controlFlowEdges.sort((a, b) => `${a.from}:${a.to}:${a.kind}:${a.condition}`.localeCompare(`${b.from}:${b.to}:${b.kind}:${b.condition}`));
+  const uniqueDataEdges = new Map(dataFlowEdges.map((edge) => [`${edge.from}:${edge.to}:${edge.kind}`, edge]));
+  const valueList = [...dataFlowValues.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const flowEdgeList = [...uniqueDataEdges.values()].sort((a, b) => `${a.from}:${a.to}:${a.kind}`.localeCompare(`${b.from}:${b.to}:${b.kind}`));
+  diagnostics.sort((a, b) => `${a.path}:${a.line}:${a.feature}:${a.code}`.localeCompare(`${b.path}:${b.line}:${b.feature}:${b.code}`));
   process.stdout.write(JSON.stringify({
     files: fileList,
     declarations,
     dependencies,
+    calls,
+    control_flow_functions: controlFlowFunctions,
+    control_flow_blocks: controlFlowBlocks,
+    control_flow_edges: controlFlowEdges,
+    data_flow_values: valueList,
+    data_flow_edges: flowEdgeList,
     diagnostics,
     syntax_coverage: parseErrors === 0 ? "complete" : "partial",
     types_coverage: typeErrors === 0 ? "complete" : "partial",
-    dependencies_coverage: unresolved === 0 ? "complete" : "partial"
+    dependencies_coverage: unresolved === 0 ? "complete" : "partial",
+    call_coverage: callPartial ? "partial" : "complete",
+    control_flow_coverage: controlFlowPartial ? "partial" : "complete",
+    data_flow_coverage: dataFlowPartial ? "partial" : "complete"
   }));
 }
 

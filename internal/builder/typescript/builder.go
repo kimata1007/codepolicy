@@ -65,6 +65,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	}
 	packages := map[string]string{}
 	files := map[string]string{}
+	symbols := map[string]string{}
 	packageForConfig := func(config string) string {
 		if id := packages[config]; id != "" {
 			return id
@@ -99,6 +100,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.declaration", declaration.File, declaration.Line, declaration.Column)
 		attributes := map[string]map[string]any{"typescript": {"declaration_id": declaration.ID, "type": declaration.Type, "exported": declaration.Exported}}
 		id := addNode(kind, declaration.Name, "typescript", declaration.ID, &model.Location{Path: declaration.File, StartLine: declaration.Line, StartColumn: declaration.Column}, attributes, evidence)
+		symbols[declaration.ID] = id
 		addEdge("contains", parent, id, "exact", declaration.ID, []string{evidence}, nil)
 	}
 	for _, dependency := range analysis.Dependencies {
@@ -121,10 +123,89 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.import", dependency.File, dependency.Line, 1)
 		addEdge("depends_on", from, to, certainty, fmt.Sprintf("%s:%d:%s", dependency.File, dependency.Line, dependency.Specifier), []string{evidence}, map[string]map[string]any{"typescript": {"specifier": dependency.Specifier, "resolution": dependency.Resolution}})
 	}
+	for _, call := range analysis.Calls {
+		caller := symbols[call.Caller]
+		if caller == "" {
+			continue
+		}
+		evidence := addEvidence("source.call", call.File, call.Line, call.Column)
+		if call.Resolution == "unknown" || call.Target == "" {
+			id, _ := model.StableID("fact", "call.unresolved", caller, fmt.Sprintf("%s:%d:%d", call.File, call.Line, call.Column))
+			result.Facts = append(result.Facts, model.Fact{ID: id, Kind: "call.unresolved", Subject: caller, Related: []string{}, Provenance: "extracted", Certainty: "unknown", EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"typescript": {"call_kind": call.Kind}}})
+			continue
+		}
+		target := symbols[call.Target]
+		if target == "" {
+			target = addNode("function", call.Target, "typescript", call.Target, nil, map[string]map[string]any{"typescript": {"external": call.Resolution == "external"}})
+		}
+		certainty := "exact"
+		if call.Resolution == "possible" {
+			certainty = "possible"
+		}
+		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "resolution": call.Resolution}})
+	}
+	controlFlowBlocks := make(map[string]string, len(analysis.ControlFlowBlocks))
+	for _, block := range analysis.ControlFlowBlocks {
+		function := symbols[block.Function]
+		if function == "" {
+			continue
+		}
+		var location *model.Location
+		var evidenceIDs []string
+		if block.File != "" && block.Line > 0 {
+			location = &model.Location{Path: block.File, StartLine: block.Line}
+			evidenceIDs = append(evidenceIDs, addEvidence("source.control_flow", block.File, block.Line, 1))
+		}
+		id := addNode("operation", block.Kind, "typescript", block.ID, location, map[string]map[string]any{"typescript": {"function_id": block.Function, "control_flow_kind": block.Kind}}, evidenceIDs...)
+		controlFlowBlocks[block.ID] = id
+	}
+	for _, function := range analysis.ControlFlowFunctions {
+		functionID := symbols[function.ID]
+		entry, exit := controlFlowBlocks[function.EntryBlock], controlFlowBlocks[function.ExitBlock]
+		if functionID != "" && entry != "" {
+			addEdge("control_flow_entry", functionID, entry, "exact", function.ID+":entry", nil, nil)
+		}
+		if functionID != "" && exit != "" {
+			addEdge("control_flow_exit", functionID, exit, "exact", function.ID+":exit", nil, nil)
+		}
+	}
+	for _, edge := range analysis.ControlFlowEdges {
+		from, to := controlFlowBlocks[edge.From], controlFlowBlocks[edge.To]
+		if from == "" || to == "" {
+			continue
+		}
+		addEdge("flows_to", from, to, "exact", edge.Kind+":"+edge.Condition, nil, map[string]map[string]any{"typescript": {"control_flow_kind": edge.Kind, "control_flow_condition": edge.Condition}})
+	}
+	dataValues := make(map[string]string, len(analysis.DataFlowValues))
+	for _, value := range analysis.DataFlowValues {
+		var location *model.Location
+		var evidenceIDs []string
+		if value.File != "" && value.Line > 0 {
+			location = &model.Location{Path: value.File, StartLine: value.Line, StartColumn: value.Column}
+			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", value.File, value.Line, value.Column))
+		}
+		id := addNode("data", value.Name, "typescript", value.ID, location, map[string]map[string]any{"typescript": {"function_id": value.Function, "value_kind": value.Kind, "type": value.Type}}, evidenceIDs...)
+		dataValues[value.ID] = id
+	}
+	for _, edge := range analysis.DataFlowEdges {
+		from, to := dataValues[edge.From], dataValues[edge.To]
+		if from == "" || to == "" {
+			continue
+		}
+		certainty := edge.Certainty
+		if certainty != "exact" && certainty != "possible" {
+			certainty = "unknown"
+		}
+		addEdge("flows_to", from, to, certainty, edge.Kind, nil, map[string]map[string]any{"typescript": {"data_flow_kind": edge.Kind}})
+	}
 	for _, diagnostic := range analysis.Diagnostics {
 		evidence := addEvidence("source.diagnostic", diagnostic.Path, diagnostic.Line, 1)
 		id, _ := model.StableID("diagnostic", diagnostic.Code, diagnostic.Path, fmt.Sprint(diagnostic.Line))
-		result.Diagnostics = append(result.Diagnostics, model.Diagnostic{ID: id, Severity: "warning", Code: safeReason(diagnostic.Code), Message: "TypeScript compiler API reported an analysis diagnostic", Feature: "types", Scope: "repository", EvidenceIDs: []string{evidence}})
+		feature := diagnostic.Feature
+		if feature == "" {
+			feature = "types"
+		}
+		result.Diagnostics = append(result.Diagnostics, model.Diagnostic{ID: id, Severity: "warning", Code: safeReason(diagnostic.Code), Message: "TypeScript compiler API reported an analysis diagnostic", Feature: feature, Scope: "repository", EvidenceIDs: []string{evidence}})
 	}
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
 		item := model.Coverage{Feature: feature, Scope: "repository", Status: status, UnresolvedCount: unresolved}
@@ -138,7 +219,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	addCoverage("types", coverageStatus(analysis.Types), "types_incomplete", "one or more TypeScript projects contain type errors", countDiagnostics(analysis.Diagnostics, "type_"))
 	addCoverage("symbols", coverageStatus(analysis.Types), "symbols_incomplete", "symbol extraction depends on available type information", countDiagnostics(analysis.Diagnostics, "type_"))
 	addCoverage("dependencies", coverageStatus(analysis.DependenciesCoverage), "dependencies_incomplete", "one or more TypeScript module references could not be resolved", countUnresolved(analysis.Dependencies))
-	for _, feature := range []string{"call_graph", "control_flow", "data_flow", "semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	addCoverage("call_graph", coverageStatus(analysis.CallCoverage), "call_graph_incomplete", "one or more TypeScript call targets could not be resolved", countUnknownCalls(analysis.Calls))
+	addCoverage("control_flow", coverageStatus(analysis.ControlFlowCoverage), "control_flow_incomplete", "one or more TypeScript control-flow constructs are not modeled", countDiagnosticsForFeature(analysis.Diagnostics, "control_flow"))
+	addCoverage("data_flow", coverageStatus(analysis.DataFlowCoverage), "data_flow_incomplete", "TypeScript data flow covers direct values and resolved calls; aliases and path-sensitive state are unresolved", countDiagnosticsForFeature(analysis.Diagnostics, "data_flow"))
+	for _, feature := range []string{"semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
 	sort.Slice(result.Edges, func(i, j int) bool { return result.Edges[i].ID < result.Edges[j].ID })
@@ -174,6 +258,26 @@ func countUnresolved(dependencies []analyzer.Dependency) int {
 	count := 0
 	for _, dependency := range dependencies {
 		if dependency.Resolution == "unresolved" {
+			count++
+		}
+	}
+	return count
+}
+
+func countUnknownCalls(calls []analyzer.Call) int {
+	count := 0
+	for _, call := range calls {
+		if call.Resolution == "unknown" {
+			count++
+		}
+	}
+	return count
+}
+
+func countDiagnosticsForFeature(diagnostics []analyzer.Diagnostic, feature string) int {
+	count := 0
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Feature == feature {
 			count++
 		}
 	}

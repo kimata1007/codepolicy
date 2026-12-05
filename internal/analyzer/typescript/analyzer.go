@@ -37,13 +37,22 @@ type Options struct {
 }
 
 type Analysis struct {
-	Files                []File        `json:"files"`
-	Declarations         []Declaration `json:"declarations"`
-	Dependencies         []Dependency  `json:"dependencies"`
-	Diagnostics          []Diagnostic  `json:"diagnostics"`
-	Syntax               string        `json:"syntax_coverage"`
-	Types                string        `json:"types_coverage"`
-	DependenciesCoverage string        `json:"dependencies_coverage"`
+	Files                []File            `json:"files"`
+	Declarations         []Declaration     `json:"declarations"`
+	Dependencies         []Dependency      `json:"dependencies"`
+	Calls                []Call            `json:"calls"`
+	ControlFlowFunctions []ControlFunction `json:"control_flow_functions"`
+	ControlFlowBlocks    []ControlBlock    `json:"control_flow_blocks"`
+	ControlFlowEdges     []ControlEdge     `json:"control_flow_edges"`
+	DataFlowValues       []DataFlowValue   `json:"data_flow_values"`
+	DataFlowEdges        []DataFlowEdge    `json:"data_flow_edges"`
+	Diagnostics          []Diagnostic      `json:"diagnostics"`
+	Syntax               string            `json:"syntax_coverage"`
+	Types                string            `json:"types_coverage"`
+	DependenciesCoverage string            `json:"dependencies_coverage"`
+	CallCoverage         string            `json:"call_coverage"`
+	ControlFlowCoverage  string            `json:"control_flow_coverage"`
+	DataFlowCoverage     string            `json:"data_flow_coverage"`
 }
 
 type File struct {
@@ -73,9 +82,59 @@ type Dependency struct {
 }
 
 type Diagnostic struct {
-	Code string `json:"code"`
-	Path string `json:"path"`
-	Line int    `json:"line"`
+	Code    string `json:"code"`
+	Feature string `json:"feature"`
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+}
+
+type Call struct {
+	Caller     string `json:"caller"`
+	Target     string `json:"target"`
+	Kind       string `json:"kind"`
+	Resolution string `json:"resolution"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Column     int    `json:"column"`
+}
+
+type ControlFunction struct {
+	ID         string `json:"id"`
+	EntryBlock string `json:"entry_block"`
+	ExitBlock  string `json:"exit_block"`
+}
+
+type ControlBlock struct {
+	ID       string `json:"id"`
+	Function string `json:"function"`
+	Kind     string `json:"kind"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+}
+
+type ControlEdge struct {
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Kind      string `json:"kind"`
+	Condition string `json:"condition"`
+}
+
+type DataFlowValue struct {
+	ID       string `json:"id"`
+	Function string `json:"function"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Type     string `json:"type"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Column   int    `json:"column"`
+}
+
+type DataFlowEdge struct {
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Kind      string `json:"kind"`
+	Certainty string `json:"certainty"`
 }
 
 type bridgeRequest struct {
@@ -180,7 +239,7 @@ func Analyze(ctx context.Context, options Options) (Analysis, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return Analysis{}, errors.New("TypeScript compiler API returned trailing data")
 	}
-	if result.Syntax == "" || result.Types == "" || result.DependenciesCoverage == "" {
+	if result.Syntax == "" || result.Types == "" || result.DependenciesCoverage == "" || result.CallCoverage == "" || result.ControlFlowCoverage == "" || result.DataFlowCoverage == "" {
 		return Analysis{}, errors.New("TypeScript compiler API returned incomplete coverage metadata")
 	}
 	return result, nil
