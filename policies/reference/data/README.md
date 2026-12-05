@@ -7,7 +7,7 @@
 | DATA-03 | Classified sensitive inputs passed directly to a Go external request URL are FAIL; unproven input flow to a request is UNKNOWN. |
 | DATA-04 | Classified personal data written directly to a recognized Go HTTP response body is FAIL; uncertain response association or unproven flow is UNKNOWN. |
 | DATA-05 | Classified sensitive data stored without a proven AEAD encryption step is FAIL; an unproven storage flow is UNKNOWN. |
-| DATA-06 | Sensitive data access from a classified package without the allowed-component declaration is FAIL; missing component classification is UNKNOWN. |\n| DATA-07 | Classified sensitive data written to a recognized cache is FAIL; uncertain or unresolved cache writes are UNKNOWN. |
+| DATA-06 | Sensitive data access from a classified package without the allowed-component declaration is FAIL; missing component classification is UNKNOWN. |\n| DATA-07 | Classified sensitive data written to a recognized cache is FAIL; uncertain or unresolved cache writes are UNKNOWN. |\n| DATA-08 | Personal data sent to a classified analytics service is FAIL; unknown service identity or unproven transmission is UNKNOWN. |
 
 DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. The initial Go implementation recognizes standard log operations and `log/slog` calls represented as `log.write` facts. It does not inspect data schemas, aliases, transformations, or values hidden inside formatted strings. These cases remain UNKNOWN when a logging operation is present.
 
@@ -25,3 +25,6 @@ DATA-06 classifies functions that access designated sensitive data with `sensiti
 
 
 DATA-07 classifies functions that handle designated data that must not be cached with `sensitive_cache_data: "true"`. The Go slice recognizes Redis v9 cache writes represented as `cache.write` facts. A recognized cache write in the classified function is FAIL; an uncertain cache operation or unresolved call is UNKNOWN. It does not infer cache clients hidden behind unclassified helpers, indirect stores, or values transformed before a cache operation.
+
+
+DATA-08 classifies functions receiving personal data with `personal_data_input: "true"` and classifies the service used by that function with `analytics_service: "true"` or `analytics_service: "false"`. The Go slice recognizes `net/http` request operations. A direct personal-data parameter passed to a classified analytics request is FAIL. A missing service classification, indirect flow to an analytics request, or unresolved call in a function not explicitly marked non-analytics is UNKNOWN. The service marker applies to requests in that function; functions issuing requests to multiple services should be split or kept unclassified. It does not infer service identity from hostnames or follow data through helper functions.

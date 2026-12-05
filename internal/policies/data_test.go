@@ -384,3 +384,63 @@ func TestDATA07FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA08FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-08 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-08: %v", err)
+	}
+	tests := []struct {
+		name, source, want, service string
+		request, personalData       bool
+	}{
+		{name: "personal data function without a request passes", source: "func Send(email string) { _ = email }", service: "true", personalData: true, want: evaluator.StatusPass},
+		{name: "personal data sent to analytics service fails", source: "func Send(email string) { _, _ = http.Get(email) }", service: "true", request: true, personalData: true, want: evaluator.StatusFail},
+		{name: "request destination without service classification is unknown", source: "func Send(email string) { _, _ = http.Get(email) }", request: true, personalData: true, want: evaluator.StatusUnknown},
+		{name: "indirect personal data flow to analytics service is unknown", source: "func Send(email string) { value := email; _, _ = http.Get(value) }", service: "true", request: true, personalData: true, want: evaluator.StatusUnknown},
+		{name: "known non-analytics request passes", source: "func Send(email string) { _, _ = http.Get(email) }", service: "false", request: true, personalData: true, want: evaluator.StatusPass},
+		{name: "unresolved call in analytics function is unknown", source: "var callback func(string)\nfunc Send(email string) { callback(email) }", service: "true", personalData: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.request {
+				imports = "import \"net/http\"\n"
+			}
+			writeReferenceSource(t, root, "internal/analytics/send.go", "package analytics\n"+imports+test.source+"\n")
+			values := map[string]string{}
+			if test.personalData {
+				values["personal_data_input"] = "true"
+			}
+			if test.service != "" {
+				values["analytics_service"] = test.service
+			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/analytics/send.go"},
+				"values":   values,
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-08 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
