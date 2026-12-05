@@ -1,6 +1,7 @@
 package codepolicy.domain.dom03
 
 import rego.v1
+import future.keywords.or
 
 result := {"violations": violations, "unknowns": unknowns}
 

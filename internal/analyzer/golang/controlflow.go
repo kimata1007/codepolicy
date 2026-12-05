@@ -1004,7 +1004,7 @@ func appendSSADominatorEdges(result *ControlFlowGraph, calls CallGraph) {
 					if created > maxControlFlowDominanceEdges {
 						result.Coverage = "partial"
 						result.Diagnostics = append(result.Diagnostics, Diagnostic{
-							Code: "control_flow_dominance_limit",
+							Code:    "control_flow_dominance_limit",
 							Message: "the control-flow dominance relation exceeded its resource limit",
 						})
 						return
