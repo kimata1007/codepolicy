@@ -126,7 +126,6 @@ func TestDATA02FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestDATA03FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
@@ -165,7 +164,7 @@ func TestDATA03FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/export/export.go", "package export\n"+imports+test.body+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/export/export.go"},
-				"values": map[string]string{"sensitive_external_input": "true"},
+				"values":   map[string]string{"sensitive_external_input": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
