@@ -1,0 +1,8 @@
+id: DATA-01
+title: Prohibit personal data in logs
+query: data.codepolicy.data.data01.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
