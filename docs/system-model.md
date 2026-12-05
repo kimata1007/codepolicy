@@ -60,7 +60,7 @@ Fact の `subject` は意味を持つ node（通常は operation または funct
 
 ### 5.3 Coverage
 
-標準 feature は `source_files`、`syntax`、`types`、`symbols`、`dependencies`、`call_graph`、`control_flow`、`data_flow`、`semantic_operations`、`security_configuration`、`component_communication`、`transaction_state`、`resource_state`、`classifications`、`api_contracts`、`security_flows`、`privacy_flows`、`reliability`、`observability`、`domain_constraints` とする。
+標準 feature は `source_files`、`syntax`、`types`、`symbols`、`dependencies`、`call_graph`、`control_flow`、`data_flow`、`semantic_operations`、`security_configuration`、`credential_literals`、`component_communication`、`transaction_state`、`resource_state`、`classifications`、`api_contracts`、`security_flows`、`privacy_flows`、`reliability`、`observability`、`domain_constraints` とする。
 
 標準 scope は `repository`、`package`、`file`、`symbol`、`component`、`dependency_endpoints`、`api_endpoints` とする。repository 以外は `scope_id` で対象を示す。各 feature/scope の組は重複してはならない。`status` が `complete` 以外なら、理由コードと説明を含める。
 
@@ -73,6 +73,7 @@ Fact の `subject` は意味を持つ node（通常は operation または funct
 | ARCH-01–09 | dependencies、call_graph、control_flow、semantic_operations、classifications |
 | SEC-01–05, SEC-07–11 | control_flow、data_flow、semantic_operations、api_contracts、security_flows、classifications |
 | SEC-06 | security_configuration、semantic_operations |
+| SEC-09 | credential_literals、classifications |
 | DATA-01–08 | data_flow、semantic_operations、api_contracts、privacy_flows、classifications |
 | REL-01–10 | call_graph、control_flow、data_flow、semantic_operations、resource_state、reliability |
 | API-01–08 | types、call_graph、control_flow、semantic_operations、api_contracts |

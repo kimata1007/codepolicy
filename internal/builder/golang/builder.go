@@ -325,6 +325,17 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		addFact("security.tls_certificate_verification", configurationNode, "extracted", certainty, source, []string{evidenceID}, map[string]map[string]any{"codepolicy": attributes})
 	}
+	credentialLiterals := goanalyzer.ExtractStringLiteralDeclarations(analysis)
+	for _, literal := range credentialLiterals {
+		symbol := symbolIDs[literal.Declaration]
+		if symbol == "" { continue }
+		source := fmt.Sprintf("%s:%d:%d:credential-literal", literal.File, literal.Line, literal.Column)
+		evidenceID := addEvidence("source.credential_literal", "go.literal", literal.File, literal.Line, literal.Column)
+		addFact("security.credential_literal", symbol, "extracted", "exact", source, []string{evidenceID}, map[string]map[string]any{
+			"codepolicy": {"literal_kind": "string"},
+		})
+	}
+
 	apiRouteUnresolved := 0
 	type apiRouteContract struct {
 		node, method, path, resolution string
@@ -726,6 +737,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		securityConfigurationUnresolved = 1
 	}
 	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_incomplete", "TLS verification configuration extraction requires complete Go syntax and type analysis", securityConfigurationUnresolved)
+	credentialLiteralStatus := "complete"
+	if analysis.Coverage.Syntax != "complete" || analysis.Coverage.Types != "complete" { credentialLiteralStatus = "partial" }
+	credentialLiteralUnresolved := 0
+	if credentialLiteralStatus != "complete" { credentialLiteralUnresolved = 1 }
+	addCoverage("credential_literals", credentialLiteralStatus, "credential_literal_extraction_incomplete", "credential literal extraction requires complete Go syntax and type analysis", credentialLiteralUnresolved)
 	loaderStatus := repository.Coverage.Status
 	if loaderStatus != "complete" && loaderStatus != "partial" && loaderStatus != "error" {
 		loaderStatus = "partial"
