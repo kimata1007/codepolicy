@@ -11,25 +11,27 @@ import (
 // Operation describes a recognized side-effecting library call. Target retains
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
-	Kind                  string
-	CallKind              string
-	Caller                string
-	Target                string
-	Resolution            string
-	File                  string
-	Line                  int
-	Column                int
-	Package               string
-	Symbol                string
-	Destination           string
-	DestinationResolution string
-	RequestMethod         string
-	RequestPath           string
-	RequestResolution     string
-	DurationNanos         int64
-	DurationResolution    string
-	SSAOperationID        string
-	LockMode              string
+	Kind                    string
+	CallKind                string
+	Caller                  string
+	Target                  string
+	Resolution              string
+	File                    string
+	Line                    int
+	Column                  int
+	Package                 string
+	Symbol                  string
+	Destination             string
+	DestinationResolution   string
+	RequestMethod           string
+	RequestPath             string
+	RequestScheme           string
+	RequestSchemeResolution string
+	RequestResolution       string
+	DurationNanos           int64
+	DurationResolution      string
+	SSAOperationID          string
+	LockMode                string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
