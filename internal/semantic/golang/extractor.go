@@ -148,10 +148,11 @@ func isAEADSealCall(call goanalyzer.Call, packagePath, symbol string) bool {
 	if symbol != "Seal" {
 		return false
 	}
-	if packagePath == "crypto/cipher" || packagePath == "crypto/aes" {
+	if packagePath == "crypto/aes" {
 		return call.Resolution == "external"
 	}
-	return call.Resolution == "possible" && call.Interface == "AEAD" && packagePath == "crypto/cipher"
+	return packagePath == "crypto/cipher" &&
+		(call.Resolution == "external" || call.Resolution == "possible" && call.Interface == "AEAD")
 }
 
 func classify(packagePath, symbol string) string {
