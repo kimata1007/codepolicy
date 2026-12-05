@@ -152,7 +152,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			kind := declarationKind(declaration.Kind)
 			location := &model.Location{Path: declaration.File, StartLine: declaration.Line}
 			evidenceID := addEvidence("source.declaration", "go.analyzer", declaration.File, declaration.Line, 0)
-			attributes := map[string]map[string]any{"go": {"declaration_id": declaration.ID, "type": declaration.Type}}
+			attributes := map[string]map[string]any{"go": {"declaration_id": declaration.ID, "type": declaration.Type, "package_import_path": pkg.ImportPath}}
 			node := addNodeWithKey(kind, declaration.Name, pkg.ImportPath+":"+declaration.ID, location, attributes, evidenceID)
 			symbolIDs[declaration.ID] = node
 			addEdge("contains", packageID, node, "extracted", "exact", declaration.ID, []string{evidenceID}, nil)
@@ -549,7 +549,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", value.File, value.Line, 0))
 		}
 		dataFlowValueIDs[value.ID] = addNodeWithKey("language_specific.go_value", value.Kind, value.ID, location,
-			map[string]map[string]any{"go": {"function_id": value.Function, "value_kind": value.Kind, "type": value.Type}}, evidenceIDs...)
+			map[string]map[string]any{"go": {"function_id": value.Function, "value_kind": value.Kind, "type": value.Type, "field_owner_package": value.FieldOwnerPackage, "field_owner_type": value.FieldOwnerType}}, evidenceIDs...)
 	}
 	controlFlowByID := make(map[string]goanalyzer.ControlFlowBlock, len(controlFlow.Blocks))
 	for _, block := range controlFlow.Blocks {
