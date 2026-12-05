@@ -5,6 +5,8 @@ import future.keywords.or
 
 result := {"violations": violations, "unknowns": unknowns}
 
+successful_branch_pairs := {["error_nil", "branch.true"], ["error_non_nil", "branch.false"]}
+
 violations := array.concat(missing_validation, unguarded_validation)
 
 missing_validation := [finding |
@@ -231,7 +233,7 @@ successful_validation_dominates(writer_id, methods, store_operation) if {
 	branch.kind == "flows_to"
 	branch.from == if_block.id
 	branch_kind := object.get(object.get(branch.attributes, "go", {}), "control_flow_kind", "")
-	(condition == "error_nil" and branch_kind == "branch.true") or (condition == "error_non_nil" and branch_kind == "branch.false")
+	successful_branch_pairs[[condition, branch_kind]]
 	some dominates in input.edges
 	dominates.kind == "control_flow_dominates"
 	dominates.from == branch.to
