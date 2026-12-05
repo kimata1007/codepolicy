@@ -331,3 +331,56 @@ func TestDATA06FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA07FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-07" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-07 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-07: %v", err)
+	}
+	tests := []struct {
+		name, source, want string
+		redis              bool
+	}{
+		{name: "function without cache storage passes", source: "func Store(data []byte) { _ = data }", want: evaluator.StatusPass},
+		{name: "sensitive data stored in Redis fails", source: "func Store(ctx context.Context, client *redis.Client, data []byte) { client.Set(ctx, \"key\", data, 0) }", redis: true, want: evaluator.StatusFail},
+		{name: "unresolved cache helper is unknown", source: "var cachePut func([]byte)\nfunc Store(data []byte) { cachePut(data) }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			goMod := "module example.test/app\n\ngo 1.23\n"
+			imports := ""
+			if test.redis {
+				goMod = "module github.com/redis/go-redis/v9\n\ngo 1.23\n"
+				writeReferenceSource(t, root, "client.go", "package redis\nimport (\"context\"; \"time\")\ntype Client struct{}\ntype StatusCmd struct{}\nfunc (*Client) Set(context.Context, string, any, time.Duration) *StatusCmd { return &StatusCmd{} }\n")
+				imports = "import (\"context\"; \"github.com/redis/go-redis/v9\")\n"
+			}
+			writeReferenceSource(t, root, "go.mod", goMod)
+			writeReferenceSource(t, root, "internal/cache/cache.go", "package cache\n"+imports+test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Store", "path": "internal/cache/cache.go"},
+				"values":   map[string]string{"sensitive_cache_data": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-07 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}

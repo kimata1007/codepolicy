@@ -55,6 +55,7 @@ type Call struct {
 	ResponseResolution      string
 	ResponseBodyResolution  string
 	SSAOperationID          string
+	SemanticTarget          string
 }
 
 type ssaFunctionFlow struct {
@@ -154,6 +155,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Kind = kind
 					}
 					object := calledObject(pkg.typeInfo, call.Fun)
+					if function, ok := object.(*types.Func); ok {
+						item.SemanticTarget = qualifiedObjectName(function)
+					}
 					if _, ok := object.(*types.Builtin); ok {
 						return true
 					}
@@ -681,9 +685,14 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			if !position.IsValid() {
 				continue
 			}
+			semanticTarget := functionName(target)
+			if object := target.Object(); object != nil {
+				semanticTarget = qualifiedObjectName(object)
+			}
 			item := Call{
 				Caller:         callerID,
 				Target:         ssaFunctionName(target, functionIDs),
+				SemanticTarget: semanticTarget,
 				Kind:           ssaCallKind(edge.Site),
 				Resolution:     "exact",
 				File:           relativePathForPosition(analysis, position.Filename),
@@ -692,16 +701,22 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
 			}
 			common := edge.Site.Common()
-			if common != nil && common.Method != nil {
-				item.Kind = "interface"
-				item.Resolution = "possible"
-				if common.Value != nil {
+			if common != nil && common.Method != nil && common.Value != nil {
+				if _, isInterface := common.Value.Type().Underlying().(*types.Interface); isInterface {
+					item.Kind = "interface"
+					item.Resolution = "possible"
 					item.Interface = interfaceName(common.Value.Type())
-				}
-				if receiver := target.Signature.Recv(); receiver != nil {
-					item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
+					if receiver := target.Signature.Recv(); receiver != nil {
+						item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
+					} else {
+						item.Target = functionName(target)
+					}
 				} else {
-					item.Target = functionName(target)
+					if object := target.Object(); object != nil {
+						item.Target = qualifiedObjectName(object)
+					} else {
+						item.Target = functionName(target)
+					}
 				}
 			}
 			if target.Pkg != nil && target.Pkg.Pkg != nil && !isAnalyzedPackage(analysis, target.Pkg.Pkg.Path()) {
