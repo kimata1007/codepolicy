@@ -429,7 +429,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	apiResponseUnresolved := 0
 	for _, call := range calls.Calls {
-		if call.ResponseResolution == "" {
+		if call.ResponseResolution == "" && call.ResponseBodyResolution == "" {
 			continue
 		}
 		caller := symbolIDs[call.Caller]
@@ -444,7 +444,17 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			location = &model.Location{Path: call.File, StartLine: call.Line, StartColumn: call.Column}
 		}
 		certainty := call.ResponseResolution
-		attributes := map[string]any{"resolution": certainty, "target": call.Target}
+		if certainty == "" {
+			certainty = call.ResponseBodyResolution
+		}
+		attributes := map[string]any{
+			"resolution": certainty,
+			"target":     call.Target,
+			"body_write": call.ResponseBodyResolution != "",
+		}
+		if call.SSAOperationID != "" {
+			attributes["ssa_operation_id"] = call.SSAOperationID
+		}
 		if certainty == "exact" {
 			attributes["status"] = call.ResponseStatus
 		}

@@ -175,3 +175,51 @@ func TestDATA03FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA04FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-04" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-04 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-04: %v", err)
+	}
+	tests := []struct {
+		name, body, want, imports string
+	}{
+		{name: "no API response", body: "func Handle(data []byte) { _ = data }", want: evaluator.StatusPass},
+		{name: "personal data written to response", body: "func Handle(w http.ResponseWriter, data []byte) { _, _ = w.Write(data) }", imports: "import \"net/http\"\n", want: evaluator.StatusFail},
+		{name: "personal data written through http.Error", body: "func Handle(w http.ResponseWriter, data string) { http.Error(w, data, http.StatusBadRequest) }", imports: "import \"net/http\"\n", want: evaluator.StatusFail},
+		{name: "personal data written with io.WriteString", body: "func Handle(w http.ResponseWriter, data string) { _, _ = io.WriteString(w, data) }", imports: "import (\"net/http\"; \"io\")\n", want: evaluator.StatusFail},
+		{name: "JSON encoder response is not proven", body: "func Handle(w http.ResponseWriter, data []byte) { _ = json.NewEncoder(w).Encode(data) }", imports: "import (\"net/http\"; \"encoding/json\")\n", want: evaluator.StatusUnknown},
+		{name: "masked response flow is not proven", body: "func mask(value string) string { return \"***\" }\nfunc Handle(w http.ResponseWriter, data string) { _, _ = w.Write([]byte(mask(data))) }", imports: "import \"net/http\"\n", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/contacts/contacts.go", "package contacts\n"+test.imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/contacts/contacts.go"},
+				"values":   map[string]string{"personal_data_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-04 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}

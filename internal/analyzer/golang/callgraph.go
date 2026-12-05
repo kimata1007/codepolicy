@@ -53,6 +53,7 @@ type Call struct {
 	DurationResolution      string
 	ResponseStatus          int64
 	ResponseResolution      string
+	ResponseBodyResolution  string
 	SSAOperationID          string
 }
 
@@ -182,6 +183,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if item.Target != "" {
 						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
 					}
+					item.ResponseBodyResolution = resolveHTTPResponseBody(pkg.typeInfo, call)
 					result.Calls = append(result.Calls, item)
 					return true
 				})
@@ -439,6 +441,51 @@ func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) 
 	return nanos, "exact"
 }
 
+func resolveHTTPResponseBody(info *types.Info, call *ast.CallExpr) string {
+	if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if selection := info.Selections[selector]; selection != nil &&
+			selection.Obj().Name() == "Write" && isHTTPResponseWriterType(selection.Recv()) {
+			return "exact"
+		}
+	}
+	object := calledObject(info, call.Fun)
+	function, ok := object.(*types.Func)
+	if !ok || function.Pkg() == nil {
+		return ""
+	}
+	switch function.Pkg().Path() {
+	case "net/http":
+		if function.Name() == "Error" {
+			return "exact"
+		}
+	case "io":
+		if function.Name() == "WriteString" && len(call.Args) > 0 && isHTTPResponseWriterType(info.TypeOf(call.Args[0])) {
+			return "exact"
+		}
+	case "fmt":
+		if (function.Name() == "Fprint" || function.Name() == "Fprintf" || function.Name() == "Fprintln") &&
+			len(call.Args) > 0 && isHTTPResponseWriterType(info.TypeOf(call.Args[0])) {
+			return "exact"
+		}
+	case "encoding/json":
+		if function.Name() == "Encode" {
+			// Encoder may wrap an HTTP response writer, but that association is
+			// not proven for every alias path.
+			return "possible"
+		}
+	}
+	return ""
+}
+
+func isHTTPResponseWriterType(value types.Type) bool {
+	if value == nil {
+		return false
+	}
+	value = types.Unalias(value)
+	named, ok := value.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "net/http" && named.Obj().Name() == "ResponseWriter"
+}
+
 func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
 	if packagePath != "net/http" {
@@ -662,6 +709,35 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			calls = append(calls, item)
 		}
 	}
+	for _, function := range functionList {
+		callerID := functionIDs[function]
+		if callerID == "" {
+			continue
+		}
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				site, ok := instruction.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				common := site.Common()
+				if common == nil || common.Method == nil || common.Value == nil ||
+					common.Method.Name() != "Write" || interfaceName(common.Value.Type()) != "ResponseWriter" {
+					continue
+				}
+				position := fset.Position(site.Pos())
+				if !position.IsValid() {
+					continue
+				}
+				calls = append(calls, Call{
+					Caller: callerID, Target: qualifiedObjectName(common.Method), Kind: "interface",
+					Resolution: "possible", Interface: "ResponseWriter",
+					File: relativePathForPosition(analysis, position.Filename), Line: position.Line, Column: position.Column,
+					ResponseBodyResolution: "exact", SSAOperationID: ssaOperationID(function, site, callerID),
+				})
+			}
+		}
+	}
 	return calls, diagnostics, "complete", flows, dataFlow
 }
 
@@ -843,6 +919,12 @@ func isAnalyzedPackage(analysis Analysis, importPath string) bool {
 }
 
 func mergeCalls(existing, added []Call) []Call {
+	responseBodies := make(map[string]string)
+	for _, call := range existing {
+		if call.ResponseBodyResolution != "" {
+			responseBodies[responseBodyCallKey(call)] = call.ResponseBodyResolution
+		}
+	}
 	seen := make(map[string]int, len(existing)+len(added))
 	deferredSites := make(map[string]int)
 	for index, call := range existing {
@@ -852,6 +934,9 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	for _, call := range added {
+		if call.ResponseBodyResolution == "" {
+			call.ResponseBodyResolution = responseBodies[responseBodyCallKey(call)]
+		}
 		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
 			if existing[index].SSAOperationID == "" {
 				existing[index].SSAOperationID = call.SSAOperationID
@@ -859,6 +944,27 @@ func mergeCalls(existing, added []Call) []Call {
 			continue
 		}
 		key := callKey(call)
+		if call.ResponseBodyResolution != "" && call.SSAOperationID != "" {
+			bestIndex, bestDistance := -1, int(^uint(0)>>1)
+			for index, existingCall := range existing {
+				if existingCall.ResponseBodyResolution == "" || responseBodyCallKey(existingCall) != responseBodyCallKey(call) {
+					continue
+				}
+				distance := existingCall.Column - call.Column
+				if distance < 0 {
+					distance = -distance
+				}
+				if distance < bestDistance {
+					bestIndex, bestDistance = index, distance
+				}
+			}
+			if bestIndex >= 0 {
+				if existing[bestIndex].SSAOperationID == "" {
+					existing[bestIndex].SSAOperationID = call.SSAOperationID
+				}
+				continue
+			}
+		}
 		if index, ok := seen[key]; ok {
 			if existing[index].SSAOperationID == "" {
 				existing[index].SSAOperationID = call.SSAOperationID
@@ -881,6 +987,11 @@ func deferredCallLineKey(call Call) string {
 
 func callKey(call Call) string {
 	return fmt.Sprintf("%s:%d:%d:%s:%s", call.File, call.Line, call.Column, call.Caller, call.Target)
+}
+
+func responseBodyCallKey(call Call) string {
+	_, symbol := splitQualifiedTarget(call.Target)
+	return fmt.Sprintf("%s:%d:%s:%s", call.File, call.Line, call.Caller, symbol)
 }
 
 func discardResolvedUnknownCalls(calls []Call) []Call {
