@@ -231,8 +231,7 @@ successful_validation_dominates(writer_id, methods, store_operation) if {
 	branch.kind == "flows_to"
 	branch.from == if_block.id
 	branch_kind := object.get(object.get(branch.attributes, "go", {}), "control_flow_kind", "")
-	(condition == "error_nil" and branch_kind == "branch.true") or
-		(condition == "error_non_nil" and branch_kind == "branch.false")
+	(condition == "error_nil" and branch_kind == "branch.true") or (condition == "error_non_nil" and branch_kind == "branch.false")
 	some dominates in input.edges
 	dominates.kind == "control_flow_dominates"
 	dominates.from == branch.to
