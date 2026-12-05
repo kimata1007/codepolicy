@@ -234,9 +234,16 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				attributes["path"] = operation.RequestPath
 			}
 		}
-		id, _ := model.StableID("node", "typescript", "operation", operation.Kind, site)
-		operationNode := id
-		result.Nodes[operationNode] = model.Node{ID: operationNode, Kind: "operation", Name: operation.Kind, Language: "typescript", Location: location, Attributes: map[string]map[string]any{"codepolicy": attributes, "typescript": {"caller": operation.Caller, "resolution": operation.Resolution}}, EvidenceIDs: []string{evidence}}
+		if strings.HasPrefix(operation.Kind, "file.") || operation.Kind == "resource.acquire" {
+			attributes["path_resolution"] = operation.ResourceResolution
+			if operation.ResourcePath != "" {
+				attributes["path"] = operation.ResourcePath
+			}
+		}
+		operationNode := addNode("operation", operation.Kind, "typescript", operation.Kind+":"+site, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"typescript": {"caller": operation.Caller, "resolution": operation.Resolution},
+		}, evidence)
 		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)
 		factKind := operation.Kind
 		if operation.Kind == "api.route" {

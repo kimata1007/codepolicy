@@ -288,6 +288,11 @@ function main() {
         }
         return { destination, destination_resolution: destinationResolution, request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown" };
       };
+      const resourceMetadata = () => {
+        const value = node.arguments && node.arguments[0];
+        const resourcePath = value && ts.isStringLiteralLike(value) ? value.text : "";
+        return { resource_path: resourcePath, resource_resolution: resourcePath ? "exact" : "unknown" };
+      };
       if (["express", "@types/express", "@types/express-serve-static-core"].includes(module) && /^(get|post|put|patch|delete|head|options|all)$/.test(name.toLowerCase()) && (node.arguments || []).length >= 2) {
         const routePath = node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : "";
         const handlerNode = node.arguments[1];
@@ -301,10 +306,10 @@ function main() {
       if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") return { kind: "log.write", module: "global", symbol: `console.${node.expression.name.text}` };
       if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name, ...requestMetadata() };
       if (["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(module)) {
-        if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name };
-        if (/^(readFile|readFileSync|readdir|readdirSync|stat|statSync)$/.test(name)) return { kind: "file.read", module, symbol: name };
-        if (/^(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream)$/.test(name)) return { kind: "file.write", module, symbol: name };
-        if (/^(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)$/.test(name)) return { kind: "file.delete", module, symbol: name };
+        if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name, ...resourceMetadata() };
+        if (/^(readFile|readFileSync|readdir|readdirSync|stat|statSync)$/.test(name)) return { kind: "file.read", module, symbol: name, ...resourceMetadata() };
+        if (/^(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream)$/.test(name)) return { kind: "file.write", module, symbol: name, ...resourceMetadata() };
+        if (/^(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)$/.test(name)) return { kind: "file.delete", module, symbol: name, ...resourceMetadata() };
       }
       if (["node:child_process", "child_process"].includes(module) && /^(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)$/.test(name)) return { kind: "process.exec", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
