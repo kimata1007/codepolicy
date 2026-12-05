@@ -246,6 +246,9 @@ function main() {
     const semanticKind = (node, symbol) => {
       const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
       let module = importModuleFor(symbol);
+      if (symbol && (symbol.declarations || []).some((declaration) => /[/\\]typescript[/\\]lib[/\\]lib\.[^/\\]+\.d\.ts$/i.test(declaration.getSourceFile().fileName))) {
+        module = "";
+      }
       if (!module && ts.isPropertyAccessExpression(node.expression)) {
         const receiverType = checker.getTypeAtLocation(node.expression.expression);
         const receiver = receiverType.aliasSymbol || receiverType.getSymbol();
