@@ -380,3 +380,62 @@ func TestDOM06FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDOM07FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-07" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-07 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-07: %v", err)
+	}
+	tests := []struct{ name, source, want string }{
+		{
+			name:   "successful approval dominates refund state change",
+			source: "package billing\nimport \"errors\"\ntype Refund struct { approved bool; refunded bool }\nfunc (r *Refund) Approve() error { if !r.approved { return errors.New(\"not approved\") }; return nil }\nfunc (r *Refund) RefundPayment() error { if err := r.Approve(); err != nil { return err }; r.refunded = true; return nil }",
+			want:   evaluator.StatusPass,
+		},
+		{
+			name:   "refund without approval fails",
+			source: "package billing\ntype Refund struct { refunded bool }\nfunc (r *Refund) RefundPayment() error { r.refunded = true; return nil }",
+			want:   evaluator.StatusFail,
+		},
+		{
+			name:   "boolean approval has unknown success semantics",
+			source: "package billing\nimport \"errors\"\ntype Refund struct { refunded bool }\nfunc (r *Refund) Approve() bool { return true }\nfunc (r *Refund) RefundPayment() error { if !r.Approve() { return errors.New(\"not approved\") }; r.refunded = true; return nil }",
+			want:   evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/billing/refund.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "method", "name": "RefundPayment", "path": "internal/billing/refund.go"},
+				"values": map[string]string{
+					"refund_operation":        "true",
+					"refund_approval_methods": "Approve",
+				},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-07 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
