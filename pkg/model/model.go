@@ -31,7 +31,7 @@ var (
 var featureSet = stringSet{
 	"source_files": true, "syntax": true, "types": true, "symbols": true,
 	"dependencies": true, "call_graph": true, "control_flow": true,
-	"data_flow": true, "semantic_operations": true, "security_configuration": true, "credential_literals": true,
+	"data_flow": true, "semantic_operations": true,
 	"component_communication": true, "transaction_state": true,
 	"resource_state": true, "classifications": true, "api_contracts": true,
 	"security_flows": true, "privacy_flows": true, "reliability": true,
@@ -823,9 +823,7 @@ func coverageKey(item Coverage) string {
 }
 
 func mergeCoverage(left, right Coverage) Coverage {
-	if coverageRank(right.Status) > coverageRank(left.Status) {
-		left.Status = right.Status
-	}
+	left.Status = mergeCoverageStatus(left.Status, right.Status)
 	left.UnresolvedCount += right.UnresolvedCount
 	left.EvidenceIDs = uniqueSorted(append(left.EvidenceIDs, right.EvidenceIDs...))
 	if left.Status == "complete" {
@@ -844,6 +842,19 @@ func mergeCoverage(left, right Coverage) Coverage {
 		left.Reason = strings.Join(reasons, "; ")
 	}
 	return left
+}
+
+func mergeCoverageStatus(left, right string) string {
+	if left == right {
+		return left
+	}
+	if left == "error" || right == "error" {
+		return "error"
+	}
+	if left == "partial" || right == "partial" || left == "unsupported" || right == "unsupported" {
+		return "partial"
+	}
+	return "complete"
 }
 
 func coverageRank(status string) int {

@@ -26,6 +26,8 @@ The I22 TypeScript operation catalog is intentionally symbol- and syntax-based:
 
 This catalog does not imply full TypeScript semantic coverage. Unclassified external calls, dynamic queries, and unresolved operation parameters retain partial coverage and source diagnostics; downstream policies must treat missing facts as UNKNOWN.
 
+For mixed Go/TypeScript repositories, I23 combines both validated language models, unions their language lists, and conservatively merges feature coverage. A feature supported by only one analyzer is reported as partial at repository scope. Cross-language call and type references remain unresolved and must produce UNKNOWN where a policy depends on them.
+
 ## Policy evaluation
 
 | Item | Proposed baseline |

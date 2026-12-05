@@ -111,6 +111,20 @@ func TestMergeCombinesCoverageConservativelyAndDoesNotMutateInputs(t *testing.T)
 	}
 }
 
+func TestMergeCoverageMarksLanguageSpecificSupportAsPartial(t *testing.T) {
+	left := validModel()
+	left.Coverage = []Coverage{{Feature: "semantic_operations", Scope: "repository", Status: "complete"}}
+	right := validModel()
+	right.Coverage = []Coverage{{Feature: "semantic_operations", Scope: "repository", Status: "unsupported", ReasonCode: "not_implemented", Reason: "no analyzer support"}}
+	merged, err := Merge(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(merged.Coverage) != 1 || merged.Coverage[0].Status != "partial" {
+		t.Fatalf("merged coverage = %#v, want partial because one language is unsupported", merged.Coverage)
+	}
+}
+
 func TestMergeRejectsConflictsAndIncompatibleMetadata(t *testing.T) {
 	left := validModel()
 	right := validModel()
