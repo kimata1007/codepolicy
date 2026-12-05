@@ -6,6 +6,7 @@
 | DATA-02 | Classified password or token inputs must not flow to log operations. Direct flows are FAIL; unproven logging in the classified function is UNKNOWN. |
 | DATA-03 | Classified sensitive inputs passed directly to a Go external request URL are FAIL; unproven input flow to a request is UNKNOWN. |
 | DATA-04 | Classified personal data written directly to a recognized Go HTTP response body is FAIL; uncertain response association or unproven flow is UNKNOWN. |
+| DATA-05 | Classified sensitive data stored without a proven AEAD encryption step is FAIL; an unproven storage flow is UNKNOWN. |
 
 DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. The initial Go implementation recognizes standard log operations and `log/slog` calls represented as `log.write` facts. It does not inspect data schemas, aliases, transformations, or values hidden inside formatted strings. These cases remain UNKNOWN when a logging operation is present.
 
