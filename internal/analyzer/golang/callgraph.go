@@ -860,6 +860,12 @@ func isAnalyzedPackage(analysis Analysis, importPath string) bool {
 }
 
 func mergeCalls(existing, added []Call) []Call {
+	responseBodies := make(map[string]string)
+	for _, call := range existing {
+		if call.ResponseBodyResolution != "" {
+			responseBodies[callSiteKey(call)] = call.ResponseBodyResolution
+		}
+	}
 	seen := make(map[string]int, len(existing)+len(added))
 	deferredSites := make(map[string]int)
 	for index, call := range existing {
@@ -869,6 +875,9 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	for _, call := range added {
+		if call.ResponseBodyResolution == "" {
+			call.ResponseBodyResolution = responseBodies[callSiteKey(call)]
+		}
 		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
 			if existing[index].SSAOperationID == "" {
 				existing[index].SSAOperationID = call.SSAOperationID
