@@ -323,10 +323,40 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		semanticUnknown++
 	}
 	addCoverage("semantic_operations", semanticStatus, "semantic_operations_partial", semanticReason, semanticUnknown)
-	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
 	addCoverage("api_contracts", apiStatus, "api_contracts_partial", "selected Express route registrations are extracted; unresolved handlers, contracts, and other frameworks remain unsupported", apiRouteUnresolved)
+	componentStatus := "unsupported"
+	componentUnknown := 0
+	if countSemanticKinds(analysis.SemanticOperations, "network.request") > 0 {
+		componentStatus = "partial"
+		componentUnknown = countNetworkRequestsWithoutDestination(analysis.SemanticOperations)
+	}
+	addCoverage("component_communication", componentStatus, "component_communication_partial", "selected HTTP calls and literal hostnames are extracted, but component mapping and indirect destinations remain unresolved", componentUnknown)
+	transactionStatus := "unsupported"
+	transactionCount := countSemanticKinds(analysis.SemanticOperations, "transaction.begin") + countSemanticKinds(analysis.SemanticOperations, "transaction.commit") + countSemanticKinds(analysis.SemanticOperations, "transaction.rollback")
+	if transactionCount > 0 {
+		transactionStatus = "partial"
+	}
+	addCoverage("transaction_state", transactionStatus, "transaction_state_partial", "selected transaction SQL operations are extracted, but handle identity and path completion are not analyzed", transactionCount)
+	resourceStatus := "unsupported"
+	resourceCount := countSemanticKinds(analysis.SemanticOperations, "resource.acquire")
+	if resourceCount > 0 {
+		resourceStatus = "partial"
+	}
+	addCoverage("resource_state", resourceStatus, "resource_state_partial", "selected resource acquisitions are extracted, but aliasing and all-path release are not analyzed", resourceCount)
+	reliabilityStatus := "unsupported"
+	reliabilityCount := countSemanticKinds(analysis.SemanticOperations, "reliability.timeout")
+	if reliabilityCount > 0 {
+		reliabilityStatus = "partial"
+	}
+	addCoverage("reliability", reliabilityStatus, "reliability_partial", "literal AbortSignal.timeout calls are extracted; timeout propagation and retry behavior remain unresolved", countTimeoutsWithoutDuration(analysis.SemanticOperations))
+	observabilityStatus := "unsupported"
+	if countSemanticKinds(analysis.SemanticOperations, "observability.trace") > 0 {
+		observabilityStatus = "partial"
+	}
+	addCoverage("observability", observabilityStatus, "observability_partial", "selected OpenTelemetry span operations are extracted; trace context propagation and metrics are not analyzed", 0)
 	sort.Slice(result.Edges, func(i, j int) bool { return result.Edges[i].ID < result.Edges[j].ID })
 	sort.Slice(result.Coverage, func(i, j int) bool { return result.Coverage[i].Feature < result.Coverage[j].Feature })
 	sort.Slice(result.Diagnostics, func(i, j int) bool { return result.Diagnostics[i].ID < result.Diagnostics[j].ID })
@@ -353,6 +383,36 @@ func hasSemanticOperation(operations []analyzer.SemanticOperation, kind string) 
 		}
 	}
 	return false
+}
+
+func countSemanticKinds(operations []analyzer.SemanticOperation, kind string) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+func countNetworkRequestsWithoutDestination(operations []analyzer.SemanticOperation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "network.request" && operation.DestinationResolution != "exact" {
+			count++
+		}
+	}
+	return count
+}
+
+func countTimeoutsWithoutDuration(operations []analyzer.SemanticOperation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact" {
+			count++
+		}
+	}
+	return count
 }
 
 func coverageStatus(value string) string {
