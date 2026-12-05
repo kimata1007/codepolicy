@@ -15,10 +15,13 @@ import (
 	"strings"
 
 	"github.com/kimata1007/codepolicy/internal/analyzer/golang"
+	tsanalyzer "github.com/kimata1007/codepolicy/internal/analyzer/typescript"
 	golangbuilder "github.com/kimata1007/codepolicy/internal/builder/golang"
+	tsbuilder "github.com/kimata1007/codepolicy/internal/builder/typescript"
 	"github.com/kimata1007/codepolicy/internal/classification"
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
+	tsloader "github.com/kimata1007/codepolicy/internal/loader/typescript"
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
@@ -43,7 +46,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "analyze":
-		return runAnalyze(args[1:], stdout, stderr)
+		return runAnalyze(ctx, args[1:], stdout, stderr)
 	case "test":
 		return runTest(ctx, args[1:], stdout, stderr)
 	default:
@@ -64,7 +67,7 @@ Exit codes: 0 accepted, 1 policy violation, 2 error, 3 unknown (rejected by defa
 Use "codepolicy test --help" or "codepolicy analyze --help" for command options.`)
 }
 
-func runAnalyze(args []string, stdout, stderr io.Writer) int {
+func runAnalyze(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	set.SetOutput(stderr)
 	outputPath := set.String("output", "-", "write the System Model to FILE, or - for stdout")
@@ -87,7 +90,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer) int {
 	if set.NArg() == 1 {
 		root = set.Arg(0)
 	}
-	system, err := analyzeRepository(root)
+	system, err := analyzeRepository(ctx, root)
 	if err == nil && *classificationPath != "" {
 		system, err = applyClassifications(system, *classificationPath)
 	}
@@ -160,7 +163,7 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if set.NArg() == 1 {
 			root = set.Arg(0)
 		}
-		system, err = analyzeRepository(root)
+		system, err = analyzeRepository(ctx, root)
 	}
 	if err == nil && *classificationPath != "" {
 		system, err = applyClassifications(system, *classificationPath)
@@ -247,9 +250,12 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return status
 }
 
-func analyzeRepository(root string) (model.Model, error) {
+func analyzeRepository(ctx context.Context, root string) (model.Model, error) {
 	repository, err := goloader.Load(goloader.Options{Root: root})
 	if err != nil {
+		if strings.Contains(err.Error(), "no go.mod or go.work module found") {
+			return analyzeTypeScriptRepository(ctx, root)
+		}
 		return model.Model{}, fmt.Errorf("load repository: %w", err)
 	}
 	analysis, err := golang.Analyze(root, repository.Packages)
@@ -264,6 +270,26 @@ func analyzeRepository(root string) (model.Model, error) {
 	}, repository, analysis, calls)
 	if err != nil {
 		return model.Model{}, fmt.Errorf("build System Model: %w", err)
+	}
+	return system, nil
+}
+
+func analyzeTypeScriptRepository(ctx context.Context, root string) (model.Model, error) {
+	repository, err := tsloader.Load(tsloader.Options{Root: root})
+	if err != nil {
+		return model.Model{}, fmt.Errorf("load TypeScript repository: %w", err)
+	}
+	analysis, err := tsanalyzer.Analyze(ctx, tsanalyzer.Options{Root: root, Configs: repository.Configs})
+	if err != nil {
+		return model.Model{}, fmt.Errorf("analyze TypeScript source: %w", err)
+	}
+	system, err := tsbuilder.Build(model.Metadata{
+		Generator:  model.Generator{Name: "codepolicy", Version: "0.1.0-dev"},
+		Repository: model.Repository{Root: "."},
+		Languages:  []string{"typescript"},
+	}, repository, analysis)
+	if err != nil {
+		return model.Model{}, fmt.Errorf("build TypeScript System Model: %w", err)
 	}
 	return system, nil
 }

@@ -1,7 +1,10 @@
 # Command line interface
 
-CodePolicy currently analyzes Go source. It does not run the repository,
-download project dependencies, or load modules through the network.
+CodePolicy analyzes Go projects and TypeScript projects with a `tsconfig.json`.
+TypeScript analysis requires Node.js 24 or 26 LTS and a locally available
+TypeScript 6.0.x compiler API (in the project or through `NODE_PATH`). CodePolicy
+does not run repository code or package scripts, download project dependencies,
+or load modules through the network.
 
 ## Build and install
 
@@ -23,6 +26,13 @@ codepolicy analyze --classifications classifications.json --output system.json .
 The output is a validated, deterministic System Model JSON document. Use
 `--output -` to write it to standard output. Classification files use the
 versioned JSON contract documented in `classification.md`.
+
+For TypeScript, the compiler API parses each project selected by discovered
+`tsconfig.json` files. Declarations, type strings, source locations, and static
+import/export dependencies are included. Type errors and unresolved modules
+reduce `types` or `dependencies` coverage; call graphs, control flow, data flow,
+and framework-specific operations remain outside this analyzer stage and are
+reported as unsupported.
 
 ## Evaluate policies
 

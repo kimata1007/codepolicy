@@ -7,11 +7,11 @@ Status: proposed for review. This document records a concrete baseline for I01; 
 | Target | Proposed v1.0.0 baseline | Analyzer boundary |
 |---|---|---|
 | Go | Go 1.27.4, matching `go.mod` | Resolve packages with `go/packages`; use `go/ast` and `go/types` for syntax and symbols, and `golang.org/x/tools/go/ssa` plus call-graph analysis for interprocedural facts. Do not run the analyzed program or generators. |
-| TypeScript | TypeScript 6.0.x; Node.js 24 or 26 LTS for the TypeScript compiler API | Resolve a project through its `tsconfig.json` and locally available declarations. Do not run package scripts or fetch dependencies. Missing declarations and unresolved dynamic behavior reduce coverage and may produce UNKNOWN. |
+| TypeScript | TypeScript 6.0.x; Node.js 24 or 26 LTS for the TypeScript compiler API | Resolve a project through its `tsconfig.json` and locally available declarations. The analyzer accepts a project-local TypeScript install or a preconfigured `NODE_PATH`. Do not run package scripts or fetch dependencies. Missing declarations and unresolved dynamic behavior reduce coverage and may produce UNKNOWN. |
 
 TypeScript is selected as the second language from the candidate named in `implementation-plan.md`. The same System Model facts, Policy Manifest, and Rego modules must be usable for both languages. The supported library and framework patterns still need an explicit catalog and acceptance fixtures under I20–I23.
 
-The Go analyzer will use the Go toolchain declared by `go.mod`; the TypeScript analyzer will use the stable TypeScript 6.0 compiler API, not execute application JavaScript. TypeScript 7.0 is excluded until its stable programmatic API is available. Dependency resolution is offline by default. A user may provide an already-resolved dependency tree, but CodePolicy will not invoke `go generate`, npm lifecycle scripts, or equivalent project commands.
+The Go analyzer will use the Go toolchain declared by `go.mod`; the TypeScript analyzer will use the stable TypeScript 6.0 compiler API, not execute application JavaScript. TypeScript 7.0 is excluded until its stable programmatic API is available. Dependency resolution is offline by default. A user may provide an already-resolved dependency tree, but CodePolicy will not invoke `go generate`, npm lifecycle scripts, or equivalent project commands. The first TypeScript slice reads root and nested `tsconfig.json` files, extracts TypeScript declarations and compiler types, and resolves static import/export module references. It records syntax, type, and dependency coverage separately. Call graphs, control flow, data flow, and framework semantics remain unsupported until their planned implementation stages.
 
 ## Policy evaluation
 

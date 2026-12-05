@@ -15,10 +15,12 @@ concurrency:
 
 jobs:
   go:
-    name: Go checks (${{ matrix.platform }})
+    name: Go and TypeScript checks (${{ matrix.platform }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
+        platform: [Linux amd64, Linux arm64, macOS arm64, macOS amd64, Windows amd64]
+        node: [24.x, 26.x]
         include:
           - platform: Linux amd64
             os: ubuntu-24.04
@@ -42,6 +44,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install TypeScript compiler API
+        shell: bash
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
       - name: Go version
         run: go version
       - name: Format
