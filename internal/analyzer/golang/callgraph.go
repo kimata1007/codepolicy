@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 9587)
-Total output lines: 1199
-
 package golang
 
 import (
@@ -365,7 +362,427 @@ func resolveHTTPScheme(info *types.Info, call *ast.CallExpr, target string) (str
 	}
 	urlIndex := -1
 	switch symbol {
-	case "Get", "H…3587 tokens truncated…t, 0, len(block.Succs)), Instructions: make([]ssaInstructionFlow, 0, len(block.Instrs))}
+	case "Get", "Head", "Post", "PostForm":
+		urlIndex = 0
+	case "NewRequest":
+		urlIndex = 1
+	case "NewRequestWithContext":
+		urlIndex = 2
+	case "Do":
+		return "", "unknown"
+	default:
+		return "", ""
+	}
+	if urlIndex < 0 || urlIndex >= len(call.Args) {
+		return "", "unknown"
+	}
+	value := constantStringArgument(info, call.Args[urlIndex])
+	parsed, err := url.Parse(value)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", "unknown"
+	}
+	return parsed.Scheme, "exact"
+}
+func resolveHTTPClientRequest(info *types.Info, call *ast.CallExpr, target string) (string, string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" && !strings.HasPrefix(packagePath, "net/http.") {
+		return "", "", ""
+	}
+	method, methodIndex, urlIndex := "", -1, -1
+	switch symbol {
+	case "Get":
+		method, urlIndex = "GET", 0
+	case "Head":
+		method, urlIndex = "HEAD", 0
+	case "Post", "PostForm":
+		method, urlIndex = "POST", 0
+	case "NewRequest":
+		methodIndex, urlIndex = 0, 1
+	case "NewRequestWithContext":
+		methodIndex, urlIndex = 1, 2
+	case "Do":
+		return "", "", "unknown"
+	default:
+		return "", "", ""
+	}
+	if urlIndex >= len(call.Args) {
+		return method, "", "unknown"
+	}
+	if methodIndex >= 0 {
+		if methodIndex >= len(call.Args) {
+			return "", "", "unknown"
+		}
+		method = constantStringArgument(info, call.Args[methodIndex])
+	}
+	if !isHTTPMethod(method) {
+		return "", "", "unknown"
+	}
+	value := constantStringArgument(info, call.Args[urlIndex])
+	parsed, err := url.Parse(value)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return method, "", "unknown"
+	}
+	path := parsed.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return method, path, "exact"
+}
+
+func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "context" || (symbol != "WithTimeout" && symbol != "WithTimeoutCause") {
+		return 0, ""
+	}
+	if len(call.Args) < 2 {
+		return 0, "unknown"
+	}
+	value, ok := info.Types[call.Args[1]]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
+		return 0, "unknown"
+	}
+	nanos, ok := constant.Int64Val(value.Value)
+	if !ok {
+		return 0, "unknown"
+	}
+	return nanos, "exact"
+}
+
+func resolveHTTPResponseBody(info *types.Info, call *ast.CallExpr) string {
+	if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if selection := info.Selections[selector]; selection != nil &&
+			selection.Obj().Name() == "Write" && isHTTPResponseWriterType(selection.Recv()) {
+			return "exact"
+		}
+	}
+	object := calledObject(info, call.Fun)
+	function, ok := object.(*types.Func)
+	if !ok || function.Pkg() == nil {
+		return ""
+	}
+	switch function.Pkg().Path() {
+	case "net/http":
+		if function.Name() == "Error" {
+			return "exact"
+		}
+	case "io":
+		if function.Name() == "WriteString" && len(call.Args) > 0 && isHTTPResponseWriterType(info.TypeOf(call.Args[0])) {
+			return "exact"
+		}
+	case "fmt":
+		if (function.Name() == "Fprint" || function.Name() == "Fprintf" || function.Name() == "Fprintln") &&
+			len(call.Args) > 0 && isHTTPResponseWriterType(info.TypeOf(call.Args[0])) {
+			return "exact"
+		}
+	case "encoding/json":
+		if function.Name() == "Encode" {
+			// Encoder may wrap an HTTP response writer, but that association is
+			// not proven for every alias path.
+			return "possible"
+		}
+	}
+	return ""
+}
+
+func isHTTPResponseWriterType(value types.Type) bool {
+	if value == nil {
+		return false
+	}
+	value = types.Unalias(value)
+	named, ok := value.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "net/http" && named.Obj().Name() == "ResponseWriter"
+}
+
+func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if packagePath != "net/http" {
+		return 0, ""
+	}
+	argumentIndex := -1
+	switch symbol {
+	case "WriteHeader":
+		argumentIndex = 0
+	case "Error":
+		argumentIndex = 2
+	case "Redirect":
+		argumentIndex = 3
+	case "NotFound":
+		return 404, "exact"
+	default:
+		return 0, ""
+	}
+	if argumentIndex >= len(call.Args) {
+		return 0, "unknown"
+	}
+	value, ok := info.Types[call.Args[argumentIndex]]
+	if !ok || value.Value == nil || value.Value.Kind() != constant.Int {
+		return 0, "unknown"
+	}
+	status, ok := constant.Int64Val(value.Value)
+	if !ok {
+		return 0, "unknown"
+	}
+	return status, "exact"
+}
+
+func splitQualifiedTarget(target string) (string, string) {
+	index := strings.LastIndexByte(target, '.')
+	if index <= 0 || index == len(target)-1 {
+		return "", ""
+	}
+	return target[:index], target[index+1:]
+}
+
+func networkHost(value string) string {
+	if parsed, err := url.Parse(value); err == nil && parsed.Hostname() != "" {
+		return parsed.Hostname()
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	if !strings.ContainsAny(value, "/?#@") {
+		if parsed, err := url.Parse("https://" + value); err == nil {
+			return parsed.Hostname()
+		}
+	}
+	return ""
+}
+
+// buildSSAEdges supplements syntax-level call sites with CHA targets. SSA gives
+// function literals their own callers, while CHA resolves concrete
+// implementations for interface calls whose receiver types occur in the
+// loaded program. It does not claim to resolve arbitrary reflection or values
+// loaded from outside the repository.
+func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, coverage string, flows []ssaFunctionFlow, dataFlow DataFlowGraph) {
+	coverage = "complete"
+	defer func() {
+		if recover() != nil {
+			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_build_failed", Message: "SSA call-graph construction failed"})
+			calls = nil
+			flows = nil
+			coverage = "partial"
+			dataFlow = DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_build_failed", Message: "SSA data-flow construction failed"}}}
+		}
+	}()
+	if len(analysis.Packages) == 0 {
+		return nil, nil, "complete", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_no_packages", Message: "no analyzed Go package is available for SSA data-flow analysis"}}}
+	}
+	fset := analysis.Packages[0].fileSet
+	if fset == nil {
+		return nil, []Diagnostic{{Code: "ssa_missing_fileset", Message: "SSA construction requires a shared Go file set"}}, "partial", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_missing_fileset", Message: "SSA data-flow analysis requires source position information"}}}
+	}
+	program := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+	functionIDs := make(map[*ssa.Function]string)
+	functionList := make([]*ssa.Function, 0)
+	createdPackages := make(map[*types.Package]bool)
+	var importedPackages []*types.Package
+	for _, pkg := range analysis.Packages {
+		if !pkg.TypeChecked || pkg.typesPackage == nil || pkg.typeInfo == nil {
+			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_missing_types", Message: "SSA construction requires complete type information for every package"})
+			return nil, diagnostics, "partial", nil, DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_missing_types", Message: "SSA data-flow analysis requires complete type information"}}}
+		}
+		program.CreatePackage(pkg.typesPackage, pkg.astFiles, pkg.typeInfo, true)
+		createdPackages[pkg.typesPackage] = true
+		importedPackages = append(importedPackages, pkg.typesPackage.Imports()...)
+	}
+	for len(importedPackages) > 0 {
+		imported := importedPackages[0]
+		importedPackages = importedPackages[1:]
+		if imported == nil || createdPackages[imported] {
+			continue
+		}
+		program.CreatePackage(imported, nil, nil, true)
+		createdPackages[imported] = true
+	}
+	program.Build()
+	allFunctions := ssautil.AllFunctions(program)
+	functionRoots := make([]*ssa.Function, 0, len(allFunctions))
+	for function := range allFunctions {
+		functionRoots = append(functionRoots, function)
+	}
+	var addAnonymousFunctions func(*ssa.Function)
+	addAnonymousFunctions = func(function *ssa.Function) {
+		if function == nil {
+			return
+		}
+		for _, anonymous := range function.AnonFuncs {
+			if allFunctions[anonymous] {
+				continue
+			}
+			allFunctions[anonymous] = true
+			addAnonymousFunctions(anonymous)
+		}
+	}
+	for _, function := range functionRoots {
+		addAnonymousFunctions(function)
+	}
+	for function := range allFunctions {
+		if function == nil || function.Pkg == nil || (function.Synthetic != "" && !function.Pos().IsValid()) {
+			continue
+		}
+		functionList = append(functionList, function)
+	}
+	sort.Slice(functionList, func(i, j int) bool {
+		left, right := functionList[i], functionList[j]
+		leftPos, rightPos := fset.Position(left.Pos()), fset.Position(right.Pos())
+		if leftPos.Filename != rightPos.Filename {
+			return leftPos.Filename < rightPos.Filename
+		}
+		if leftPos.Offset != rightPos.Offset {
+			return leftPos.Offset < rightPos.Offset
+		}
+		return left.String() < right.String()
+	})
+	for _, function := range functionList {
+		if object := function.Object(); object != nil {
+			if id := ssaDeclaredFunctionID(analysis, object); id != "" {
+				functionIDs[function] = id
+			}
+			continue
+		}
+		if function.Parent() == nil {
+			continue
+		}
+		position := fset.Position(function.Pos())
+		if !position.IsValid() {
+			continue
+		}
+		path := relativePathForPosition(analysis, position.Filename)
+		functionIDs[function] = fmt.Sprintf("%s#literal:%d:%d", path, position.Line, position.Column)
+	}
+	flows = snapshotSSAFunctions(functionList, functionIDs, fset, analysis)
+	dataFlow = snapshotSSADataFlow(functionList, functionIDs, fset, analysis)
+
+	graph := vta.CallGraph(allFunctions, cha.CallGraph(program))
+	// CHA's function enumeration does not include functions declared only as
+	// function literals. Preserve their direct SSA edges explicitly.
+	for _, function := range functionList {
+		if function.Parent() == nil {
+			continue
+		}
+		callerNode := graph.CreateNode(function)
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				site, ok := instruction.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				if target := site.Common().StaticCallee(); target != nil {
+					callgraph.AddEdge(callerNode, site, graph.CreateNode(target))
+				}
+			}
+		}
+	}
+	for caller, callerNode := range graph.Nodes {
+		callerID := functionIDs[caller]
+		if callerID == "" {
+			continue
+		}
+		for _, edge := range callerNode.Out {
+			if edge == nil || edge.Site == nil || edge.Callee == nil || edge.Callee.Func == nil {
+				continue
+			}
+			target := edge.Callee.Func
+			position := fset.Position(edge.Site.Pos())
+			if !position.IsValid() {
+				continue
+			}
+			semanticTarget := functionName(target)
+			if object := target.Object(); object != nil {
+				semanticTarget = qualifiedObjectName(object)
+			}
+			item := Call{
+				Caller:         callerID,
+				Target:         ssaFunctionName(target, functionIDs),
+				SemanticTarget: semanticTarget,
+				Kind:           ssaCallKind(edge.Site),
+				Resolution:     "exact",
+				File:           relativePathForPosition(analysis, position.Filename),
+				Line:           position.Line,
+				Column:         position.Column,
+				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
+			}
+			common := edge.Site.Common()
+			if common != nil && len(common.Args) > 0 {
+				receiver := target.Signature.Recv()
+				if receiver == nil {
+					if object := target.Object(); object != nil {
+						if signature, ok := object.Type().(*types.Signature); ok {
+							receiver = signature.Recv()
+						}
+					}
+				}
+				if receiver != nil {
+					item.SSAReceiverValueID = ssaValueID(caller, common.Args[0], callerID)
+					item.SSAReceiverType = types.TypeString(common.Args[0].Type(), func(pkg *types.Package) string { return pkg.Path() })
+				}
+			}
+			if common != nil && common.Method != nil && common.Value != nil {
+				if _, isInterface := common.Value.Type().Underlying().(*types.Interface); isInterface {
+					item.Kind = "interface"
+					item.Resolution = "possible"
+					item.Interface = interfaceName(common.Value.Type())
+					if receiver := target.Signature.Recv(); receiver != nil {
+						item.Target = types.TypeString(receiver.Type(), func(pkg *types.Package) string { return pkg.Path() }) + "." + common.Method.Name()
+					} else {
+						item.Target = functionName(target)
+					}
+				} else {
+					if object := target.Object(); object != nil {
+						item.Target = qualifiedObjectName(object)
+					} else {
+						item.Target = functionName(target)
+					}
+				}
+			}
+			if target.Pkg != nil && target.Pkg.Pkg != nil && !isAnalyzedPackage(analysis, target.Pkg.Pkg.Path()) {
+				item.Resolution = "external"
+			}
+			calls = append(calls, item)
+		}
+	}
+	for _, function := range functionList {
+		callerID := functionIDs[function]
+		if callerID == "" {
+			continue
+		}
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				site, ok := instruction.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				common := site.Common()
+				if common == nil || common.Method == nil || common.Value == nil ||
+					common.Method.Name() != "Write" || interfaceName(common.Value.Type()) != "ResponseWriter" {
+					continue
+				}
+				position := fset.Position(site.Pos())
+				if !position.IsValid() {
+					continue
+				}
+				calls = append(calls, Call{
+					Caller: callerID, Target: qualifiedObjectName(common.Method), Kind: "interface",
+					Resolution: "possible", Interface: "ResponseWriter",
+					File: relativePathForPosition(analysis, position.Filename), Line: position.Line, Column: position.Column,
+					ResponseBodyResolution: "exact", SSAOperationID: ssaOperationID(function, site, callerID),
+				})
+			}
+		}
+	}
+	return calls, diagnostics, "complete", flows, dataFlow
+}
+
+func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Function]string, fset *token.FileSet, analysis Analysis) []ssaFunctionFlow {
+	result := make([]ssaFunctionFlow, 0, len(functions))
+	for _, function := range functions {
+		id := functionIDs[function]
+		if id == "" || len(function.Blocks) == 0 {
+			continue
+		}
+		flow := ssaFunctionFlow{ID: id, Blocks: make([]ssaBlockFlow, 0, len(function.Blocks))}
+		for _, block := range function.Blocks {
+			item := ssaBlockFlow{Index: block.Index, Successors: make([]int, 0, len(block.Succs)), Instructions: make([]ssaInstructionFlow, 0, len(block.Instrs))}
 			for _, successor := range block.Succs {
 				item.Successors = append(item.Successors, successor.Index)
 			}
