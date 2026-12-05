@@ -200,7 +200,10 @@ validation_guard_exists(writer_id, methods) if {
 	if_block := input.nodes[use.to]
 	object.get(object.get(use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
 	object.get(object.get(if_block.attributes, "go", {}), "kind", "") == "ssa.If"
-	condition := object.get(object.get(if_block.attributes, "go", {}), "control_flow_condition", "")
+	some branch in input.edges
+	branch.kind == "flows_to"
+	branch.from == if_block.id
+	condition := object.get(object.get(branch.attributes, "go", {}), "control_flow_condition", "")
 	condition == "error_nil" or condition == "error_non_nil"
 }
 
@@ -227,10 +230,10 @@ successful_validation_dominates(writer_id, methods, store_operation) if {
 	if_block := input.nodes[use.to]
 	object.get(object.get(use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
 	object.get(object.get(if_block.attributes, "go", {}), "kind", "") == "ssa.If"
-	condition := object.get(object.get(if_block.attributes, "go", {}), "control_flow_condition", "")
 	some branch in input.edges
 	branch.kind == "flows_to"
 	branch.from == if_block.id
+	condition := object.get(object.get(branch.attributes, "go", {}), "control_flow_condition", "")
 	branch_kind := object.get(object.get(branch.attributes, "go", {}), "control_flow_kind", "")
 	some pair in successful_branch_pairs
 	pair[0] == condition
