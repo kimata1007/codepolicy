@@ -934,6 +934,33 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	for _, call := range added {
+		if call.SSAOperationID != "" && call.Interface != "" {
+			bestIndex, bestDistance := -1, int(^uint(0)>>1)
+			_, addedMethod := splitTarget(call.Target)
+			for index, existingCall := range existing {
+				if existingCall.Interface == "" || existingCall.File != call.File ||
+					existingCall.Line != call.Line || existingCall.Caller != call.Caller {
+					continue
+				}
+				_, existingMethod := splitTarget(existingCall.Target)
+				if existingMethod != addedMethod {
+					continue
+				}
+				distance := existingCall.Column - call.Column
+				if distance < 0 {
+					distance = -distance
+				}
+				if distance < bestDistance {
+					bestIndex, bestDistance = index, distance
+				}
+			}
+			if bestIndex >= 0 {
+				if existing[bestIndex].SSAOperationID == "" {
+					existing[bestIndex].SSAOperationID = call.SSAOperationID
+				}
+				continue
+			}
+		}
 		if call.ResponseBodyResolution == "" {
 			call.ResponseBodyResolution = responseBodies[responseBodyCallKey(call)]
 		}
