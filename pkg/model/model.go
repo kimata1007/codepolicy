@@ -893,33 +893,33 @@ func cloneMap[V any](source map[string]V) map[string]V {
 
 func cloneModel(source Model) Model {
 	result := source
-	result.Metadata.Languages = append([]string(nil), source.Metadata.Languages...)
+	result.Metadata.Languages = append([]string{}, source.Metadata.Languages...)
 	result.Nodes = cloneMap(source.Nodes)
 	for key, node := range result.Nodes {
-		node.EvidenceIDs = append([]string(nil), node.EvidenceIDs...)
+		node.EvidenceIDs = append([]string{}, node.EvidenceIDs...)
 		result.Nodes[key] = node
 	}
 	result.Evidence = cloneMap(source.Evidence)
 	for key, evidence := range result.Evidence {
-		evidence.DerivedFrom = append([]string(nil), evidence.DerivedFrom...)
+		evidence.DerivedFrom = append([]string{}, evidence.DerivedFrom...)
 		result.Evidence[key] = evidence
 	}
 	result.Edges = append([]Edge(nil), source.Edges...)
 	for i := range result.Edges {
-		result.Edges[i].EvidenceIDs = append([]string(nil), source.Edges[i].EvidenceIDs...)
+		result.Edges[i].EvidenceIDs = append([]string{}, source.Edges[i].EvidenceIDs...)
 	}
 	result.Facts = append([]Fact(nil), source.Facts...)
 	for i := range result.Facts {
-		result.Facts[i].Related = append([]string(nil), source.Facts[i].Related...)
-		result.Facts[i].EvidenceIDs = append([]string(nil), source.Facts[i].EvidenceIDs...)
+		result.Facts[i].Related = append([]string{}, source.Facts[i].Related...)
+		result.Facts[i].EvidenceIDs = append([]string{}, source.Facts[i].EvidenceIDs...)
 	}
 	result.Coverage = append([]Coverage(nil), source.Coverage...)
 	for i := range result.Coverage {
-		result.Coverage[i].EvidenceIDs = append([]string(nil), source.Coverage[i].EvidenceIDs...)
+		result.Coverage[i].EvidenceIDs = append([]string{}, source.Coverage[i].EvidenceIDs...)
 	}
 	result.Diagnostics = append([]Diagnostic(nil), source.Diagnostics...)
 	for i := range result.Diagnostics {
-		result.Diagnostics[i].EvidenceIDs = append([]string(nil), source.Diagnostics[i].EvidenceIDs...)
+		result.Diagnostics[i].EvidenceIDs = append([]string{}, source.Diagnostics[i].EvidenceIDs...)
 	}
 	return result
 }
