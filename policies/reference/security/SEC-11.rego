@@ -48,7 +48,7 @@ has_preceding_call(owner_id, operation) if {
 	call.from == owner_id
 	some evidence_id in call.evidence_ids
 	evidence := input.evidence[evidence_id]
-	evidence.location.start_line < operation.location.start_line
+	source_precedes(evidence.location, operation.location)
 }
 
 has_shared_tenant_validation(owner_id, operation) if {
@@ -75,4 +75,13 @@ has_shared_tenant_validation(owner_id, operation) if {
 	object.get(object.get(guard_use.attributes, "go", {}), "data_flow_kind", "") == "direct_call_argument"
 	guard_block := input.nodes[guard_use.to]
 	guard_block.name == guard_ssa
+}
+
+source_precedes(first, second) if {
+	first.start_line < second.start_line
+}
+
+source_precedes(first, second) if {
+	first.start_line == second.start_line
+	first.start_column < second.start_column
 }
