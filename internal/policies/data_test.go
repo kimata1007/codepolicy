@@ -76,7 +76,6 @@ func TestDATA01FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestDATA02FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
@@ -115,7 +114,7 @@ func TestDATA02FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/auth/auth.go", "package auth\n"+imports+test.body+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/auth/auth.go"},
-				"values": map[string]string{"credential_input": "true"},
+				"values":   map[string]string{"credential_input": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
