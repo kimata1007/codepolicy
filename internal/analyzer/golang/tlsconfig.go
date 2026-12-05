@@ -34,7 +34,7 @@ func ExtractTLSVerificationConfigurations(analysis Analysis) []TLSVerificationCo
 					continue
 				}
 				position := sourcePackage.fileSet.Position(function.Pos())
-				path := relativePathForPosition(analysis, position)
+				path := relativePathForPosition(analysis, position.Filename)
 				functionID := ""
 				for _, candidate := range sourcePackage.Declarations {
 					if candidate.Kind == "function" && candidate.Name == function.Name.Name && candidate.File == path && candidate.Line == position.Line {
@@ -101,7 +101,7 @@ func appendTLSConfiguration(configurations []TLSVerificationConfiguration, analy
 		resolution = "exact"
 	}
 	return append(configurations, TLSVerificationConfiguration{
-		Function: functionID, File: relativePathForPosition(analysis, position),
+		Function: functionID, File: relativePathForPosition(analysis, position.Filename),
 		Line: position.Line, Column: position.Column, Enabled: enabled, Resolution: resolution,
 	})
 }
