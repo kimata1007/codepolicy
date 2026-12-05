@@ -40,10 +40,10 @@ unguarded_inventory_check := [finding |
 	inventory_guard_exists(writer.id, check_methods)
 	not successful_inventory_check_dominates(writer.id, check_methods, store_operation)
 	field := input.nodes[edge.to]
-	finding := {"message": "order order confirmation is reachable without a successful inventory check", "subject": field.id, "related": [writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
+	finding := {"message": "order confirmation is reachable without a successful inventory check", "subject": field.id, "related": [writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unknowns := array.concat(missing_inventory_check_configuration, array.concat(unrecognized_inventory_guard, array.concat(missing_store_operation, unobserved_order confirmation_effects)))
+unknowns := array.concat(missing_inventory_check_configuration, array.concat(unrecognized_inventory_guard, array.concat(missing_store_operation, unobserved_order_effects)))
 
 missing_inventory_check_configuration := [finding |
 	some edge in input.edges
@@ -84,10 +84,10 @@ missing_store_operation := [finding |
 	object.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
 	object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "") == ""
 	field := input.nodes[edge.to]
-	finding := {"message": "order order state write operation identity is unavailable", "subject": field.id, "related": [writer.id], "reason": "the exact SSA store operation is required to compare it with the inventory success branch", "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
+	finding := {"message": "order state write operation identity is unavailable", "subject": field.id, "related": [writer.id], "reason": "the exact SSA store operation is required to compare it with the inventory success branch", "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unobserved_order confirmation_effects := [finding |
+unobserved_order_effects := [finding |
 	some writer_id
 	writer := input.nodes[writer_id]
 	writer.kind == "method"
