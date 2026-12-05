@@ -9,9 +9,6 @@ requires:
   - feature: call_graph
     scope: repository
     coverage: complete
-  - feature: control_flow
-    scope: repository
-    coverage: complete
   - feature: semantic_operations
     scope: repository
     coverage: complete
