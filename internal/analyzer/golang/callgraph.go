@@ -29,31 +29,31 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller                 string
-	Target                 string
-	Interface              string
-	Kind                   string
-	Resolution             string
-	File                   string
-	Line                   int
-	Column                 int
-	Destination            string
-	DestinationResolution  string
-	RequestMethod          string
-	RequestPath            string
-	RequestScheme          string
+	Caller                  string
+	Target                  string
+	Interface               string
+	Kind                    string
+	Resolution              string
+	File                    string
+	Line                    int
+	Column                  int
+	Destination             string
+	DestinationResolution   string
+	RequestMethod           string
+	RequestPath             string
+	RequestScheme           string
 	RequestSchemeResolution string
-	RequestResolution      string
-	RouteMethod            string
-	RoutePath              string
-	RouteHandler           string
-	RouteResolution        string
-	RouteHandlerResolution string
-	DurationNanos          int64
-	DurationResolution     string
-	ResponseStatus         int64
-	ResponseResolution     string
-	SSAOperationID         string
+	RequestResolution       string
+	RouteMethod             string
+	RoutePath               string
+	RouteHandler            string
+	RouteResolution         string
+	RouteHandlerResolution  string
+	DurationNanos           int64
+	DurationResolution      string
+	ResponseStatus          int64
+	ResponseResolution      string
+	SSAOperationID          string
 }
 
 type ssaFunctionFlow struct {
@@ -345,7 +345,6 @@ func resolveNetworkDestination(info *types.Info, call *ast.CallExpr, target stri
 	}
 	return host, "exact"
 }
-
 
 func resolveHTTPScheme(info *types.Info, call *ast.CallExpr, target string) (string, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
