@@ -270,3 +270,63 @@ func TestDATA05FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA06FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-06 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-06: %v", err)
+	}
+	tests := []struct {
+		name, source, imports, want string
+		access, allowed, classifyComponent bool
+	}{
+		{name: "function without sensitive data access passes", source: "func Read() {}", want: evaluator.StatusPass},
+		{name: "sensitive access is inside an allowed component", source: "func Read(path string) ([]byte, error) { return os.ReadFile(path) }", imports: "import \"os\"\n", access: true, allowed: true, classifyComponent: true, want: evaluator.StatusPass},
+		{name: "sensitive access in a disallowed component fails", source: "func Read(path string) ([]byte, error) { return os.ReadFile(path) }", imports: "import \"os\"\n", access: true, classifyComponent: true, want: evaluator.StatusFail},
+		{name: "unclassified component access is unknown", source: "func Read(path string) ([]byte, error) { return os.ReadFile(path) }", imports: "import \"os\"\n", access: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/finance/storage.go", "package finance\n"+test.imports+test.source+"\n")
+			declarations := []map[string]any{}
+			if test.access {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Read", "path": "internal/finance/storage.go"},
+					"values":   map[string]string{"sensitive_data_access": "true"},
+				})
+			}
+			if test.classifyComponent {
+				allowed := "false"
+				if test.allowed {
+					allowed = "true"
+				}
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "package", "name": "example.test/app/internal/finance"},
+					"values":   map[string]string{"component": "finance", "sensitive_data_access_allowed": allowed},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-06 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
