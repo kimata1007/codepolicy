@@ -188,7 +188,8 @@ validation_guard_exists(writer_id, methods) if {
 	call_operation != ""
 	some definition in input.edges
 	definition.kind == "flows_to"
-	definition.from == call_operation
+	definition_node := input.nodes[definition.from]
+	definition_node.name == call_operation
 	object.get(object.get(definition.attributes, "go", {}), "data_flow_kind", "") == "value.definition"
 	some transform in input.edges
 	transform.kind == "flows_to"
@@ -218,7 +219,8 @@ successful_validation_dominates(writer_id, methods, store_operation) if {
 	call_operation := object.get(object.get(call.attributes, "go", {}), "ssa_operation_id", "")
 	some definition in input.edges
 	definition.kind == "flows_to"
-	definition.from == call_operation
+	definition_node := input.nodes[definition.from]
+	definition_node.name == call_operation
 	object.get(object.get(definition.attributes, "go", {}), "data_flow_kind", "") == "value.definition"
 	some transform in input.edges
 	transform.kind == "flows_to"
@@ -241,7 +243,8 @@ successful_validation_dominates(writer_id, methods, store_operation) if {
 	some dominates in input.edges
 	dominates.kind == "control_flow_dominates"
 	dominates.from == branch.to
-	dominates.to == store_operation
+	dominates_to := input.nodes[dominates.to]
+	dominates_to.name == store_operation
 }
 
 writer_exists(function_id) if {
