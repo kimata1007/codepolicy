@@ -365,9 +365,8 @@ func TestDATA07FromGoSource(t *testing.T) {
 			goMod := "module example.test/app\n\ngo 1.23\n"
 			imports := ""
 			if test.redis {
-				goMod += "\nrequire github.com/redis/go-redis/v9 v9.0.0\nreplace github.com/redis/go-redis/v9 => ./testdeps/redis\n"
-				writeReferenceSource(t, root, "testdeps/redis/go.mod", "module github.com/redis/go-redis/v9\n\ngo 1.23\n")
-				writeReferenceSource(t, root, "testdeps/redis/client.go", "package redis\nimport (\"context\"; \"time\")\ntype Client struct{}\ntype StatusCmd struct{}\nfunc (*Client) Set(context.Context, string, any, time.Duration) *StatusCmd { return &StatusCmd{} }\n")
+				goMod = "module github.com/redis/go-redis/v9\n\ngo 1.23\n"
+				writeReferenceSource(t, root, "client.go", "package redis\nimport (\"context\"; \"time\")\ntype Client struct{}\ntype StatusCmd struct{}\nfunc (*Client) Set(context.Context, string, any, time.Duration) *StatusCmd { return &StatusCmd{} }\n")
 				imports = "import (\"context\"; \"github.com/redis/go-redis/v9\")\n"
 			}
 			writeReferenceSource(t, root, "go.mod", goMod)
@@ -379,19 +378,6 @@ func TestDATA07FromGoSource(t *testing.T) {
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				for _, fact := range system.Facts {
-					t.Logf("fact kind=%s subject=%s certainty=%s", fact.Kind, fact.Subject, fact.Certainty)
-				}
-				for _, edge := range system.Edges {
-					if edge.Kind == "calls" {
-						t.Logf("call edge from=%s to=%s certainty=%s target=%#v", edge.From, edge.To, edge.Certainty, system.Nodes[edge.To])
-					}
-				}
-				for id, node := range system.Nodes {
-					if node.Kind == "operation" || node.Kind == "function" {
-						t.Logf("node id=%s kind=%s name=%s attrs=%#v", id, node.Kind, node.Name, node.Attributes)
-					}
-				}
 				t.Fatalf("DATA-07 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
 			}
 			assertSecurityResultEvidence(t, result)
