@@ -717,7 +717,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	if analysis.Coverage.Syntax != "complete" || analysis.Coverage.Types != "complete" {
 		securityConfigurationStatus = "partial"
 	}
-	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_incomplete", "TLS verification configuration extraction requires complete Go syntax and type analysis", 1)
+	securityConfigurationUnresolved := 0
+	if securityConfigurationStatus != "complete" {
+		securityConfigurationUnresolved = 1
+	}
+	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_incomplete", "TLS verification configuration extraction requires complete Go syntax and type analysis", securityConfigurationUnresolved)
 	loaderStatus := repository.Coverage.Status
 	if loaderStatus != "complete" && loaderStatus != "partial" && loaderStatus != "error" {
 		loaderStatus = "partial"
