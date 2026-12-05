@@ -2,12 +2,14 @@ package policies
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/kimata1007/codepolicy/pkg/model"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
@@ -156,9 +158,36 @@ func TestDOM03FromGoSource(t *testing.T) {
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				t.Fatalf("DOM-03 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+				var rawEvalError error
+				if result.Status == evaluator.StatusError {
+					rawEvalError = rawDOM03EvaluationError(t, policy, system)
+				}
+				t.Fatalf("DOM-03 from source = %s, want %s; result: %#v; raw Rego evaluation error: %v", result.Status, test.want, result, rawEvalError)
 			}
 			assertSecurityResultEvidence(t, result)
 		})
 	}
+}
+
+func rawDOM03EvaluationError(t *testing.T, policy manifest.Policy, system model.Model) error {
+	t.Helper()
+	encoded, err := model.CanonicalJSON(system)
+	if err != nil {
+		return err
+	}
+	var input map[string]any
+	if err := json.Unmarshal(encoded, &input); err != nil {
+		return err
+	}
+	prepared, err := rego.New(
+		rego.Query(policy.Manifest.Query),
+		rego.Module(policy.Path, policy.Module),
+		rego.Input(input),
+		rego.Capabilities(ast.CapabilitiesForThisVersion()),
+	).PrepareForEval(context.Background())
+	if err != nil {
+		return err
+	}
+	_, err = prepared.Eval(context.Background())
+	return err
 }
