@@ -834,7 +834,6 @@ func TestSEC10FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestSEC11FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
@@ -855,7 +854,7 @@ func TestSEC11FromGoSource(t *testing.T) {
 		t.Fatalf("compile SEC-11: %v", err)
 	}
 	tests := []struct {
-		name, body, want string
+		name, body, want    string
 		classifyTenantCheck bool
 	}{
 		{name: "same tenant parameter is checked and used in database query", body: "func CheckTenant(tenantID string) error { return nil }\nfunc FindAccount(ctx context.Context, db *sql.DB, tenantID string) error { if err := CheckTenant(tenantID); err != nil { return err }; _, err := db.QueryContext(ctx, \"SELECT id FROM accounts WHERE tenant_id = ?\", tenantID); return err }", classifyTenantCheck: true, want: evaluator.StatusPass},
