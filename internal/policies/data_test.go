@@ -201,7 +201,7 @@ func TestDATA04FromGoSource(t *testing.T) {
 		{name: "no API response", body: "func Handle(data []byte) { _ = data }", want: evaluator.StatusPass},
 		{name: "personal data written to response", body: "func Handle(w http.ResponseWriter, data []byte) { _, _ = w.Write(data) }", want: evaluator.StatusFail},
 		{name: "personal data written through http.Error", body: "func Handle(w http.ResponseWriter, data string) { http.Error(w, data, http.StatusBadRequest) }", want: evaluator.StatusFail},
-		{name: "masked response flow is not proven", body: "func mask(value string) string { return \"***\" }; func Handle(w http.ResponseWriter, data string) { _, _ = w.Write([]byte(mask(data))) }", want: evaluator.StatusUnknown},
+		{name: "masked response flow is not proven", body: "func mask(value string) string { return \"***\" }\nfunc Handle(w http.ResponseWriter, data string) { _, _ = w.Write([]byte(mask(data))) }", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
