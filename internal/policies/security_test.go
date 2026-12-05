@@ -676,12 +676,26 @@ func TestSEC08FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
 	policies, err := manifest.LoadDirectory(policyDir)
-	if err != nil { t.Fatalf("LoadDirectory() error = %v", err) }
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
 	var policy manifest.Policy
-	for _, candidate := range policies { if candidate.Manifest.ID == "SEC-08" { policy = candidate } }
-	if policy.Manifest.ID == "" { t.Fatal("SEC-08 policy is missing") }
-	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil { t.Fatalf("compile SEC-08: %v", err) }
-	tests := []struct { name, body string; classifyEncryption bool; want string }{
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-08 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-08: %v", err)
+	}
+	tests := []struct {
+		name, body         string
+		classifyEncryption bool
+		want               string
+	}{
 		{name: "classified encryption runs before database update", body: "func Encrypt(input string) string { return input }\nfunc Update(input string, db *sql.DB, ctx context.Context) error {\n\tencrypted := Encrypt(input)\n\t_, err := db.ExecContext(ctx, \"UPDATE records SET value = ?\", encrypted)\n\treturn err\n}", classifyEncryption: true, want: evaluator.StatusPass},
 		{name: "database update omits required encryption", body: "func Update(input string, db *sql.DB, ctx context.Context) error { _, err := db.ExecContext(ctx, \"UPDATE records SET value = ?\", input); return err }", want: evaluator.StatusFail},
 		{name: "unclassified call cannot prove encryption", body: "func Transform(input string) string { return input }\nfunc Update(input string, db *sql.DB, ctx context.Context) error {\n\tvalue := Transform(input)\n\t_, err := db.ExecContext(ctx, \"UPDATE records SET value = ?\", value)\n\treturn err\n}", want: evaluator.StatusUnknown},
@@ -690,13 +704,17 @@ func TestSEC08FromGoSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			contents := "package updates\nimport (\"context\"; \"database/sql\")\n"+test.body+"\n"
+			contents := "package updates\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
 			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
 			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"}, "values": map[string]string{"encryption_required": "true"}}}
-			if test.classifyEncryption { declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "function", "name": "Encrypt", "path": "internal/updates/updates.go"}, "values": map[string]string{"security_role": "encryption"}}) }
+			if test.classifyEncryption {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "function", "name": "Encrypt", "path": "internal/updates/updates.go"}, "values": map[string]string{"security_role": "encryption"}})
+			}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
-			if result.Status != test.want { t.Fatalf("SEC-08 from source = %s, want %s; result: %#v", result.Status, test.want, result) }
+			if result.Status != test.want {
+				t.Fatalf("SEC-08 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
 			assertSecurityResultEvidence(t, result)
 		})
 	}
