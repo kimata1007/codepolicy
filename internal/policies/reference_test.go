@@ -260,6 +260,63 @@ function Target(): void {}
 	}
 }
 
+func TestHandlerRequiresUseCaseFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch03 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-03" {
+			arch03 = policy
+		}
+	}
+	if arch03.Manifest.ID == "" {
+		t.Fatal("ARCH-03 policy is missing")
+	}
+	for _, test := range []struct {
+		name    string
+		body    string
+		useCase bool
+		want    string
+	}{
+		{name: "handler calls a classified use case", body: "function Handle(): void { UseCase(); }\nfunction UseCase(): void {}", useCase: true, want: evaluator.StatusPass},
+		{name: "handler omits a use-case call", body: "function Handle(): void {}\nfunction UseCase(): void {}", useCase: true, want: evaluator.StatusFail},
+		{name: "unresolved handler callback is unknown", body: "function Handle(callback: () => void): void { callback(); }", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/handler.ts", test.body)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "src/handler.ts"},
+				"values":   map[string]string{"role": "handler"},
+			}}
+			if test.useCase {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "UseCase", "path": "src/handler.ts"},
+					"values":   map[string]string{"role": "use_case"},
+				})
+			}
+			result := evaluateArchitectureSource(t, arch03, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
