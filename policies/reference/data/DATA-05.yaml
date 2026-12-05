@@ -1,0 +1,8 @@
+id: DATA-05
+title: Require encryption before sensitive data storage
+query: data.codepolicy.data.data05.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

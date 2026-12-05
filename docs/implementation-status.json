@@ -293,7 +293,15 @@
     },
     {
       "id": "I19",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i19-data05-encrypted-storage",
+      "pull_request": 115,
+      "stacked_pull_requests": [
+        112,
+        113,
+        114,
+        115
+      ]
     },
     {
       "id": "I27",
@@ -1095,13 +1103,13 @@
     },
     {
       "id": "DATA-05",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
+          "evidence": "passed"
         },
         "typescript": {
           "pass": "not_run",
