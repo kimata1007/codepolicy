@@ -132,6 +132,10 @@ func splitTarget(target string) (string, string) {
 	if strings.HasPrefix(packagePath, "net/http.(*") {
 		packagePath = "net/http"
 	}
+	if strings.HasPrefix(packagePath, "github.com/redis/go-redis/v9.(*") ||
+		strings.HasPrefix(packagePath, "*github.com/redis/go-redis/v9.") {
+		packagePath = "github.com/redis/go-redis/v9"
+	}
 	if strings.HasPrefix(packagePath, "crypto/cipher.(*") {
 		packagePath = "crypto/cipher"
 	}
