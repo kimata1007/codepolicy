@@ -1,0 +1,11 @@
+id: SEC-08
+title: Classified database updates require an encryption call
+query: data.codepolicy.security.sec08.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

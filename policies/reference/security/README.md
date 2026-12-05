@@ -30,3 +30,5 @@ SEC-05 proves same-function, direct-parameter flow from a classified external-in
 SEC-06 extracts typed Go `crypto/tls.Config.InsecureSkipVerify` composite-literal values and direct field assignments. Constant `true` is a violation, constant `false` is accepted, and dynamic values are UNKNOWN. Other TLS implementations and indirect configuration flow are outside this extractor's current coverage.
 
 SEC-07 classifies functions with `plaintext_http_forbidden: "true"`. For resolved Go `net/http` helpers with a constant absolute URL, HTTP is FAIL and HTTPS is PASS; dynamic or indirect request URLs are UNKNOWN.
+
+SEC-08 classifies a storage function with `encryption_required: "true"` and an approved encryptor with `security_role: "encryption"`. It verifies that the classified call precedes each database update. The initial Go policy does not inspect the cryptographic algorithm or prove that the encryptor's return value is the value persisted; the classification is a trusted declaration and this limitation is explicit.
