@@ -1041,7 +1041,7 @@
     },
     {
       "id": "DATA-02",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",

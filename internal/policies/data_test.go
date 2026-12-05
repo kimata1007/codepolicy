@@ -75,3 +75,54 @@ func TestDATA01FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDATA02FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-02" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-02 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-02: %v", err)
+	}
+	tests := []struct {
+		name, body, want string
+		logsCredential   bool
+	}{
+		{name: "credential input is not logged", body: "func Handle(token string) { _ = token }", want: evaluator.StatusPass},
+		{name: "credential parameter is logged directly", body: "func Handle(token string) { slog.Info(\"request\", \"token\", token) }", logsCredential: true, want: evaluator.StatusFail},
+		{name: "aliased credential logging is unknown", body: "func Handle(token string) { value := token; slog.Info(\"request\", \"token\", value) }", logsCredential: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.logsCredential {
+				imports = "import \"log/slog\"\n"
+			}
+			writeReferenceSource(t, root, "internal/auth/auth.go", "package auth\n"+imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/auth/auth.go"},
+				"values": map[string]string{"credential_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-02 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
