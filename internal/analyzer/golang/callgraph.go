@@ -959,7 +959,6 @@ func mergeCalls(existing, added []Call) []Call {
 				if existing[bestIndex].SSAOperationID == "" {
 					existing[bestIndex].SSAOperationID = call.SSAOperationID
 				}
-				continue
 			}
 		}
 		if call.ResponseBodyResolution == "" {
