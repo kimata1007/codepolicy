@@ -69,6 +69,17 @@ has_classified_encryption_call(function_id, update_line) if {
 	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "encryption"
 }
 
+has_unclassified_preceding_call(function_id, update_line) if {
+	some edge in input.edges
+	edge.kind == "calls"
+	edge.from == function_id
+	edge.certainty == "exact"
+	some evidence_id in edge.evidence_ids
+	evidence := input.evidence[evidence_id]
+	evidence.location.start_line < update_line
+	target := input.nodes[edge.to]
+	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == ""
+}
 required_coverage_is_incomplete if {
 	some coverage in input.coverage
 	coverage.feature == "call_graph"
