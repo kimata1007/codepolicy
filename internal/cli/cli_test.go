@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,5 +112,35 @@ func TestAnalyzeCommandBuildsModelFromSource(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("analyzed model does not contain app.go")
+	}
+}
+
+func TestAnalyzeCommandBuildsModelFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "tsconfig.json"), []byte(`{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "app.ts"), []byte("export function greet(name: string): string { return name }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), []string{"analyze", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Run() = %d, stderr %q", code, stderr.String())
+	}
+	var system model.Model
+	if err := json.Unmarshal(stdout.Bytes(), &system); err != nil {
+		t.Fatalf("decode System Model: %v", err)
+	}
+	if len(system.Metadata.Languages) != 1 || system.Metadata.Languages[0] != "typescript" {
+		t.Fatalf("languages = %v", system.Metadata.Languages)
 	}
 }
