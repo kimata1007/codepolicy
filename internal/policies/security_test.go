@@ -757,7 +757,7 @@ func TestSEC09FromGoSource(t *testing.T) {
 				imports = "import \"os\"\n"
 			}
 			writeReferenceSource(t, root, "internal/config/credentials.go", "package config\n"+imports+test.source+"\n")
-			declarations := []map[string]any{}
+			var declarations []map[string]any
 			if test.classifyCredential {
 				declarations = append(declarations, map[string]any{
 					"selector": map[string]string{"kind": "language_specific.go_var", "name": "apiToken", "path": "internal/config/credentials.go"},
