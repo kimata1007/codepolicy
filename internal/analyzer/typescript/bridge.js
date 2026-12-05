@@ -306,7 +306,11 @@ function main() {
         return { kind: "api.route", module, symbol: name, request_method: name.toUpperCase(), request_resolution: routePath ? "exact" : "unknown", request_path: routePath, handler };
       }
       if (!module && ts.isIdentifier(node.expression) && node.expression.text === "fetch") return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };
-      if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") return { kind: "log.write", module: "global", symbol: `console.${node.expression.name.text}` };
+      if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") {
+        const consoleSymbol = checker.getSymbolAtLocation(node.expression.expression);
+        const isLocalShadow = consoleSymbol && (consoleSymbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName));
+        if (!isLocalShadow) return { kind: "log.write", module: "global", symbol: `console.${node.expression.name.text}` };
+      }
       if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name, ...requestMetadata() };
       if (["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(module)) {
         if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name, ...resourceMetadata() };
@@ -498,7 +502,14 @@ function main() {
           if (ts.isCallExpression(node)) {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
-            if (operation) semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: target.resolution === "unknown" ? "unknown" : "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
+            if (operation) {
+              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: target.resolution === "unknown" ? "unknown" : "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
+              if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
+              if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
+              if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);
+            } else if (target.resolution === "external") {
+              addDiagnostic("semantic_external_call_unclassified", "semantic_operations", fn.file, position.line + 1);
+            }
           }
           if (target.resolution === "unknown") {
             callPartial = true;

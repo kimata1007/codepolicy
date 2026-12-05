@@ -97,7 +97,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		}
 	}
 	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead || !hasSafeDestination || !hasRoute || !hasFileRead {
-		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t network operation=%t log operation=%t database read=%t safe destination=%t route=%t file read=%t", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasRoute, hasFileRead)
+		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t network operation=%t log operation=%t database read=%t safe destination=%t route=%t file read=%t calls=%+v operations=%+v", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasRoute, hasFileRead, analysis.Calls, analysis.SemanticOperations)
 	}
 	coverage := map[string]string{}
 	for _, item := range system.Coverage {
