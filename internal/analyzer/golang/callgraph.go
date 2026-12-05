@@ -55,6 +55,8 @@ type Call struct {
 	ResponseResolution      string
 	ResponseBodyResolution  string
 	SSAOperationID          string
+	SSAReceiverValueID      string
+	SSAReceiverType         string
 	SemanticTarget          string
 }
 
@@ -701,6 +703,10 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 				SSAOperationID: ssaOperationID(caller, edge.Site, callerID),
 			}
 			common := edge.Site.Common()
+			if common != nil && target.Signature.Recv() != nil && len(common.Args) > 0 {
+				item.SSAReceiverValueID = ssaValueID(caller, common.Args[0], callerID)
+				item.SSAReceiverType = types.TypeString(common.Args[0].Type(), func(pkg *types.Package) string { return pkg.Path() })
+			}
 			if common != nil && common.Method != nil && common.Value != nil {
 				if _, isInterface := common.Value.Type().Underlying().(*types.Interface); isInterface {
 					item.Kind = "interface"
@@ -866,6 +872,30 @@ func ssaOperationID(function *ssa.Function, site ssa.CallInstruction, functionID
 		for index, instruction := range block.Instrs {
 			if instruction == site {
 				return fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, index)
+			}
+		}
+	}
+	return ""
+}
+
+func ssaValueID(function *ssa.Function, value ssa.Value, functionID string) string {
+	if function == nil || value == nil || functionID == "" {
+		return ""
+	}
+	for index, parameter := range function.Params {
+		if parameter == value {
+			return fmt.Sprintf("%s#value:param:%d", functionID, index)
+		}
+	}
+	for index, variable := range function.FreeVars {
+		if variable == value {
+			return fmt.Sprintf("%s#value:freevar:%d", functionID, index)
+		}
+	}
+	for _, block := range function.Blocks {
+		for index, instruction := range block.Instrs {
+			if result, ok := instruction.(ssa.Value); ok && result == value {
+				return fmt.Sprintf("%s#value:%d:%d", functionID, block.Index, index)
 			}
 		}
 	}

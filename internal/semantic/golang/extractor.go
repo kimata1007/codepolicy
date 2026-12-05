@@ -31,6 +31,8 @@ type Operation struct {
 	DurationNanos           int64
 	DurationResolution      string
 	SSAOperationID          string
+	SSAReceiverValueID      string
+	SSAReceiverType         string
 	LockMode                string
 }
 
@@ -73,8 +75,8 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				RequestMethod: call.RequestMethod, RequestPath: call.RequestPath, RequestScheme: call.RequestScheme,
 				RequestSchemeResolution: call.RequestSchemeResolution, RequestResolution: call.RequestResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
-				SSAOperationID: call.SSAOperationID,
-				LockMode:       lockMode(packagePath, symbol),
+				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
+				LockMode: lockMode(packagePath, symbol),
 			})
 		}
 	}
