@@ -29,9 +29,13 @@ versioned JSON contract documented in `classification.md`.
 
 For TypeScript, the compiler API parses each project selected by discovered
 `tsconfig.json` files. Declarations, type strings, source locations, and static
-import/export dependencies are included. Type errors and unresolved modules
-reduce `types` or `dependencies` coverage; call graphs, control flow, data flow,
-and framework-specific operations remain outside this analyzer stage and are
+import/export dependencies are included. Directly resolved calls and
+constructors, statement-level branches/loops/returns, and identifier flows
+through direct calls are represented in the System Model. Type errors,
+unresolved calls/modules, and unsupported control-flow constructs reduce the
+matching coverage. Data-flow coverage is partial because aliases, heap/property
+state, implicit flows, and path-sensitive conditions are not modeled.
+Framework-specific operations remain outside this analyzer stage and are
 reported as unsupported.
 
 ## Evaluate policies

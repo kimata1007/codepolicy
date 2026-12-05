@@ -33,7 +33,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	}
 	write("tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 	write("src/model.ts", "export interface User { id: string }\nexport function user(id: string): User { return { id } }\n")
-	write("src/handler.ts", "import { user } from './model.js'\nexport const current = user('x')\n")
+	write("src/handler.ts", "import { user } from './model.js'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\n")
 	repository, err := loader.Load(loader.Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	if len(system.Metadata.Languages) != 1 || system.Metadata.Languages[0] != "typescript" {
 		t.Fatalf("languages = %v", system.Metadata.Languages)
 	}
-	var hasTypedDeclaration, hasDependency bool
+	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact bool
 	for _, item := range system.Nodes {
 		if item.Name == "user" && item.Attributes["typescript"]["type"] != "" {
 			hasTypedDeclaration = true
@@ -62,9 +62,30 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		if edge.Kind == "depends_on" && edge.Certainty == "exact" {
 			hasDependency = true
 		}
+		if edge.Kind == "calls" && edge.Attributes["typescript"]["resolution"] == "exact" {
+			hasCall = true
+		}
+		if edge.Attributes["typescript"]["control_flow_kind"] == "branch" {
+			hasBranch = true
+		}
+		if edge.Attributes["typescript"]["data_flow_kind"] == "call.argument" || edge.Attributes["typescript"]["data_flow_kind"] == "call.return" {
+			hasInterproceduralFlow = true
+		}
 	}
-	if !hasTypedDeclaration || !hasDependency {
-		t.Fatalf("typed declaration=%t resolved dependency=%t", hasTypedDeclaration, hasDependency)
+	for _, fact := range system.Facts {
+		if fact.Kind == "call.unresolved" && fact.Certainty == "unknown" {
+			hasUnknownCallFact = true
+		}
+	}
+	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasUnknownCallFact {
+		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact)
+	}
+	coverage := map[string]string{}
+	for _, item := range system.Coverage {
+		coverage[item.Feature] = item.Status
+	}
+	if coverage["call_graph"] != "partial" || coverage["control_flow"] != "complete" || coverage["data_flow"] != "partial" {
+		t.Fatalf("call/control/data-flow coverage = %s/%s/%s", coverage["call_graph"], coverage["control_flow"], coverage["data_flow"])
 	}
 	first, err := model.CanonicalJSON(system)
 	if err != nil {
