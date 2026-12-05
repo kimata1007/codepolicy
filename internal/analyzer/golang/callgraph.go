@@ -1026,18 +1026,14 @@ func mergeCalls(existing, added []Call) []Call {
 				}
 			}
 			if bestIndex >= 0 {
-				if existing[bestIndex].SSAOperationID == "" {
-					existing[bestIndex].SSAOperationID = call.SSAOperationID
-				}
+				mergeSSAAttributes(&existing[bestIndex], call)
 			}
 		}
 		if call.ResponseBodyResolution == "" {
 			call.ResponseBodyResolution = responseBodies[responseBodyCallKey(call)]
 		}
 		if index, ok := deferredSites[deferredCallLineKey(call)]; call.Kind == "defer" && ok {
-			if existing[index].SSAOperationID == "" {
-				existing[index].SSAOperationID = call.SSAOperationID
-			}
+			mergeSSAAttributes(&existing[index], call)
 			continue
 		}
 		key := callKey(call)
@@ -1056,16 +1052,12 @@ func mergeCalls(existing, added []Call) []Call {
 				}
 			}
 			if bestIndex >= 0 {
-				if existing[bestIndex].SSAOperationID == "" {
-					existing[bestIndex].SSAOperationID = call.SSAOperationID
-				}
+				mergeSSAAttributes(&existing[bestIndex], call)
 				continue
 			}
 		}
 		if index, ok := seen[key]; ok {
-			if existing[index].SSAOperationID == "" {
-				existing[index].SSAOperationID = call.SSAOperationID
-			}
+			mergeSSAAttributes(&existing[index], call)
 			continue
 		}
 		index := len(existing)
@@ -1076,6 +1068,18 @@ func mergeCalls(existing, added []Call) []Call {
 		}
 	}
 	return existing
+}
+
+func mergeSSAAttributes(existing *Call, added Call) {
+	if existing.SSAOperationID == "" {
+		existing.SSAOperationID = added.SSAOperationID
+	}
+	if existing.SSAReceiverValueID == "" {
+		existing.SSAReceiverValueID = added.SSAReceiverValueID
+	}
+	if existing.SSAReceiverType == "" {
+		existing.SSAReceiverType = added.SSAReceiverType
+	}
 }
 
 func attachMissingSSAOperationIDs(calls []Call, functions []ssaFunctionFlow) {
