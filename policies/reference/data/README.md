@@ -2,6 +2,9 @@
 
 | ID | Rule |
 | --- | --- |
-| DATA-01 | Functions classified with `personal_data_input: "true"` must not pass their input parameters directly to log operations. Direct flows are FAIL; logging in the classified function without direct-flow proof is UNKNOWN. |
+| DATA-02 | Classified password or token inputs must not flow to log operations. Direct flows are FAIL; unproven logging in the classified function is UNKNOWN. |\n| DATA-01 | Functions classified with `personal_data_input: "true"` must not pass their input parameters directly to log operations. Direct flows are FAIL; logging in the classified function without direct-flow proof is UNKNOWN. |
 
 Classify a function that receives personal data with `personal_data_input: "true"`. The initial Go implementation recognizes standard log operations and `log/slog` calls represented as `log.write` facts. It does not inspect data schemas, aliases, transformations, or values hidden inside formatted strings. These cases remain UNKNOWN when a logging operation is present.
+
+
+DATA-02 classifies functions receiving passwords or tokens with `credential_input: "true"`. It uses the same conservative Go `log.write` and direct-parameter flow model as DATA-01. The analyzer does not inspect secret formats or indirect transformations.
