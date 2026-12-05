@@ -35,3 +35,6 @@ SEC-08 classifies a storage function with `encryption_required: "true"` and an a
 
 
 SEC-09 classifies credential declarations with `security_role: "credential"`. Constant string initializer values are never copied into the model or findings. A classified literal is FAIL; an unclassified credential-like name (password, token, secret, or API key) is UNKNOWN and needs an owner classification. The current extractor covers top-level Go const/var declarations with compile-time string values. Environment and other non-literal sources are not treated as hard-coded credentials.
+
+
+SEC-10 classifies functions that receive untrusted command input with `untrusted_input: "true"`. Direct parameter flow into Go `os/exec.Command` or `CommandContext` is FAIL. A command in a classified function with no direct flow proof is UNKNOWN because alias and transformation coverage is incomplete. The initial policy does not yet model command construction through arbitrary wrappers or prove shell escaping.

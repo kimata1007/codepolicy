@@ -783,3 +783,54 @@ func TestSEC09FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestSEC10FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-10" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-10 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-10: %v", err)
+	}
+	tests := []struct {
+		name, body, want string
+		hasCommand       bool
+	}{
+		{name: "classified untrusted input without a command is accepted", body: "func Run(input string) { _ = input }", want: evaluator.StatusPass},
+		{name: "untrusted parameter passed directly to shell command is rejected", body: "func Run(input string) { _ = exec.Command(\"sh\", \"-c\", input) }", hasCommand: true, want: evaluator.StatusFail},
+		{name: "indirect input flow to shell command is unknown", body: "func Run(input string) { command := input; _ = exec.Command(\"sh\", \"-c\", command) }", hasCommand: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.hasCommand {
+				imports = "import \"os/exec\"\n"
+			}
+			writeReferenceSource(t, root, "internal/commands/commands.go", "package commands\n"+imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Run", "path": "internal/commands/commands.go"},
+				"values":   map[string]string{"untrusted_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-10 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}

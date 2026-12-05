@@ -105,6 +105,11 @@ func acquiresResource(packagePath, symbol string) bool {
 		return strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || symbol == "Beginx" || symbol == "BeginTxx"
 	case "gorm.io/gorm":
 		return symbol == "Begin"
+	case "os/exec":
+		switch symbol {
+		case "Command", "CommandContext":
+			return "command.execute"
+		}
 	case "os":
 		return symbol == "Open" || symbol == "Create" || symbol == "OpenFile"
 	case "net":
