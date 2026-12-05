@@ -225,16 +225,33 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				attributes["duration_ns"] = operation.DurationNanos
 			}
 		}
+		if operation.Kind == "api.route" {
+			attributes["request_resolution"] = operation.RequestResolution
+			if operation.RequestMethod != "" {
+				attributes["method"] = operation.RequestMethod
+			}
+			if operation.RequestPath != "" {
+				attributes["path"] = operation.RequestPath
+			}
+		}
 		id, _ := model.StableID("node", "typescript", "operation", operation.Kind, site)
 		operationNode := id
 		result.Nodes[operationNode] = model.Node{ID: operationNode, Kind: "operation", Name: operation.Kind, Language: "typescript", Location: location, Attributes: map[string]map[string]any{"codepolicy": attributes, "typescript": {"caller": operation.Caller, "resolution": operation.Resolution}}, EvidenceIDs: []string{evidence}}
 		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)
-		factID, _ := model.StableID("fact", operation.Kind, operationNode, site)
+		factKind := operation.Kind
+		if operation.Kind == "api.route" {
+			factKind = "api.route"
+		}
+		factID, _ := model.StableID("fact", factKind, operationNode, site)
 		certainty := "exact"
-		if operation.Resolution != "exact" || operation.Kind == "database.query" {
+		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) {
 			certainty = "unknown"
 		}
-		result.Facts = append(result.Facts, model.Fact{ID: factID, Kind: operation.Kind, Subject: operationNode, Related: []string{}, Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"codepolicy": attributes}})
+		related := []string{}
+		if handler := symbols[operation.Handler]; handler != "" {
+			related = append(related, handler)
+		}
+		result.Facts = append(result.Facts, model.Fact{ID: factID, Kind: factKind, Subject: operationNode, Related: related, Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"codepolicy": attributes}})
 		if target := symbols[operation.Target]; target != "" {
 			addEdge("references", operationNode, target, "exact", site+":target", []string{evidence}, nil)
 		}
@@ -280,6 +297,16 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			semanticUnknown++
 		}
 	}
+	apiRouteUnresolved := 0
+	for _, operation := range analysis.SemanticOperations {
+		if operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "") {
+			apiRouteUnresolved++
+		}
+	}
+	apiStatus := "unsupported"
+	if apiRouteUnresolved > 0 || hasSemanticOperation(analysis.SemanticOperations, "api.route") {
+		apiStatus = "partial"
+	}
 	semanticStatus, semanticReason := "complete", ""
 	if semanticUnknown > 0 {
 		semanticStatus, semanticReason = "partial", "one or more resolved external calls do not match the supported TypeScript operation catalog"
@@ -289,9 +316,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		semanticUnknown++
 	}
 	addCoverage("semantic_operations", semanticStatus, "semantic_operations_partial", semanticReason, semanticUnknown)
-	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	for _, feature := range []string{"component_communication", "transaction_state", "resource_state", "classifications", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
+	addCoverage("api_contracts", apiStatus, "api_contracts_partial", "selected Express route registrations are extracted; unresolved handlers, contracts, and other frameworks remain unsupported", apiRouteUnresolved)
 	sort.Slice(result.Edges, func(i, j int) bool { return result.Edges[i].ID < result.Edges[j].ID })
 	sort.Slice(result.Coverage, func(i, j int) bool { return result.Coverage[i].Feature < result.Coverage[j].Feature })
 	sort.Slice(result.Diagnostics, func(i, j int) bool { return result.Diagnostics[i].ID < result.Diagnostics[j].ID })
@@ -305,6 +333,15 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 func hasUnknownDatabaseQuery(operations []analyzer.SemanticOperation) bool {
 	for _, operation := range operations {
 		if operation.Kind == "database.query" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSemanticOperation(operations []analyzer.SemanticOperation, kind string) bool {
+	for _, operation := range operations {
+		if operation.Kind == kind {
 			return true
 		}
 	}

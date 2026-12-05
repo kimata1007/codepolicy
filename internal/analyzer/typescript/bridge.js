@@ -230,6 +230,9 @@ function main() {
         }
       }
       for (const declaration of symbol.declarations || []) {
+        let parent = declaration.parent;
+        while (parent && !ts.isModuleDeclaration(parent)) parent = parent.parent;
+        if (parent && ts.isStringLiteralLike(parent.name)) return parent.name.text;
         const filename = declaration.getSourceFile().fileName.replaceAll("\\\\", "/");
         const marker = "/node_modules/";
         const index = filename.lastIndexOf(marker);
@@ -244,7 +247,8 @@ function main() {
       const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
       let module = importModuleFor(symbol);
       if (!module && ts.isPropertyAccessExpression(node.expression)) {
-        const receiver = checker.getTypeAtLocation(node.expression.expression).getSymbol();
+        const receiverType = checker.getTypeAtLocation(node.expression.expression);
+        const receiver = receiverType.aliasSymbol || receiverType.getSymbol();
         module = importModuleFor(receiver);
         if (!module && receiver) {
           for (const declaration of receiver.declarations || []) {
@@ -284,8 +288,14 @@ function main() {
         }
         return { destination, destination_resolution: destinationResolution, request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown" };
       };
-      if (!module && name === "fetch") return { kind: "network.request", module: "global", symbol: name, ...requestMetadata() };
-      if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") return { kind: "log.write", module: "global", symbol: `console.${name}` };
+      if (["express", "@types/express", "@types/express-serve-static-core"].includes(module) && /^(get|post|put|patch|delete|head|options|all)$/.test(name.toLowerCase()) && (node.arguments || []).length >= 2) {
+        const routePath = node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : "";
+        const handlerSymbol = node.arguments[1] && ts.isIdentifier(node.arguments[1]) ? unwrapSymbol(checker.getSymbolAtLocation(node.arguments[1])) : null;
+        const handler = handlerSymbol ? functionIDsBySymbol.get(handlerSymbol) || "" : "";
+        return { kind: "api.route", module, symbol: name, request_method: name.toUpperCase(), request_resolution: routePath ? "exact" : "unknown", request_path: routePath, handler };
+      }
+      if (!module && ts.isIdentifier(node.expression) && node.expression.text === "fetch") return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };
+      if (!module && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") return { kind: "log.write", module: "global", symbol: `console.${node.expression.name.text}` };
       if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name, ...requestMetadata() };
       if (["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(module)) {
         if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name };
@@ -477,7 +487,7 @@ function main() {
           if (ts.isCallExpression(node)) {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
-            if (operation) semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 });
+            if (operation) semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: target.resolution === "unknown" ? "unknown" : "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
           }
           if (target.resolution === "unknown") {
             callPartial = true;

@@ -34,7 +34,8 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	write("tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 	write("src/model.ts", "export interface User { id: string }\nexport function user(id: string): User { return { id } }\n")
 	write("src/pg.d.ts", "declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }\n")
-	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('https://api.example.test/health', { method: 'GET' }) }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\n")
+	write("src/express.d.ts", "declare module 'express' { export interface Router { get(path: string, handler: (request: unknown, response: unknown) => void): void } }\n")
+	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nimport type { Router } from 'express'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('https://api.example.test/health', { method: 'GET' }) }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\nexport function route(router: Router, handler: (request: unknown, response: unknown) => void): void { router.get('/health', handler) }\n")
 	repository, err := loader.Load(loader.Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +54,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	if len(system.Metadata.Languages) != 1 || system.Metadata.Languages[0] != "typescript" {
 		t.Fatalf("languages = %v", system.Metadata.Languages)
 	}
-	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination bool
+	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasRoute bool
 	for _, item := range system.Nodes {
 		if item.Name == "user" && item.Attributes["typescript"]["type"] != "" {
 			hasTypedDeclaration = true
@@ -67,6 +68,9 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "database.read" {
 			hasDatabaseRead = len(item.EvidenceIDs) > 0
+		}
+		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "api.route" {
+			hasRoute = item.Attributes["codepolicy"]["method"] == "GET" && item.Attributes["codepolicy"]["path"] == "/health"
 		}
 	}
 	for _, edge := range system.Edges {
@@ -88,8 +92,8 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 			hasUnknownCallFact = true
 		}
 	}
-	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead || !hasSafeDestination {
-		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t network operation=%t log operation=%t database read=%t safe destination=%t", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination)
+	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead || !hasSafeDestination || !hasRoute {
+		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t unknown call=%t network operation=%t log operation=%t database read=%t safe destination=%t route=%t", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasRoute)
 	}
 	coverage := map[string]string{}
 	for _, item := range system.Coverage {
@@ -97,6 +101,9 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	}
 	if coverage["call_graph"] != "partial" || coverage["control_flow"] != "complete" || coverage["data_flow"] != "partial" {
 		t.Fatalf("call/control/data-flow coverage = %s/%s/%s", coverage["call_graph"], coverage["control_flow"], coverage["data_flow"])
+	}
+	if coverage["api_contracts"] != "partial" {
+		t.Fatalf("api_contracts coverage = %s", coverage["api_contracts"])
 	}
 	first, err := model.CanonicalJSON(system)
 	if err != nil {

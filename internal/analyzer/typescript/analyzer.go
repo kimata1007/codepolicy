@@ -150,6 +150,8 @@ type SemanticOperation struct {
 	DestinationResolution string `json:"destination_resolution"`
 	RequestMethod         string `json:"request_method"`
 	RequestResolution     string `json:"request_resolution"`
+	RequestPath           string `json:"request_path"`
+	Handler               string `json:"handler"`
 	DurationNanos         int64  `json:"duration_ns"`
 	DurationResolution    string `json:"duration_resolution"`
 	File                  string `json:"file"`
