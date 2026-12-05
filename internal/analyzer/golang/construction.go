@@ -2,7 +2,6 @@ package golang
 
 import (
 	"go/ast"
-	"go/token"
 	"go/types"
 	"sort"
 )
@@ -77,7 +76,7 @@ func (v *objectConstructionVisitor) Visit(node ast.Node) ast.Visitor {
 	case *ast.FuncLit:
 		return &objectConstructionVisitor{analysis: v.analysis, pkg: v.pkg, caller: v.caller, creator: v.creator, result: v.result}
 	case *ast.CompositeLit:
-		v.add(node, node.Type, "literal", "", true)
+		v.add(node, node.Type, "literal", "")
 	case *ast.CallExpr:
 		if v.addCall(node) {
 			return v
@@ -90,7 +89,7 @@ func (v *objectConstructionVisitor) addCall(call *ast.CallExpr) bool {
 	calledObject := callObject(v.pkg.typeInfo, call.Fun)
 	if builtin, ok := calledObject.(*types.Builtin); ok && builtin.Name() == "new" {
 		if len(call.Args) == 1 {
-			v.add(call, call.Args[0], "new", "", true)
+			v.add(call, call.Args[0], "new", "")
 		}
 		return true
 	}
@@ -105,20 +104,15 @@ func (v *objectConstructionVisitor) addCall(call *ast.CallExpr) bool {
 		target = function.FullName()
 		resolution = "exact"
 	} else if _, isType := calledObject.(*types.TypeName); isType {
-		v.add(call, call.Fun, "conversion", "", true)
+		v.add(call, call.Fun, "conversion", "")
 		return true
 	}
 	v.addNamed(call, named, "domain.object.factory_call", "factory_call", target, resolution)
 	return true
 }
 
-func (v *objectConstructionVisitor) add(node ast.Node, typeExpression ast.Expr, kind, target string, direct bool) {
-	var valueType types.Type
-	if direct {
-		valueType = v.pkg.typeInfo.TypeOf(typeExpression)
-	} else {
-		valueType = v.pkg.typeInfo.TypeOf(node)
-	}
+func (v *objectConstructionVisitor) add(node ast.Node, typeExpression ast.Expr, kind, target string) {
+	valueType := v.pkg.typeInfo.TypeOf(typeExpression)
 	named, ok := namedStructType(valueType)
 	if !ok {
 		return
