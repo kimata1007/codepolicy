@@ -384,7 +384,7 @@ func TestDATA07FromGoSource(t *testing.T) {
 				}
 				for _, edge := range system.Edges {
 					if edge.Kind == "calls" {
-						t.Logf("call edge from=%s to=%s certainty=%s", edge.From, edge.To, edge.Certainty)
+						t.Logf("call edge from=%s to=%s certainty=%s target=%#v", edge.From, edge.To, edge.Certainty, system.Nodes[edge.To])
 					}
 				}
 				for id, node := range system.Nodes {
