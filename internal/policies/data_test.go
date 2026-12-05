@@ -291,7 +291,7 @@ func TestDATA06FromGoSource(t *testing.T) {
 		t.Fatalf("compile DATA-06: %v", err)
 	}
 	tests := []struct {
-		name, source, imports, want string
+		name, source, imports, want        string
 		access, allowed, classifyComponent bool
 	}{
 		{name: "function without sensitive data access passes", source: "func Read() {}", want: evaluator.StatusPass},
