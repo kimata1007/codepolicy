@@ -11,3 +11,7 @@ DATA-02 classifies functions receiving passwords or tokens with `credential_inpu
 
 
 DATA-03 classifies functions that handle sensitive data and make external requests with `sensitive_external_input: "true"`. The first Go slice detects direct input use as an HTTP request URL. Request bodies and other transformed or indirect payloads are not yet proven and remain UNKNOWN where a request is recognized.
+
+| DATA-04 | Classified personal data written directly to a Go HTTP response body is FAIL; a response body without a direct-flow proof is UNKNOWN. |
+
+DATA-04 classifies response handlers with `personal_data_input: "true"`. The Go slice recognizes `http.ResponseWriter.Write` and `http.Error` response bodies. Direct parameter writes are FAIL; transformed or indirect values remain UNKNOWN because masking is not proven. A handler with no recognized body response passes this policy within the declared analysis scope.

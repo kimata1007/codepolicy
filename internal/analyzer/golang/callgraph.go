@@ -53,6 +53,7 @@ type Call struct {
 	DurationResolution      string
 	ResponseStatus          int64
 	ResponseResolution      string
+	ResponseBodyResolution  string
 	SSAOperationID          string
 }
 
@@ -182,6 +183,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if item.Target != "" {
 						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
 					}
+					item.ResponseBodyResolution = resolveHTTPResponseBody(pkg.typeInfo, call)
 					result.Calls = append(result.Calls, item)
 					return true
 				})
@@ -437,6 +439,21 @@ func resolveContextTimeout(info *types.Info, call *ast.CallExpr, target string) 
 		return 0, "unknown"
 	}
 	return nanos, "exact"
+}
+
+func resolveHTTPResponseBody(info *types.Info, call *ast.CallExpr) string {
+	if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if selection := info.Selections[selector]; selection != nil &&
+			selection.Obj().Name() == "Write" && interfaceName(selection.Recv()) == "ResponseWriter" {
+			return "exact"
+		}
+	}
+	object := calledObject(info, call.Fun)
+	function, ok := object.(*types.Func)
+	if !ok || function.Pkg() == nil || function.Pkg().Path() != "net/http" || function.Name() != "Error" {
+		return ""
+	}
+	return "exact"
 }
 
 func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {
