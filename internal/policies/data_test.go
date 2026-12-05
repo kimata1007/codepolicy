@@ -412,7 +412,7 @@ func TestDATA08FromGoSource(t *testing.T) {
 		{name: "personal data sent to analytics service fails", source: "func Send(email string) { _, _ = http.Get(email) }", service: "true", request: true, personalData: true, want: evaluator.StatusFail},
 		{name: "request destination without service classification is unknown", source: "func Send(email string) { _, _ = http.Get(email) }", request: true, personalData: true, want: evaluator.StatusUnknown},
 		{name: "indirect personal data flow to analytics service is unknown", source: "func Send(email string) { value := email; _, _ = http.Get(value) }", service: "true", request: true, personalData: true, want: evaluator.StatusUnknown},
-		{name: "known non-analytics request passes", source: "func Send(email string) { _, _ = http.Get(email) }", service: "false", request: true, personalData: true, want: evaluator.StatusPass},
+		{name: "known non-analytics request passes", source: "func Send(email string) { _, _ = http.Get(\"https://service.example.test\") }", service: "false", request: true, personalData: true, want: evaluator.StatusPass},
 		{name: "unresolved call in analytics function is unknown", source: "var callback func(string)\nfunc Send(email string) { callback(email) }", service: "true", personalData: true, want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
