@@ -232,7 +232,9 @@ successful_validation_dominates(writer_id, methods, store_operation) if {
 	branch.kind == "flows_to"
 	branch.from == if_block.id
 	branch_kind := object.get(object.get(branch.attributes, "go", {}), "control_flow_kind", "")
-	successful_branch_pairs[[condition, branch_kind]]
+	some pair in successful_branch_pairs
+	pair[0] == condition
+	pair[1] == branch_kind
 	some dominates in input.edges
 	dominates.kind == "control_flow_dominates"
 	dominates.from == branch.to
