@@ -857,9 +857,39 @@ func TestSEC11FromGoSource(t *testing.T) {
 		name, body, want    string
 		classifyTenantCheck bool
 	}{
-		{name: "same tenant parameter is checked and used in database query", body: "func CheckTenant(tenantID string) error { return nil }\nfunc FindAccount(ctx context.Context, db *sql.DB, tenantID string) error { if err := CheckTenant(tenantID); err != nil { return err }; _, err := db.QueryContext(ctx, \"SELECT id FROM accounts WHERE tenant_id = ?\", tenantID); return err }", classifyTenantCheck: true, want: evaluator.StatusPass},
-		{name: "tenant-scoped database access has no check", body: "func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error { _, err := db.QueryContext(ctx, \"SELECT id FROM accounts WHERE tenant_id = ?\", tenantID); return err }", want: evaluator.StatusFail},
-		{name: "unclassified tenant check is unknown", body: "func CheckTenant(tenantID string) error { return nil }\nfunc FindAccount(ctx context.Context, db *sql.DB, tenantID string) error { if err := CheckTenant(tenantID); err != nil { return err }; _, err := db.QueryContext(ctx, \"SELECT id FROM accounts WHERE tenant_id = ?\", tenantID); return err }", want: evaluator.StatusUnknown},
+		{
+			name: "same tenant parameter is checked and used in database query",
+			body: `func CheckTenant(tenantID string) error { return nil }
+func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error {
+	if err := CheckTenant(tenantID); err != nil {
+		return err
+	}
+	_, err := db.QueryContext(ctx, "SELECT id FROM accounts WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			classifyTenantCheck: true,
+			want:                evaluator.StatusPass,
+		},
+		{
+			name: "tenant-scoped database access has no check",
+			body: `func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error {
+	_, err := db.QueryContext(ctx, "SELECT id FROM accounts WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unclassified tenant check is unknown",
+			body: `func CheckTenant(tenantID string) error { return nil }
+func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error {
+	if err := CheckTenant(tenantID); err != nil {
+		return err
+	}
+	_, err := db.QueryContext(ctx, "SELECT id FROM accounts WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -880,17 +910,7 @@ func TestSEC11FromGoSource(t *testing.T) {
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				var debugEdges []map[string]any
-				for _, edge := range system.Edges {
-					if edge.Kind == "calls" || edge.Attributes["go"]["data_flow_kind"] == "direct_call_argument" {
-						debugEdges = append(debugEdges, map[string]any{
-							"kind": edge.Kind, "from": system.Nodes[edge.From].Name, "from_id": edge.From,
-							"to": system.Nodes[edge.To].Name, "to_id": edge.To, "attributes": edge.Attributes,
-						})
-					}
-				}
-				debug, _ := json.Marshal(debugEdges)
-				t.Fatalf("SEC-11 from source = %s, want %s; result: %#v; edges: %s", result.Status, test.want, result, debug)
+				t.Fatalf("SEC-11 from source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 			assertSecurityResultEvidence(t, result)
 		})
