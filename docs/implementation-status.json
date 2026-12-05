@@ -331,7 +331,7 @@
     },
     {
       "id": "I20",
-      "status": "in_progress",
+      "status": "review_waiting",
       "branch": "codex/i20-typescript-loader-analysis",
       "pull_request": 129,
       "stacked_pull_requests": [
