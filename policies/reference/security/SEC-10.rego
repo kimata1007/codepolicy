@@ -31,10 +31,13 @@ unknowns := [finding |
 ]
 
 has_direct_parameter_flow(operation_id) if {
+	operation := input.nodes[operation_id]
+	ssa_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
 	some edge in input.edges
 	edge.kind == "flows_to"
-	edge.to == operation_id
 	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "direct_call_argument"
+	call_block := input.nodes[edge.to]
+	call_block.name == ssa_id
 	value := input.nodes[edge.from]
 	object.get(object.get(value.attributes, "go", {}), "value_kind", "") == "parameter"
 }
