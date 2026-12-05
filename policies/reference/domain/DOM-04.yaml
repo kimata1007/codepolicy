@@ -12,6 +12,3 @@ requires:
   - feature: control_flow
     scope: repository
     coverage: complete
-  - feature: data_flow
-    scope: repository
-    coverage: complete
