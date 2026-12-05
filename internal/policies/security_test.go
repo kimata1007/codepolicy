@@ -469,16 +469,21 @@ func Update(input string, db *sql.DB, ctx context.Context) error {
 
 func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
 	t.Helper()
-	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
-	if err != nil {
-		t.Fatal(err)
+	arguments := []string{"analyze"}
+	if declarations != nil {
+		config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
+		if err != nil {
+			t.Fatal(err)
+		}
+		configPath := filepath.Join(root, "classifications.json")
+		if err := os.WriteFile(configPath, config, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		arguments = append(arguments, "--classifications", configPath)
 	}
-	configPath := filepath.Join(root, "classifications.json")
-	if err := os.WriteFile(configPath, config, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	arguments = append(arguments, root)
 	var stdout, stderr bytes.Buffer
-	if code := cli.Run(context.Background(), []string{"analyze", "--classifications", configPath, root}, &stdout, &stderr); code != 0 {
+	if code := cli.Run(context.Background(), arguments, &stdout, &stderr); code != 0 {
 		t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
 	}
 	system, err := model.DecodeJSON(stdout.Bytes())
@@ -615,7 +620,7 @@ func TestSEC06FromGoSource(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "internal/updates/updates.go", "package updates\nimport \"crypto/tls\"\n"+test.body+"\n")
-			system := analyzeSecuritySource(t, root, []map[string]any{})
+			system := analyzeSecuritySource(t, root, nil)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("SEC-06 from source = %s, want %s; result: %#v", result.Status, test.want, result)
