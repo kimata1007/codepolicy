@@ -1,11 +1,403 @@
-<standard input>:9:61: illegal character U+005C '\'
-<standard input>:9:63: illegal character U+005C '\'
-<standard input>:9:131: illegal character U+005C '\'
-<standard input>:9:133: illegal character U+005C '\'
-<standard input>:19:2: missing import path
-<standard input>:20:40: expected ';', found ','
-<standard input>:21:2: expected declaration, found '}'
-<standard input>:23:2: expected declaration, found 'for'
-<standard input>:87:2: expected declaration, found 'for'
-<standard input>:137:2: expected declaration, found 'for'
-<standard input>:187:2: expected declaration, found 'for'
+package policies
+
+import (
+	"context"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/analyzer/golang"
+	"github.com/kimata1007/codepolicy/internal/evaluator"
+	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
+	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/open-policy-agent/opa/v1/rego"
+)
+
+func TestDATA01FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-01" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-01 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-01: %v", err)
+	}
+	tests := []struct {
+		name, body, want string
+		logsPersonalData bool
+	}{
+		{
+			name: "personal data is not logged",
+			body: "func Handle(email string) { _ = email }",
+			want: evaluator.StatusPass,
+		},
+		{
+			name:             "personal data parameter is logged directly",
+			body:             "func Handle(email string) { slog.Info(\"contact\", \"email\", email) }",
+			logsPersonalData: true,
+			want:             evaluator.StatusFail,
+		},
+		{
+			name:             "aliased personal data logging is unknown",
+			body:             "func Handle(email string) { value := email; slog.Info(\"contact\", \"email\", value) }",
+			logsPersonalData: true,
+			want:             evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.logsPersonalData {
+				imports = "import \"log/slog\"\n"
+			}
+			writeReferenceSource(t, root, "internal/contacts/contacts.go", "package contacts\n"+imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/contacts/contacts.go"},
+				"values":   map[string]string{"personal_data_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			if test.redis {
+				repository, err := goloader.Load(goloader.Options{Root: root})
+				if err != nil {
+					t.Fatal(err)
+				}
+				analysis, err := golang.Analyze(root, repository.Packages)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, call := range golang.BuildCallGraph(analysis).Calls {
+					if call.File == "internal/cache/cache.go" {
+						t.Logf("DATA07 source call: %#v", call)
+					}
+				}
+			}
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDATA02FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-02" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-02 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-02: %v", err)
+	}
+	tests := []struct {
+		name, body, want string
+		logsCredential   bool
+	}{
+		{name: "credential input is not logged", body: "func Handle(token string) { _ = token }", want: evaluator.StatusPass},
+		{name: "credential parameter is logged directly", body: "func Handle(token string) { slog.Info(\"request\", \"token\", token) }", logsCredential: true, want: evaluator.StatusFail},
+		{name: "aliased credential logging is unknown", body: "func Handle(token string) { value := token; slog.Info(\"request\", \"token\", value) }", logsCredential: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.logsCredential {
+				imports = "import \"log/slog\"\n"
+			}
+			writeReferenceSource(t, root, "internal/auth/auth.go", "package auth\n"+imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/auth/auth.go"},
+				"values":   map[string]string{"credential_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-02 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDATA03FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-03 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-03: %v", err)
+	}
+	tests := []struct {
+		name, body, want string
+		sendsData        bool
+	}{
+		{name: "sensitive input is not sent", body: "func Send(data string) { _ = data }", want: evaluator.StatusPass},
+		{name: "sensitive parameter is sent as request URL", body: "func Send(data string) { _, _ = http.Get(data) }", sendsData: true, want: evaluator.StatusFail},
+		{name: "transformed external request target is unknown", body: "func Send(data string) { url := \"https://service.example.test/\" + data; _, _ = http.Get(url) }", sendsData: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.sendsData {
+				imports = "import \"net/http\"\n"
+			}
+			writeReferenceSource(t, root, "internal/export/export.go", "package export\n"+imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/export/export.go"},
+				"values":   map[string]string{"sensitive_external_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-03 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDATA04FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-04" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-04 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-04: %v", err)
+	}
+	tests := []struct {
+		name, body, want, imports string
+	}{
+		{name: "no API response", body: "func Handle(data []byte) { _ = data }", want: evaluator.StatusPass},
+		{name: "personal data written to response", body: "func Handle(w http.ResponseWriter, data []byte) { _, _ = w.Write(data) }", imports: "import \"net/http\"\n", want: evaluator.StatusFail},
+		{name: "personal data written through http.Error", body: "func Handle(w http.ResponseWriter, data string) { http.Error(w, data, http.StatusBadRequest) }", imports: "import \"net/http\"\n", want: evaluator.StatusFail},
+		{name: "personal data written with io.WriteString", body: "func Handle(w http.ResponseWriter, data string) { _, _ = io.WriteString(w, data) }", imports: "import (\"net/http\"; \"io\")\n", want: evaluator.StatusFail},
+		{name: "JSON encoder response is not proven", body: "func Handle(w http.ResponseWriter, data []byte) { _ = json.NewEncoder(w).Encode(data) }", imports: "import (\"net/http\"; \"encoding/json\")\n", want: evaluator.StatusUnknown},
+		{name: "masked response flow is not proven", body: "func mask(value string) string { return \"***\" }\nfunc Handle(w http.ResponseWriter, data string) { _, _ = w.Write([]byte(mask(data))) }", imports: "import \"net/http\"\n", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/contacts/contacts.go", "package contacts\n"+test.imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/contacts/contacts.go"},
+				"values":   map[string]string{"personal_data_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-04 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDATA05FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-05 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-05: %v", err)
+	}
+	tests := []struct {
+		name, source, imports, want string
+		stores                      bool
+	}{
+		{name: "sensitive data is not stored", source: "func Store(data []byte) { _ = data }", want: evaluator.StatusPass},
+		{name: "plaintext is stored directly", source: "func Store(data []byte) error { return os.WriteFile(\"data.bin\", data, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusFail},
+		{name: "classified value is encrypted with AEAD before storage", source: "func Store(aead cipher.AEAD, nonce, data []byte) error {\n encrypted := aead.Seal(nil, nonce, data, nil)\n return os.WriteFile(\"data.bin\", encrypted, 0600)\n}", imports: "import (\"crypto/cipher\"; \"os\")\n", stores: true, want: evaluator.StatusPass},
+		{name: "transformed value storage is not proven", source: "func Store(data []byte) error { transformed := append([]byte(nil), data...); return os.WriteFile(\"data.bin\", transformed, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/storage/storage.go", "package storage\n"+test.imports+test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Store", "path": "internal/storage/storage.go"},
+				"values":   map[string]string{"sensitive_storage_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-05 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDATA06FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-06 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-06: %v", err)
+	}
+	tests := []struct {
+		name, source, imports, want        string
+		access, allowed, classifyComponent bool
+	}{
+		{name: "function without sensitive data access passes", source: "func Read() {}", want: evaluator.StatusPass},
+		{name: "sensitive access is inside an allowed component", source: "func Read(path string) ([]byte, error) { return os.ReadFile(path) }", imports: "import \"os\"\n", access: true, allowed: true, classifyComponent: true, want: evaluator.StatusPass},
+		{name: "sensitive access in a disallowed component fails", source: "func Read(path string) ([]byte, error) { return os.ReadFile(path) }", imports: "import \"os\"\n", access: true, classifyComponent: true, want: evaluator.StatusFail},
+		{name: "unclassified component access is unknown", source: "func Read(path string) ([]byte, error) { return os.ReadFile(path) }", imports: "import \"os\"\n", access: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/finance/storage.go", "package finance\n"+test.imports+test.source+"\n")
+			accessValue := "false"
+			if test.access {
+				accessValue = "true"
+			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Read", "path": "internal/finance/storage.go"},
+				"values":   map[string]string{"sensitive_data_access": accessValue},
+			}}
+			if test.classifyComponent {
+				allowed := "false"
+				if test.allowed {
+					allowed = "true"
+				}
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "package", "name": "example.test/app/internal/finance"},
+					"values":   map[string]string{"component": "finance", "sensitive_data_access_allowed": allowed},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-06 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDATA07FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-07" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-07 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-07: %v", err)
+	}
+	tests := []struct {
+		name, source, want string
+		redis              bool
+	}{
+		{name: "function without cache storage passes", source: "func Store(data []byte) { _ = data }", want: evaluator.StatusPass},
+		{name: "sensitive data stored in Redis fails", source: "func Store(ctx context.Context, client *redis.Client, data []byte) { client.Set(ctx, \"key\", data, 0) }", redis: true, want: evaluator.StatusFail},
+		{name: "unresolved cache helper is unknown", source: "var cachePut func([]byte)\nfunc Store(data []byte) { cachePut(data) }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			goMod := "module example.test/app\n\ngo 1.23\n"
+			imports := ""
+			if test.redis {
+				goMod = "module github.com/redis/go-redis/v9\n\ngo 1.23\n"
+				writeReferenceSource(t, root, "client.go", "package redis\nimport (\"context\"; \"time\")\ntype Client struct{}\ntype StatusCmd struct{}\nfunc (*Client) Set(context.Context, string, any, time.Duration) *StatusCmd { return &StatusCmd{} }\n")
+				imports = "import (\"context\"; \"github.com/redis/go-redis/v9\")\n"
+			}
+			writeReferenceSource(t, root, "go.mod", goMod)
+			writeReferenceSource(t, root, "internal/cache/cache.go", "package cache\n"+imports+test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Store", "path": "internal/cache/cache.go"},
+				"values":   map[string]string{"sensitive_cache_data": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-07 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
