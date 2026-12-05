@@ -63,7 +63,7 @@ unguarded_validation := [finding |
 	finding := {"message": "state update is reachable without a successful validation guard", "subject": field.id, "related": [state.id, writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unknowns := array.concat(missing_validation_configuration, array.concat(unguarded_validation, array.concat(missing_store_operation, unresolved_writers)))
+unknowns := array.concat(missing_validation_configuration, array.concat(unrecognized_validation_guard, array.concat(missing_store_operation, unresolved_writers)))
 
 missing_validation_configuration := [finding |
 	some edge in input.edges
@@ -84,7 +84,7 @@ missing_validation_configuration := [finding |
 	finding := {"message": "domain state validation methods are not configured", "subject": field.id, "related": [state.id], "reason": "declare domain_state_validation_methods on the type", "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unguarded_validation := [finding |
+unrecognized_validation_guard := [finding |
 	some edge in input.edges
 	edge.kind == "flows_to"
 	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "field.store"
