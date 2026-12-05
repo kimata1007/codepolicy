@@ -60,7 +60,7 @@ has_proven_encryption_flow(storage_operation) if {
 	encryption_call := input.nodes[definition.from]
 	some encryption_fact in input.facts
 	encryption_fact.kind == "data.encrypt"
-	encryption_fact.subject == encryption_call.id
-	object.get(object.get(encryption_call.attributes, "codepolicy", {}), "ssa_operation_id", "") == encryption_call.name
-	has_direct_parameter_flow(encryption_call)
+	encryption_operation := input.nodes[encryption_fact.subject]
+	object.get(object.get(encryption_operation.attributes, "codepolicy", {}), "ssa_operation_id", "") == encryption_call.name
+	has_direct_parameter_flow(encryption_operation)
 }
