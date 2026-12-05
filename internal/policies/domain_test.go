@@ -249,7 +249,7 @@ func TestDOM04FromGoSource(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "internal/payment/service.go", test.source)
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "method", "name": "Charge", "path": "internal/payment/service.go"},
