@@ -45,6 +45,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 	documents := 0
 	discovered := false
 	partial := false
+	coverageEvidenceIDs := []string{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -71,7 +72,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 		if info.Size() > maxDocumentBytes {
 			if namedOpenAPI {
 				partial = true
-				addDiagnostic(&result, root, path, "openapi_document_too_large", "OpenAPI document exceeds the supported size limit")
+				coverageEvidenceIDs = append(coverageEvidenceIDs, addDiagnostic(&result, root, path, "openapi_document_too_large", "OpenAPI document exceeds the supported size limit"))
 			}
 			return nil
 		}
@@ -89,26 +90,26 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 				return nil
 			}
 			partial = true
-			addDiagnostic(&result, root, path, "openapi_document_invalid", "OpenAPI document could not be parsed")
+			coverageEvidenceIDs = append(coverageEvidenceIDs, addDiagnostic(&result, root, path, "openapi_document_invalid", "OpenAPI document could not be parsed"))
 			return nil
 		}
 		if !isOpenAPIDocument(raw) {
 			if namedOpenAPI {
 				partial = true
-				addDiagnostic(&result, root, path, "openapi_document_invalid", "OpenAPI document is missing a supported version field")
+				coverageEvidenceIDs = append(coverageEvidenceIDs, addDiagnostic(&result, root, path, "openapi_document_invalid", "OpenAPI document is missing a supported version field"))
 			}
 			return nil
 		}
 		documents++
 		if documents > maxDocuments {
 			partial = true
-			addDiagnostic(&result, root, path, "openapi_document_limit", "OpenAPI document count exceeds the supported limit")
+			coverageEvidenceIDs = append(coverageEvidenceIDs, addDiagnostic(&result, root, path, "openapi_document_limit", "OpenAPI document count exceeds the supported limit"))
 			return filepath.SkipAll
 		}
 		specOperations, err := extractOperations(raw, filepath.ToSlash(relativePath(root, path)))
 		if err != nil {
 			partial = true
-			addDiagnostic(&result, root, path, "openapi_paths_invalid", "OpenAPI paths could not be interpreted")
+			coverageEvidenceIDs = append(coverageEvidenceIDs, addDiagnostic(&result, root, path, "openapi_paths_invalid", "OpenAPI paths could not be interpreted"))
 			return nil
 		}
 		for _, item := range specOperations {
@@ -128,7 +129,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 	}
 	result.Coverage = append(result.Coverage, model.Coverage{
 		Feature: "api_contracts", Scope: "repository", Status: status,
-		ReasonCode: "openapi_contract_scan", Reason: reason,
+		ReasonCode: "openapi_contract_scan", Reason: reason, EvidenceIDs: coverageEvidenceIDs,
 	})
 	result.Normalize()
 	if err := result.Validate(); err != nil {
@@ -353,7 +354,7 @@ func addOperation(result *model.Model, item operation) {
 	})
 }
 
-func addDiagnostic(result *model.Model, root, source, code, message string) {
+func addDiagnostic(result *model.Model, root, source, code, message string) string {
 	relative := relativePath(root, source)
 	location := &model.Location{Path: filepath.ToSlash(relative), StartLine: 1, StartColumn: 1}
 	evidenceID, _ := model.StableID("evidence", "source.api_contract", "openapi.loader", relative, code)
@@ -363,6 +364,7 @@ func addDiagnostic(result *model.Model, root, source, code, message string) {
 		ID: id, Severity: "warning", Code: code, Message: message,
 		Feature: "api_contracts", Scope: "repository", EvidenceIDs: []string{evidenceID},
 	})
+	return evidenceID
 }
 
 func relativePath(root, path string) string {
