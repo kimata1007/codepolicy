@@ -137,3 +137,10 @@ call-graph edge. This is an owner assertion about the validator's behavior; the
 current rule does not prove that the decoded body is passed to it or that every
 field is checked. Unclassified local helper calls and indirect validator calls
 remain UNKNOWN.
+
+
+For API-06, classify deprecated functions with `deprecated_api: "true"`.
+The policy reports exact source calls to those functions and requires complete
+call-graph coverage. Possible dispatch, unresolved calls, and incomplete
+coverage remain UNKNOWN. The analyzer does not infer language-specific
+deprecation documentation annotations.
