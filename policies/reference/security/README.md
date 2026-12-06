@@ -9,6 +9,7 @@ This directory contains the security reference policies from I18 as they are imp
 | SEC-03 | A protected function must authorize before its direct call to a function that performs a data update. |
 | SEC-04 | An administrator operation must have a dominating check classified for its declared permission. |
 | SEC-05 | Classified external input that reaches a database update must pass through a dominating fail-closed validator. |
+| SEC-10 | Classified untrusted input must not flow directly into an OS command argument. |
 
 Classify protected handler functions with `authentication_required: "true"`
 and authentication functions with `security_role: "authentication"`. Exact
@@ -42,3 +43,12 @@ branch must return before the update and the nil branch must reach the update;
 an unchecked result produces UNKNOWN. TypeScript source evaluation proves PASS when a classified synchronous `void` call or an awaited `Promise<void>` authorization call dominates the update in the modeled control-flow graph. A control-flow path that reaches the update without the authorization call is reported as FAIL when control-flow coverage is complete. If the path cannot be resolved, the result remains UNKNOWN. TypeScript does not yet prove error-returning authorization result guards; those cases remain UNKNOWN.
 
 SEC-03 follows direct caller-to-writer paths across files. A writer reached through multiple unclassified call levels is UNKNOWN until the interprocedural path can be proven. Both Go and TypeScript source fixtures cover authorized, bypass, and unclassified-check cases.
+
+
+For SEC-10, classify a function with `untrusted_input: "true"`. A direct
+parameter-to-command argument flow is FAIL. If the source reaches a command
+through an alias or transformation that is not proven by the current data-flow
+model, the result is UNKNOWN. Go supports `os/exec.Command` and
+`CommandContext`; TypeScript support covers resolved `node:child_process`
+and `child_process` calls. The analysis does not establish shell escaping or
+command safety for arbitrary library wrappers.
