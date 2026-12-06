@@ -148,10 +148,12 @@ function main() {
           const position = source.getLineAndCharacterOfPosition(node.getStart(source));
           const name = isConstructor ? `${node.parent.name ? node.parent.name.text : "class"}.constructor` : node.name.text;
           const id = `${sourcePath}:${node.getStart(source)}:${kind}:${name}`;
+          const literalStringInitializer = kind === "variable" && node.initializer && ts.isStringLiteralLike(node.initializer);
+          if (literalStringInitializer) type = "string";
           const modifierTarget = (kind === "variable" || callableVariable) ? node.parent.parent : node;
           const modifiers = isConstructor ? [] : (ts.canHaveModifiers(modifierTarget) ? ts.getModifiers(modifierTarget) || [] : []);
           declarations.push({ id, name, kind, file: sourcePath, line: position.line + 1, column: position.character + 1, type, exported: modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) || !!(symbol && (symbol.getFlags() & ts.SymbolFlags.ExportValue)) });
-          if (kind === "variable" && node.initializer && ts.isStringLiteralLike(node.initializer)) {
+          if (literalStringInitializer) {
             const literalPosition = source.getLineAndCharacterOfPosition(node.initializer.getStart(source));
             credentialLiterals.push({
               declaration: id, name, file: sourcePath,
