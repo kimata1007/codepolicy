@@ -112,10 +112,14 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.credential_literal", literal.File, literal.Line, literal.Column)
 		id, _ := model.StableID("fact", "security.credential_literal", subject, source)
 		result.Facts = append(result.Facts, model.Fact{
-			ID: id, Kind: "security.credential_literal", Subject: subject,
-			Related: []string{}, Provenance: "extracted", Certainty: "exact",
+			ID:          id,
+			Kind:        "security.credential_literal",
+			Subject:     subject,
+			Related:     []string{},
+			Provenance:  "extracted",
+			Certainty:   "exact",
 			EvidenceIDs: []string{evidence},
-			Attributes: map[string]map[string]any{"codepolicy": {"literal_kind": "string"}},
+			Attributes:  map[string]map[string]any{"codepolicy": {"literal_kind": "string"}},
 		})
 	}
 	for _, dependency := range analysis.Dependencies {
