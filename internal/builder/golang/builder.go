@@ -423,8 +423,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				schema.responseResolution = call.ResponseSchemaResolution
 			}
 			schema.responseEvidence = append(schema.responseEvidence, addEvidence("source.api_response_schema", "go.encoding_json", call.File, call.Line, call.Column))
-			schema.responseFormat = "application/json"
-			schema.responseFormatResolution = "exact"
+			if schema.responseFormatResolution != "unsupported" {
+				schema.responseFormat = "application/json"
+				schema.responseFormatResolution = "exact"
+			}
 			handlerSchemas[call.Caller] = schema
 		}
 		if call.ResponseBodyResolution != "" && call.ResponseSchemaResolution == "" {
