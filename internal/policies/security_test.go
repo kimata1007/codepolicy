@@ -1149,10 +1149,8 @@ export async function ReadTenant(client: Client, tenantId: string): Promise<void
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
-			writeReferenceSource(t, root, "src/pg.d.ts", `declare module "pg" {
-  export class Client {
-    query(sql: string, values?: unknown[]): Promise<void>;
-  }
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export class Client {
+  query(sql: string, values?: unknown[]): Promise<void>;
 }`)
 			writeReferenceSource(t, root, "src/tenant.ts", "import { Client } from \"pg\";\n"+test.body)
 			declarations := []map[string]any{{
