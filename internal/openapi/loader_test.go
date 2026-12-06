@@ -37,7 +37,7 @@ paths:
                 type: object
 `)
 
-	got, found, err := Load(root, model.Metadata{})
+	got, found, err := Load(root, testMetadata())
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -106,6 +106,15 @@ paths: {}
 	}
 	if found {
 		t.Fatalf("Load() found = true, model = %#v", got)
+	}
+}
+
+func testMetadata() model.Metadata {
+	return model.Metadata{
+		Generator:          model.Generator{Name: "test", Version: "1"},
+		Repository:         model.Repository{Root: "."},
+		Languages:          []string{"openapi"},
+		AnalysisConditions: map[string]any{},
 	}
 }
 
