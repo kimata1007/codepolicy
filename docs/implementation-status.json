@@ -1423,22 +1423,23 @@
     },
     {
       "id": "API-08",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       },
-      "branch": "codex/i18-api08-required-interface"
+      "branch": "codex/i18-api08-required-interface",
+      "pull_request": 165
     },
     {
       "id": "OBS-01",
