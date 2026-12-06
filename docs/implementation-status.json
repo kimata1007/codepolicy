@@ -166,7 +166,12 @@
     },
     {
       "id": "I18",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i18-sec03-interprocedural-auth",
+      "pull_request": 147,
+      "stacked_pull_requests": [
+        147
+      ]
     },
     {
       "id": "I19",
@@ -230,10 +235,11 @@
         143,
         144,
         145,
-        146
+        146,
+        147
       ],
-      "branch": "codex/i23-sec02-bypass-paths",
-      "pull_request": 146
+      "branch": "codex/i18-sec03-interprocedural-auth",
+      "pull_request": 147
     },
     {
       "id": "I24",
@@ -773,7 +779,7 @@
     },
     {
       "id": "SEC-03",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
