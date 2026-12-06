@@ -40,7 +40,9 @@ unmatched_contracts := [finding |
 	finding := {"message": "OpenAPI endpoint implementation cannot be proven", "subject": contract.id, "reason": "the repository route catalog may not cover the framework or source file", "evidence": fact.evidence_ids}
 ]
 
-schema_contracts := [finding |
+schema_contracts := array.concat(request_schema_unknowns, response_schema_unknowns)
+
+request_schema_unknowns := [finding |
 	some fact in input.facts
 	fact.kind == "api.contract"
 	contract := input.nodes[fact.subject]
@@ -52,7 +54,7 @@ schema_contracts := [finding |
 	finding := {"message": "request schema consistency cannot be proven for this route", "subject": contract.id, "reason": "the current source analyzers do not expose a comparable handler request schema", "evidence": fact.evidence_ids}
 ]
 
-schema_contracts := [finding |
+response_schema_unknowns := [finding |
 	some fact in input.facts
 	fact.kind == "api.contract"
 	contract := input.nodes[fact.subject]
