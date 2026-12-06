@@ -653,12 +653,12 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
-			writeReferenceSource(t, root, "node_modules/@prisma/client/index.d.ts", `export declare class PrismaClient { user: { update(args: unknown): Promise<void> }; }`)
-			writeReferenceSource(t, root, "src/policy.ts", `import type { PrismaClient } from "@prisma/client";
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string): Promise<unknown>;`)
+			writeReferenceSource(t, root, "src/policy.ts", `import { query } from "pg";
 function ensureAllowed(): void {}
-export async function updateRecord(db: PrismaClient): Promise<void> {
+export async function updateRecord(): Promise<void> {
   `+test.precedingCall+`
-  await db.user.update({});
+  await query("UPDATE records SET value = 1");
 }`)
 			declarations := []map[string]any{
 				{"selector": map[string]string{"kind": "function", "name": "updateRecord"}, "values": map[string]string{"authorization_required": "true"}},
