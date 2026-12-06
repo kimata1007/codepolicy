@@ -1048,10 +1048,10 @@ func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root strin
 func sec05ModelFlowDebug(system model.Model) string {
 	type summary struct {
 		ClassifiedFunctions []model.Node
-		FunctionParameters []model.Node
-		InputFlows         []model.Edge
-		Calls              []model.Edge
-		DatabaseWrites     []model.Fact
+		FunctionParameters  []model.Node
+		InputFlows          []model.Edge
+		Calls               []model.Edge
+		DatabaseWrites      []model.Fact
 	}
 	out := summary{}
 	for _, node := range system.Nodes {
