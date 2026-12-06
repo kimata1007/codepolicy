@@ -16,7 +16,7 @@ violations := [finding |
 	data_flow_reaches(source.id, write.subject)
 	not has_validating_call(handler, source, write.subject)
 	not has_uncertain_validation_candidate(handler, source, write.subject)
-	not call_graph_incomplete
+	not call_graph_incomplete_for(handler)
 	finding := {"message": "external input reaches a database update without a dominating fail-closed validation call", "subject": write.subject, "related": [handler.id, source.id], "evidence": write.evidence_ids}
 ]
 
@@ -38,7 +38,7 @@ incomplete_analysis := [finding |
 	some write in input.facts
 	write.kind == "database.write"
 	containing_function(write.subject).id == handler.id
-	call_graph_incomplete
+	call_graph_incomplete_for(handler)
 	finding := {"message": "input validation cannot be established with incomplete call or control-flow analysis", "reason": "required call graph or control-flow coverage is incomplete", "subject": write.subject, "related": [handler.id], "evidence": write.evidence_ids}
 ]
 
@@ -53,7 +53,7 @@ uncertain_candidates := [finding |
 	data_flow_reaches(source.id, write.subject)
 	not has_validating_call(handler, source, write.subject)
 	has_uncertain_validation_candidate(handler, source, write.subject)
-	not call_graph_incomplete
+	not call_graph_incomplete_for(handler)
 	finding := {"message": "an earlier call may validate the external input but is not classified as fail-closed validation", "reason": "input_validation_candidate_unproven", "subject": write.subject, "related": [handler.id, source.id], "evidence": write.evidence_ids}
 ]
 
@@ -283,21 +283,13 @@ control_flow_graph := {source: destinations |
 	}
 }
 
-call_graph_incomplete if {
-	some coverage in input.coverage
-	coverage.feature == "call_graph"
-	coverage.scope == "repository"
-	coverage.status != "complete"
+call_graph_incomplete_for(handler) if {
+	some fact in input.facts
+	fact.kind == "call.unresolved"
+	fact.subject == handler.id
 }
 
-call_graph_incomplete if {
-	some coverage in input.coverage
-	coverage.feature == "semantic_operations"
-	coverage.scope == "repository"
-	coverage.status != "complete"
-}
-
-call_graph_incomplete if {
+call_graph_incomplete_for(handler) if {
 	some coverage in input.coverage
 	coverage.feature == "control_flow"
 	coverage.scope == "repository"
