@@ -617,6 +617,69 @@ export function run() { return secret; }`)
 	}
 }
 
+func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-02" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-02 policy is missing")
+	}
+	tests := []struct {
+		name          string
+		precedingCall string
+		classifyAuth  bool
+		want          string
+	}{
+		{name: "missing authorization", want: evaluator.StatusFail},
+		{name: "classified void authorization remains unproven", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusUnknown},
+		{name: "unclassified preceding call", precedingCall: "ensureAllowed();", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string): Promise<unknown>;`)
+			writeReferenceSource(t, root, "src/policy.ts", `import { query } from "pg";
+function ensureAllowed(): void {}
+export async function updateRecord(): Promise<void> {
+  `+test.precedingCall+`
+  await query("UPDATE records SET value = 1");
+}`)
+			declarations := []map[string]any{
+				{"selector": map[string]string{"kind": "function", "name": "updateRecord"}, "values": map[string]string{"authorization_required": "true"}},
+			}
+			if test.classifyAuth {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "ensureAllowed"},
+					"values":   map[string]string{"security_role": "authorization"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-02 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
