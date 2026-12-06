@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-06",
+  "updated_at": "2026-12-07",
   "source_of_truth": "docs/implementation-plan.md",
   "work_items": [
     {
@@ -167,8 +167,8 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-sec09-credential-literals",
-      "pull_request": 153,
+      "branch": "codex/i18-api01-openapi-contract",
+      "pull_request": 156,
       "stacked_pull_requests": [
         147,
         148,
@@ -176,7 +176,10 @@
         150,
         151,
         152,
-        153
+        153,
+        154,
+        155,
+        156
       ]
     },
     {
@@ -1277,7 +1280,7 @@
     },
     {
       "id": "API-01",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
