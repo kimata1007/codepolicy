@@ -47,6 +47,7 @@ type Analysis struct {
 	DataFlowValues       []DataFlowValue     `json:"data_flow_values"`
 	DataFlowEdges        []DataFlowEdge      `json:"data_flow_edges"`
 	SemanticOperations   []SemanticOperation `json:"semantic_operations"`
+	CredentialLiterals   []CredentialLiteral `json:"credential_literals"`
 	Diagnostics          []Diagnostic        `json:"diagnostics"`
 	Syntax               string              `json:"syntax_coverage"`
 	Types                string              `json:"types_coverage"`
@@ -169,6 +170,14 @@ type SemanticOperation struct {
 	File                    string   `json:"file"`
 	Line                    int      `json:"line"`
 	Column                  int      `json:"column"`
+}
+
+type CredentialLiteral struct {
+	Declaration string `json:"declaration"`
+	Name        string `json:"name"`
+	File        string `json:"file"`
+	Line        int    `json:"line"`
+	Column      int    `json:"column"`
 }
 
 type bridgeRequest struct {

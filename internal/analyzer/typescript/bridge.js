@@ -19,6 +19,7 @@ function main() {
 
   const files = new Map();
   const declarations = [];
+  const credentialLiterals = [];
   const dependencies = [];
   const calls = [];
   const controlFlowFunctions = [];
@@ -147,9 +148,18 @@ function main() {
           const position = source.getLineAndCharacterOfPosition(node.getStart(source));
           const name = isConstructor ? `${node.parent.name ? node.parent.name.text : "class"}.constructor` : node.name.text;
           const id = `${sourcePath}:${node.getStart(source)}:${kind}:${name}`;
+          const literalStringInitializer = kind === "variable" && node.initializer && ts.isStringLiteralLike(node.initializer);
+          if (literalStringInitializer) type = "string";
           const modifierTarget = (kind === "variable" || callableVariable) ? node.parent.parent : node;
           const modifiers = isConstructor ? [] : (ts.canHaveModifiers(modifierTarget) ? ts.getModifiers(modifierTarget) || [] : []);
           declarations.push({ id, name, kind, file: sourcePath, line: position.line + 1, column: position.character + 1, type, exported: modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) || !!(symbol && (symbol.getFlags() & ts.SymbolFlags.ExportValue)) });
+          if (literalStringInitializer) {
+            const literalPosition = source.getLineAndCharacterOfPosition(node.initializer.getStart(source));
+            credentialLiterals.push({
+              declaration: id, name, file: sourcePath,
+              line: literalPosition.line + 1, column: literalPosition.character + 1
+            });
+          }
           if (symbol) declarationIDsBySymbol.set(symbol, id);
           if ((kind === "function" || kind === "method") && !ts.isMethodSignature(node)) {
             const fnNode = callableVariable ? node.initializer : node;
@@ -678,6 +688,7 @@ function main() {
   }
   dependencies.sort((a, b) => `${a.file}:${a.line}:${a.specifier}`.localeCompare(`${b.file}:${b.line}:${b.specifier}`));
   declarations.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.name}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.name}`));
+  credentialLiterals.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.name}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.name}`));
   calls.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.caller}:${a.target}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.caller}:${b.target}`));
   semanticOperations.sort((a, b) => `${a.file}:${a.line}:${a.column}:${a.kind}`.localeCompare(`${b.file}:${b.line}:${b.column}:${b.kind}`));
   controlFlowFunctions.sort((a, b) => a.id.localeCompare(b.id));
@@ -698,6 +709,7 @@ function main() {
     data_flow_values: valueList,
     data_flow_edges: flowEdgeList,
     semantic_operations: semanticOperations,
+    credential_literals: credentialLiterals,
     diagnostics,
     syntax_coverage: parseErrors === 0 ? "complete" : "partial",
     types_coverage: typeErrors === 0 ? "complete" : "partial",
