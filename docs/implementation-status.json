@@ -224,10 +224,11 @@
         137,
         138,
         139,
-        140
+        140,
+        141
       ],
-      "branch": "codex/i23-ts-internal-boundary",
-      "pull_request": 140
+      "branch": "codex/i23-policy-status-evidence",
+      "pull_request": 141
     },
     {
       "id": "I24",
@@ -572,16 +573,16 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
@@ -590,16 +591,16 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
@@ -608,64 +609,64 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
     {
       "id": "ARCH-04",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
     {
       "id": "ARCH-05",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
     {
       "id": "ARCH-06",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
           "pass": "not_run",
@@ -677,37 +678,37 @@
     },
     {
       "id": "ARCH-07",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
     {
       "id": "ARCH-08",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
@@ -716,46 +717,46 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
     {
       "id": "SEC-01",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
     {
       "id": "SEC-02",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
           "pass": "not_run",
