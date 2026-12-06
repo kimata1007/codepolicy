@@ -42,7 +42,7 @@ func TestAPI01FromGoSource(t *testing.T) {
 		{name: "dynamic route remains unknown", route: "mux.HandleFunc(pattern, health)", contract: apiHealthContract, want: evaluator.StatusUnknown},
 		{name: "malformed named contract remains unknown", route: "mux.HandleFunc(\"GET /health\", health)", contract: "openapi: [\\n", want: evaluator.StatusUnknown},
 		{
-			name: "request schema matches handler",
+			name:  "request schema matches handler",
 			route: "mux.HandleFunc(\"POST /health\", health)",
 			handler: `type healthRequest struct { Status string }
 func health(_ http.ResponseWriter, request *http.Request) {
@@ -72,7 +72,7 @@ paths:
 			want: evaluator.StatusPass,
 		},
 		{
-			name: "request schema mismatch fails",
+			name:  "request schema mismatch fails",
 			route: "mux.HandleFunc(\"POST /health\", health)",
 			handler: `type healthRequest struct { Status bool }
 func health(_ http.ResponseWriter, request *http.Request) {
@@ -102,7 +102,7 @@ paths:
 			want: evaluator.StatusFail,
 		},
 		{
-			name: "response schema matches handler",
+			name:  "response schema matches handler",
 			route: "mux.HandleFunc(\"GET /health\", health)",
 			handler: `type healthResponse struct { Status string }
 func health(writer http.ResponseWriter, _ *http.Request) {
@@ -130,7 +130,7 @@ paths:
 			want: evaluator.StatusPass,
 		},
 		{
-			name: "response schema mismatch fails",
+			name:  "response schema mismatch fails",
 			route: "mux.HandleFunc(\"GET /health\", health)",
 			handler: `type healthResponse struct { Status bool }
 func health(writer http.ResponseWriter, _ *http.Request) {
@@ -223,7 +223,7 @@ func TestAPI01FromTypeScriptSource(t *testing.T) {
 		{name: "matching route passes", route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusPass},
 		{name: "route absent from contract fails", route: "app.get(\"/internal\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusFail},
 		{
-			name: "request schema matches handler",
+			name:  "request schema matches handler",
 			route: `app.post("/health", (request: express.Request<unknown, unknown, { Status: string }>, response) => { response.status(204).end(); });`,
 			contract: `openapi: 3.0.3
 info:
@@ -249,7 +249,7 @@ paths:
 			want: evaluator.StatusPass,
 		},
 		{
-			name: "request schema mismatch fails",
+			name:  "request schema mismatch fails",
 			route: `app.post("/health", (request: express.Request<unknown, unknown, { Status: boolean }>, response) => { response.status(204).end(); });`,
 			contract: `openapi: 3.0.3
 info:
@@ -275,7 +275,7 @@ paths:
 			want: evaluator.StatusFail,
 		},
 		{
-			name: "response schema matches handler",
+			name:  "response schema matches handler",
 			route: `app.get("/health", (_request, response) => { response.json({ Status: "ok" }); });`,
 			contract: `openapi: 3.0.3
 info:
@@ -299,7 +299,7 @@ paths:
 			want: evaluator.StatusPass,
 		},
 		{
-			name: "response schema mismatch fails",
+			name:  "response schema mismatch fails",
 			route: `app.get("/health", (_request, response) => { response.json({ Status: false }); });`,
 			contract: `openapi: 3.0.3
 info:
