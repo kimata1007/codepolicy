@@ -17,7 +17,7 @@ violations := [finding |
 	not matching_admin_check_dominates(operation.id, required_permission, write.subject)
 	not uncertain_candidate(operation.id, write.subject)
 	not analysis_incomplete
-	finding := {"message": "administrator operation reaches a data update without the required permission check", "subject": write.subject, "related": [operation.id, operation_owner.id], "evidence": write.evidence_ids}
+	finding := {"message": "administrator operation reaches a data update without the required permission check", "subject": write.subject, "related": [operation.id], "evidence": write.evidence_ids}
 ]
 
 unknowns := array.concat(array.concat(incomplete_findings, candidate_findings), missing_permission_metadata)
