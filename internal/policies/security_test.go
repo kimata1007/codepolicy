@@ -575,6 +575,38 @@ export async function handle(input: string): Promise<void> {
 	}
 }
 
+func TestSEC06FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-06")
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "verification disabled in TLS config", body: "return &tls.Config{InsecureSkipVerify: true}", want: evaluator.StatusFail},
+		{name: "verification explicitly enabled in TLS config", body: "return &tls.Config{InsecureSkipVerify: false}", want: evaluator.StatusPass},
+		{name: "dynamic verification setting is unknown", body: "skip := shouldSkip(); return &tls.Config{InsecureSkipVerify: skip}", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
+			writeReferenceSource(t, root, "tlsconfig.go", `package app
+import "crypto/tls"
+func shouldSkip() bool { return true }
+func config() *tls.Config {
+  `+test.body+`
+}`)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("SEC-06 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestSEC06FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
