@@ -211,7 +211,7 @@
     },
     {
       "id": "I23",
-      "status": "not_started",
+      "status": "in_progress",
       "stacked_pull_requests": [
         129,
         130,
@@ -225,10 +225,11 @@
         138,
         139,
         140,
-        141
+        141,
+        142
       ],
-      "branch": "codex/i23-policy-status-evidence",
-      "pull_request": 141
+      "branch": "codex/i23-ts-authorization-policy",
+      "pull_request": 142
     },
     {
       "id": "I24",
@@ -759,10 +760,10 @@
           "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
