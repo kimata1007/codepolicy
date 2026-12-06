@@ -8,7 +8,7 @@ import (
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 )
 
-const api07Classification = `{"version":"1","classifications":[{"selector":{"kind":"function","name":"restrictedHandler"},"values":{"db_write_forbidden_methods":["GET"]}}]}`
+const api07Classification = `{"version":"1","classifications":[{"selector":{"kind":"function","name":"restrictedHandler"},"values":{"db_write_forbidden_methods":"GET"}}]}`
 
 func TestAPI07FromGoSource(t *testing.T) {
 	policy := loadAPIReferencePolicy(t, "API-07")
