@@ -591,11 +591,11 @@ func TestSEC09FromGoSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			writeReferenceSource(t, root, "credentials.go", "package app\nfunc "+test.variable+"() string { return \"fixture-secret\" }\nfunc use() string { return "+test.variable+"() }\n")
+			writeReferenceSource(t, root, "credentials.go", "package app\nconst "+test.variable+" = \"fixture-secret\"\nfunc use() string { return "+test.variable+" }\n")
 			var declarations []map[string]any
 			if test.classified {
 				declarations = append(declarations, map[string]any{
-					"selector": map[string]string{"kind": "function", "name": test.variable, "path": "credentials.go"},
+					"selector": map[string]string{"kind": "language_specific.go_const", "name": test.variable, "path": "credentials.go"},
 					"values":   map[string]string{"security_role": "credential"},
 				})
 			}
@@ -605,10 +605,17 @@ func TestSEC09FromGoSource(t *testing.T) {
 				var credentialFacts []string
 				for _, fact := range system.Facts {
 					if fact.Kind == "security.credential_literal" {
-						credentialFacts = append(credentialFacts, system.Nodes[fact.Subject].Name)
+						node := system.Nodes[fact.Subject]
+						credentialFacts = append(credentialFacts, node.Kind+":"+node.Name)
 					}
 				}
-				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v; credential facts: %v; coverage: %#v", result.Status, test.want, result, credentialFacts, system.Coverage)
+				var matchingNodes []string
+				for _, node := range system.Nodes {
+					if node.Name == test.variable {
+						matchingNodes = append(matchingNodes, node.Kind+":"+node.Name)
+					}
+				}
+				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v; credential facts: %v; matching nodes: %v; coverage: %#v", result.Status, test.want, result, credentialFacts, matchingNodes, system.Coverage)
 			}
 			if test.want != evaluator.StatusPass {
 				assertSecurityResultEvidence(t, result)
