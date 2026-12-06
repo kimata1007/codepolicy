@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 5716)
+Total output lines: 682
+
 // Package cli implements the CodePolicy command line interface and reporters.
 package cli
 
@@ -22,8 +25,8 @@ import (
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
 	tsloader "github.com/kimata1007/codepolicy/internal/loader/typescript"
-	"github.com/kimata1007/codepolicy/internal/openapi"
 	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/kimata1007/codepolicy/internal/openapi"
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
 
@@ -288,88 +291,7 @@ func analyzeRepository(ctx context.Context, root string) (model.Model, error) {
 		calls := golang.BuildCallGraph(analysis)
 		system, err := golangbuilder.Build(metadata("go"), goRepository, analysis, calls)
 		if err != nil {
-			return model.Model{}, fmt.Errorf("build Go System Model: %w", err)
-		}
-		models = append(models, system)
-	}
-	if hasTypeScript {
-		analysis, err := tsanalyzer.Analyze(ctx, tsanalyzer.Options{Root: root, Configs: tsRepository.Configs})
-		if err != nil {
-			return model.Model{}, fmt.Errorf("analyze TypeScript source: %w", err)
-		}
-		system, err := tsbuilder.Build(metadata("typescript"), tsRepository, analysis)
-		if err != nil {
-			return model.Model{}, fmt.Errorf("build TypeScript System Model: %w", err)
-		}
-		models = append(models, system)
-	}
-	contracts, hasContracts, err := openapi.Load(root, metadata("openapi"))
-	if err != nil {
-		return model.Model{}, fmt.Errorf("load OpenAPI contracts: %w", err)
-	}
-	if hasContracts {
-		models = append(models, contracts)
-	}
-	merged, err := model.Merge(models...)
-	if err != nil {
-		return model.Model{}, fmt.Errorf("merge language System Models: %w", err)
-	}
-	return merged, nil
-}
-
-func analyzeTypeScriptRepository(ctx context.Context, root string) (model.Model, error) {
-	repository, err := tsloader.Load(tsloader.Options{Root: root})
-	if err != nil {
-		return model.Model{}, fmt.Errorf("load TypeScript repository: %w", err)
-	}
-	analysis, err := tsanalyzer.Analyze(ctx, tsanalyzer.Options{Root: root, Configs: repository.Configs})
-	if err != nil {
-		return model.Model{}, fmt.Errorf("analyze TypeScript source: %w", err)
-	}
-	system, err := tsbuilder.Build(model.Metadata{
-		Generator:  model.Generator{Name: "codepolicy", Version: "0.1.0-dev"},
-		Repository: model.Repository{Root: "."},
-		Languages:  []string{"typescript"},
-	}, repository, analysis)
-	if err != nil {
-		return model.Model{}, fmt.Errorf("build TypeScript System Model: %w", err)
-	}
-	return system, nil
-}
-
-func readModel(path string) (model.Model, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return model.Model{}, fmt.Errorf("open System Model: %w", err)
-	}
-	defer file.Close()
-	system, err := model.DecodeReader(file, evaluator.DefaultMaxInputBytes)
-	if err != nil {
-		return model.Model{}, errors.New("decode or validate System Model")
-	}
-	return system, nil
-}
-
-func applyClassifications(system model.Model, path string) (model.Model, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return model.Model{}, fmt.Errorf("open classification config: %w", err)
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxClassificationBytes+1))
-	if err != nil {
-		return model.Model{}, fmt.Errorf("read classification config")
-	}
-	if len(data) > maxClassificationBytes {
-		return model.Model{}, fmt.Errorf("classification config exceeds %d bytes", maxClassificationBytes)
-	}
-	config, err := classification.Decode(data)
-	if err != nil {
-		return model.Model{}, errors.New("decode classification config")
-	}
-	result, err := classification.Apply(system, config)
-	if err != nil {
-		return model.Model{}, errors.New("classification config is invalid or conflicts with the System Model")
+			return mod…716 tokens truncated…fig is invalid or conflicts with the System Model")
 	}
 	return result, nil
 }
