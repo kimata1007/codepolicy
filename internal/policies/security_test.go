@@ -599,6 +599,16 @@ func TestSEC09FromGoSource(t *testing.T) {
 					"values":   map[string]string{"security_role": "credential"},
 				})
 			}
+			if test.classified {
+				system := analyzeSecuritySource(t, root, declarations)
+				encoded, err := model.CanonicalJSON(system)
+				if err != nil {
+					t.Fatalf("encode analyzed model: %v", err)
+				}
+				if bytes.Contains(encoded, []byte("fixture-secret")) {
+					t.Fatal("analyzed model exposes a hard-coded credential literal")
+				}
+			}
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
 				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
@@ -639,6 +649,16 @@ func TestSEC09FromTypeScriptSource(t *testing.T) {
 					"selector": map[string]string{"kind": "data", "name": test.variable, "path": "src/credentials.ts"},
 					"values":   map[string]string{"security_role": "credential"},
 				})
+			}
+			if test.classified {
+				system := analyzeSecuritySource(t, root, declarations)
+				encoded, err := model.CanonicalJSON(system)
+				if err != nil {
+					t.Fatalf("encode analyzed model: %v", err)
+				}
+				if bytes.Contains(encoded, []byte("fixture-secret")) {
+					t.Fatal("analyzed model exposes a hard-coded credential literal")
+				}
 			}
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
