@@ -132,8 +132,8 @@ has_authorization_success_before(function_id, operation) if {
 	some entry in input.edges
 	entry.kind == "control_flow_entry"
 	entry.from == function_id
-	reachable(entry.to, call_node.id)
-	reachable(call_node.id, operation_node.id)
+	typescript_reachable(entry.to, call_node.id)
+	typescript_reachable(call_node.id, operation_node.id)
 	not reachable_avoiding(entry.to, operation_node.id, call_node.id)
 }
 
@@ -157,7 +157,7 @@ reachable_avoiding(from, to, excluded) if {
 		edge.kind == "flows_to"
 		edge.from != excluded
 		edge.to != excluded
-		control_flow_edge(edge)
+		object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
 		source := edge.from
 		destinations := {candidate.to |
 			some candidate in input.edges
@@ -165,19 +165,11 @@ reachable_avoiding(from, to, excluded) if {
 			candidate.from == source
 			candidate.from != excluded
 			candidate.to != excluded
-			control_flow_edge(candidate)
+			object.get(object.get(candidate.attributes, "typescript", {}), "control_flow_kind", "") != ""
 		}
 	}
 	reachable_nodes := graph.reachable(remaining_graph, {from})
 	to in reachable_nodes
-}
-
-control_flow_edge(edge) if {
-	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
-}
-
-control_flow_edge(edge) if {
-	object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
 }
 
 call_has_no_result(call_node_id) if {
@@ -240,15 +232,32 @@ reachable(from, to) if {
 	to in reachable_nodes
 }
 
+typescript_reachable(from, to) if {
+	ts_graph := {source: destinations |
+		some edge in input.edges
+		edge.kind == "flows_to"
+		object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "flows_to"
+			object.get(object.get(candidate.attributes, "typescript", {}), "control_flow_kind", "") != ""
+			candidate.from == source
+		}
+	}
+	reachable_nodes := graph.reachable(ts_graph, {from})
+	to in reachable_nodes
+}
+
 control_flow_graph := {source: destinations |
 	some edge in input.edges
 	edge.kind == "flows_to"
-	control_flow_edge(edge)
+	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
 	source := edge.from
 	destinations := {candidate.to |
 		some candidate in input.edges
 		candidate.kind == "flows_to"
-		control_flow_edge(candidate)
+		object.get(object.get(candidate.attributes, "go", {}), "control_flow_kind", "") != ""
 		candidate.from == source
 	}
 }
