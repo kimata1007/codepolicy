@@ -473,6 +473,64 @@ export function run() { return readFileSync("./config.json"); }`)
 	}
 }
 
+func TestSideEffectFreePolicyFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch08 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-08" {
+			arch08 = policy
+		}
+	}
+	if arch08.Manifest.ID == "" {
+		t.Fatal("ARCH-08 policy is missing")
+	}
+	for _, test := range []struct {
+		name        string
+		sideEffects string
+		unknownCall bool
+		want        string
+	}{
+		{name: "allowed side-effect package", sideEffects: "allowed", want: evaluator.StatusPass},
+		{name: "forbidden side-effect package reads a file", sideEffects: "forbidden", want: evaluator.StatusFail},
+		{name: "unclassified external operation keeps coverage unknown", sideEffects: "forbidden", unknownCall: true, want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/fs.d.ts", `declare module "node:fs" { export function readFileSync(path: string): string }`)
+			body := `import { readFileSync } from "node:fs";
+export function run() { return readFileSync("./config.json"); }`
+			if test.unknownCall {
+				writeReferenceSource(t, root, "node_modules/custom-lib/package.json", `{"types":"index.d.ts"}`)
+				writeReferenceSource(t, root, "node_modules/custom-lib/index.d.ts", `export function unknownEffect(): void;`)
+				body = `import { readFileSync } from "node:fs";
+import { unknownEffect } from "custom-lib";
+export function run() { unknownEffect(); return readFileSync("./config.json"); }`
+			}
+			writeReferenceSource(t, root, "src/service.ts", body)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "file", "name": "src/service.ts", "path": "src/service.ts"},
+				"values":   map[string]string{"side_effects": test.sideEffects},
+			}}
+			result := evaluateArchitectureSource(t, arch08, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
