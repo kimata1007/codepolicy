@@ -282,8 +282,6 @@ function main() {
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
       const literal = (value) => ts.isStringLiteralLike(value) ? value.text.trim().toLowerCase() : "";
-      const tlsConfiguration = tlsVerificationConfiguration();
-      if (tlsConfiguration) return { kind: "security.tls_certificate_verification", module, symbol: name, ...tlsConfiguration };
       const propertyLiteral = (object, key) => {
         if (!object || !ts.isObjectLiteralExpression(object)) return "";
         const property = object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === key);
@@ -321,6 +319,8 @@ function main() {
         }
         return null;
       };
+      const tlsConfiguration = tlsVerificationConfiguration();
+      if (tlsConfiguration) return { kind: "security.tls_certificate_verification", module, symbol: name, ...tlsConfiguration };
       const requestMetadata = () => {
         const options = node.arguments && node.arguments[1];
         const rawURL = node.arguments && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : propertyLiteral(options, "url");
