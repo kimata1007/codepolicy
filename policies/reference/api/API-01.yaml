@@ -2,3 +2,7 @@ id: API-01
 title: Require OpenAPI contracts to match implemented routes
 query: data.codepolicy.api.api01.result
 model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete
