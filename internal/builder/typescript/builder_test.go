@@ -62,7 +62,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "network.request" {
 			hasNetworkOperation = len(item.EvidenceIDs) > 0 && item.Location != nil
-			hasSafeDestination = item.Attributes["codepolicy"]["destination"] == "api.example.test" && item.Attributes["codepolicy"]["request_method"] == "GET"
+			hasSafeDestination = hasSafeDestination || (item.Attributes["codepolicy"]["destination"] == "api.example.test" && item.Attributes["codepolicy"]["request_method"] == "GET")
 			if item.Attributes["codepolicy"]["destination"] == "defaults.example.test" {
 				hasDefaultFetchMethod = item.Attributes["codepolicy"]["request_method"] == "GET" && item.Attributes["codepolicy"]["request_resolution"] == "exact"
 			}
