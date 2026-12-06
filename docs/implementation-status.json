@@ -223,10 +223,11 @@
         136,
         137,
         138,
-        139
+        139,
+        140
       ],
-      "branch": "codex/i23-ts-side-effect-policy",
-      "pull_request": 139
+      "branch": "codex/i23-ts-internal-boundary",
+      "pull_request": 140
     },
     {
       "id": "I24",
