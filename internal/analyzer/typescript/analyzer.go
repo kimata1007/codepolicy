@@ -160,6 +160,8 @@ type SemanticOperation struct {
 	ResourceResolution    string   `json:"resource_resolution"`
 	DurationNanos         int64    `json:"duration_ns"`
 	DurationResolution    string   `json:"duration_resolution"`
+	Enabled               bool     `json:"enabled"`
+	SettingResolution     string   `json:"setting_resolution"`
 	ControlFlowBlock      string   `json:"control_flow_block"`
 	InputValues           []string `json:"input_values"`
 	File                  string   `json:"file"`
