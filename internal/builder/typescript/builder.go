@@ -247,6 +247,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			"codepolicy": attributes,
 			"typescript": {"caller": operation.Caller, "resolution": operation.Resolution},
 		}, evidence)
+		for _, inputValue := range operation.InputValues {
+			if from := dataValues[inputValue]; from != "" {
+				addEdge("flows_to", from, operationNode, "exact", site+":semantic_input:"+inputValue, []string{evidence}, map[string]map[string]any{"typescript": {"data_flow_kind": "semantic_input"}})
+			}
+		}
 		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)
 		factKind := operation.Kind
 		if operation.Kind == "api.route" {

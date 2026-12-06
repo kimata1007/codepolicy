@@ -1,5 +1,5 @@
 id: SEC-05
-title: External input used by data updates requires validation
+title: External input is validated before database updates
 query: data.codepolicy.security.sec05.result
 model_version: "0.1"
 requires:

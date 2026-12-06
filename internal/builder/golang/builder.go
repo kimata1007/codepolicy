@@ -14,10 +14,6 @@ import (
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
 
-type databaseWriteOperation struct {
-	node, receiverValueID, receiverType string
-}
-
 type handleOperationNode struct {
 	kind     string
 	ssaID    string
@@ -156,7 +152,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			kind := declarationKind(declaration.Kind)
 			location := &model.Location{Path: declaration.File, StartLine: declaration.Line}
 			evidenceID := addEvidence("source.declaration", "go.analyzer", declaration.File, declaration.Line, 0)
-			attributes := map[string]map[string]any{"go": {"declaration_id": declaration.ID, "type": declaration.Type, "package_import_path": pkg.ImportPath}}
+			attributes := map[string]map[string]any{"go": {"declaration_id": declaration.ID, "type": declaration.Type}}
 			node := addNodeWithKey(kind, declaration.Name, pkg.ImportPath+":"+declaration.ID, location, attributes, evidenceID)
 			symbolIDs[declaration.ID] = node
 			addEdge("contains", packageID, node, "extracted", "exact", declaration.ID, []string{evidenceID}, nil)
@@ -229,7 +225,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
 	var handleOperationNodes []handleOperationNode
-	var databaseWriteOperations []databaseWriteOperation
+	semanticOperationNodesBySSAID := make(map[string]string)
 	type outboundRequest struct {
 		node, source, method, path, resolution, evidenceID string
 	}
@@ -250,12 +246,6 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if operation.SSAOperationID != "" {
 			codepolicyAttributes["ssa_operation_id"] = operation.SSAOperationID
 		}
-		if operation.SSAReceiverValueID != "" {
-			codepolicyAttributes["ssa_receiver_value_id"] = operation.SSAReceiverValueID
-		}
-		if operation.SSAReceiverType != "" {
-			codepolicyAttributes["ssa_receiver_type"] = operation.SSAReceiverType
-		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
 			if operation.Destination != "" {
@@ -268,10 +258,6 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				}
 				if operation.RequestPath != "" {
 					codepolicyAttributes["request_path"] = operation.RequestPath
-				}
-				codepolicyAttributes["request_scheme_resolution"] = operation.RequestSchemeResolution
-				if operation.RequestScheme != "" {
-					codepolicyAttributes["request_scheme"] = operation.RequestScheme
 				}
 			}
 		}
@@ -288,8 +274,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
-		if operation.Kind == "database.write" {
-			databaseWriteOperations = append(databaseWriteOperations, databaseWriteOperation{node: operationNode, receiverValueID: operation.SSAReceiverValueID, receiverType: operation.SSAReceiverType})
+		if operation.SSAOperationID != "" {
+			semanticOperationNodesBySSAID[operation.SSAOperationID] = operationNode
 		}
 		if isHandleOperationKind(operation.Kind) {
 			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode, callKind: operation.CallKind})
@@ -308,80 +294,6 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				node: operationNode, source: source, method: operation.RequestMethod, path: operation.RequestPath,
 				resolution: operation.RequestResolution, evidenceID: evidenceID,
 			})
-		}
-	}
-
-	tlsConfigurations := goanalyzer.ExtractTLSVerificationConfigurations(analysis)
-	for _, configuration := range tlsConfigurations {
-		caller := symbolIDs[configuration.Function]
-		if caller == "" && configuration.Function != "" {
-			caller = addNode("function", configuration.Function, nil, map[string]map[string]any{"go": {"synthetic": true}})
-			symbolIDs[configuration.Function] = caller
-		}
-		source := fmt.Sprintf("%s:%d:%d:tls.InsecureSkipVerify", configuration.File, configuration.Line, configuration.Column)
-		evidenceID := addEvidence("source.security_configuration", "go.tls_config", configuration.File, configuration.Line, configuration.Column)
-		location := &model.Location{Path: configuration.File, StartLine: configuration.Line, StartColumn: configuration.Column}
-		attributes := map[string]any{
-			"setting":    "tls_certificate_verification",
-			"enabled":    configuration.Enabled,
-			"resolution": configuration.Resolution,
-		}
-		certainty := configuration.Resolution
-		if certainty != "exact" {
-			certainty = "unknown"
-		}
-		configurationNode := addNodeWithKey("operation", "security.tls_certificate_verification", source, location, map[string]map[string]any{
-			"codepolicy": attributes,
-			"go":         {"caller": configuration.Function, "resolution": configuration.Resolution},
-		}, evidenceID)
-		if caller != "" {
-			addEdge("contains", caller, configurationNode, "extracted", certainty, "tls-config:"+source, []string{evidenceID}, nil)
-		}
-		addFact("security.tls_certificate_verification", configurationNode, "extracted", certainty, source, []string{evidenceID}, map[string]map[string]any{"codepolicy": attributes})
-	}
-	credentialLiterals := goanalyzer.ExtractStringLiteralDeclarations(analysis)
-	for _, literal := range credentialLiterals {
-		symbol := symbolIDs[literal.Declaration]
-		if symbol == "" {
-			continue
-		}
-		source := fmt.Sprintf("%s:%d:%d:credential-literal", literal.File, literal.Line, literal.Column)
-		evidenceID := addEvidence("source.credential_literal", "go.literal", literal.File, literal.Line, literal.Column)
-		addFact("security.credential_literal", symbol, "extracted", "exact", source, []string{evidenceID}, map[string]map[string]any{
-			"codepolicy": {"literal_kind": "string"},
-		})
-	}
-
-	for _, construction := range goanalyzer.ExtractObjectConstructions(analysis) {
-		caller := symbolIDs[construction.Caller]
-		if caller == "" {
-			caller = packageIDs[construction.CallerPackage]
-		}
-		if caller == "" {
-			continue
-		}
-		source := fmt.Sprintf("%s:%d:%d:%s:%s", construction.File, construction.Line, construction.Column, construction.Operation, construction.TypePackage+"."+construction.TypeName)
-		evidenceID := addEvidence("source.object_construction", "go.analyzer", construction.File, construction.Line, construction.Column)
-		location := &model.Location{Path: construction.File, StartLine: construction.Line, StartColumn: construction.Column}
-		attributes := map[string]any{
-			"operation":         construction.Operation,
-			"construction_kind": construction.Kind,
-			"type_name":         construction.TypeName,
-			"type_package":      construction.TypePackage,
-			"creator":           construction.Creator,
-			"factory_target":    construction.FactoryTarget,
-			"resolution":        construction.Resolution,
-		}
-		operationNode := addNodeWithKey("operation", construction.Operation, source, location, map[string]map[string]any{
-			"codepolicy": attributes,
-			"go":         {"caller": construction.Caller, "resolution": construction.Resolution},
-		}, evidenceID)
-		addEdge("contains", caller, operationNode, "extracted", construction.Resolution, "construction:"+source, []string{evidenceID}, nil)
-		if construction.TypeDeclarationID != "" {
-			if typeNode := symbolIDs[construction.TypeDeclarationID]; typeNode != "" {
-				addEdge("references", operationNode, typeNode, "extracted", construction.Resolution,
-					"construction-type:"+source, []string{evidenceID}, nil)
-			}
 		}
 	}
 
@@ -476,7 +388,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	apiResponseUnresolved := 0
 	for _, call := range calls.Calls {
-		if call.ResponseResolution == "" && call.ResponseBodyResolution == "" {
+		if call.ResponseResolution == "" {
 			continue
 		}
 		caller := symbolIDs[call.Caller]
@@ -491,17 +403,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			location = &model.Location{Path: call.File, StartLine: call.Line, StartColumn: call.Column}
 		}
 		certainty := call.ResponseResolution
-		if certainty == "" {
-			certainty = call.ResponseBodyResolution
-		}
-		attributes := map[string]any{
-			"resolution": certainty,
-			"target":     call.Target,
-			"body_write": call.ResponseBodyResolution != "",
-		}
-		if call.SSAOperationID != "" {
-			attributes["ssa_operation_id"] = call.SSAOperationID
-		}
+		attributes := map[string]any{"resolution": certainty, "target": call.Target}
 		if certainty == "exact" {
 			attributes["status"] = call.ResponseStatus
 		}
@@ -584,11 +486,8 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if edge.Condition != "" {
 			attributes["go"]["control_flow_condition"] = edge.Condition
 		}
-		edgeKind := "flows_to"
-		if edge.Kind == "dominates" {
-			edgeKind = "control_flow_dominates"
-		}
-		addEdge(edgeKind, from, to, "extracted", "exact", edge.Kind, nil, attributes)
+		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, nil,
+			attributes)
 	}
 	dataFlowValueIDs := make(map[string]string, len(dataFlow.Values))
 	for _, value := range dataFlow.Values {
@@ -599,7 +498,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", value.File, value.Line, 0))
 		}
 		dataFlowValueIDs[value.ID] = addNodeWithKey("language_specific.go_value", value.Kind, value.ID, location,
-			map[string]map[string]any{"go": {"function_id": value.Function, "value_kind": value.Kind, "type": value.Type, "field_owner_package": value.FieldOwnerPackage, "field_owner_type": value.FieldOwnerType}}, evidenceIDs...)
+			map[string]map[string]any{"go": {"function_id": value.Function, "value_kind": value.Kind, "type": value.Type}}, evidenceIDs...)
 	}
 	controlFlowByID := make(map[string]goanalyzer.ControlFlowBlock, len(controlFlow.Blocks))
 	for _, block := range controlFlow.Blocks {
@@ -623,12 +522,14 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if block := controlFlowByID[edge.To]; block.File != "" && block.Line > 0 {
 			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", block.File, block.Line, 0))
 		}
-		goAttributes := map[string]any{"data_flow_kind": edge.Kind}
-		if edge.OperationID != "" {
-			goAttributes["ssa_operation_id"] = edge.OperationID
-		}
 		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, evidenceIDs,
-			map[string]map[string]any{"go": goAttributes})
+			map[string]map[string]any{"go": {"data_flow_kind": edge.Kind}})
+		if edge.Kind == "value.use" {
+			if operationNode := semanticOperationNodesBySSAID[edge.To]; operationNode != "" {
+				addEdge("flows_to", from, operationNode, "extracted", "exact", "semantic-input:"+edge.From+":"+edge.To, evidenceIDs,
+					map[string]map[string]any{"go": {"data_flow_kind": "semantic_input"}})
+			}
+		}
 	}
 	resourceValues := make(map[string]goanalyzer.DataFlowValue, len(dataFlow.Values))
 	for _, value := range dataFlow.Values {
@@ -682,36 +583,6 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			queue = append(queue, resourceAliases[current]...)
 		}
 		return seen
-	}
-	for _, write := range databaseWriteOperations {
-		matches := make([]string, 0, 1)
-		if write.receiverValueID != "" {
-			for _, acquisition := range handleOperationNodes {
-				if acquisition.kind != "transaction.begin" || len(acquiredValues[acquisition.node]) == 0 {
-					continue
-				}
-				if reachable(acquiredValues[acquisition.node])[write.receiverValueID] {
-					matches = append(matches, acquisition.node)
-				}
-			}
-		}
-		for index := range result.Facts {
-			fact := &result.Facts[index]
-			if fact.Subject != write.node || fact.Kind != "database.write" {
-				continue
-			}
-			if len(matches) == 1 {
-				fact.Related = unique(append(fact.Related, matches[0]))
-				setCodepolicyAttribute(fact, "transaction_handle_resolution", "exact")
-			} else if len(matches) > 1 {
-				setCodepolicyAttribute(fact, "transaction_handle_resolution", "ambiguous")
-			} else {
-				setCodepolicyAttribute(fact, "transaction_handle_resolution", "unresolved")
-			}
-			if write.receiverType != "" {
-				setCodepolicyAttribute(fact, "ssa_receiver_type", write.receiverType)
-			}
-		}
 	}
 	provenResourceHandles := make(map[string]bool)
 	resourceReleaseSitesByAcquisition := make(map[string][]handleOperationNode)
@@ -824,24 +695,6 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		result.Coverage = append(result.Coverage, item)
 	}
-	securityConfigurationStatus := "complete"
-	if analysis.Coverage.Syntax != "complete" || analysis.Coverage.Types != "complete" {
-		securityConfigurationStatus = "partial"
-	}
-	securityConfigurationUnresolved := 0
-	if securityConfigurationStatus != "complete" {
-		securityConfigurationUnresolved = 1
-	}
-	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_incomplete", "TLS verification configuration extraction requires complete Go syntax and type analysis", securityConfigurationUnresolved)
-	credentialLiteralStatus := "complete"
-	if analysis.Coverage.Syntax != "complete" || analysis.Coverage.Types != "complete" {
-		credentialLiteralStatus = "partial"
-	}
-	credentialLiteralUnresolved := 0
-	if credentialLiteralStatus != "complete" {
-		credentialLiteralUnresolved = 1
-	}
-	addCoverage("credential_literals", credentialLiteralStatus, "credential_literal_extraction_incomplete", "credential literal extraction requires complete Go syntax and type analysis", credentialLiteralUnresolved)
 	loaderStatus := repository.Coverage.Status
 	if loaderStatus != "complete" && loaderStatus != "partial" && loaderStatus != "error" {
 		loaderStatus = "partial"

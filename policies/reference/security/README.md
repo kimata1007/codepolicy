@@ -8,6 +8,7 @@ This directory contains the security reference policies from I18 as they are imp
 | SEC-02 | Data updates in classified protected functions must follow an authorization call. |
 | SEC-03 | A protected function must authorize before its direct call to a function that performs a data update. |
 | SEC-04 | An administrator operation must have a dominating check classified for its declared permission. |
+| SEC-05 | Classified external input that reaches a database update must pass through a dominating fail-closed validator. |
 
 Classify protected handler functions with `authentication_required: "true"`
 and authentication functions with `security_role: "authentication"`. Exact
@@ -22,6 +23,15 @@ SEC-04 classifies a privileged handler with `admin_operation: "true"` and a
 The check must dominate each database write in the handler. An unclassified or
 mismatched earlier check produces UNKNOWN; incomplete call, semantic-operation,
 or control-flow coverage also produces UNKNOWN.
+
+For SEC-05, classify an input handler with `external_input_required: "true"`.
+Classify validator functions with `security_role: "input_validation"` and
+`validation_behavior: "fail_closed"`. The analyzer must show that the same
+handler parameter reaches both the validator parameter and a database write,
+and the validator call must dominate that write. Unresolved source-to-sink flow
+is UNKNOWN. This release slice supports direct handler-local database writes;
+writers reached through an intermediate function remain outside its proven
+range.
 
 SEC-02 requires
 functions that protect data updates to use `authorization_required: "true"`;

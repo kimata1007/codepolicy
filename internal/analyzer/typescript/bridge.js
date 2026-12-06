@@ -542,7 +542,7 @@ function main() {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
             if (operation) {
-              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", control_flow_block: controlBlockForNode(node), file: fn.file, line: position.line + 1, column: position.character + 1 });
+              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", control_flow_block: controlBlockForNode(node), input_values: (node.arguments || []).map(valueIDForExpression).filter(Boolean), file: fn.file, line: position.line + 1, column: position.character + 1 });
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);

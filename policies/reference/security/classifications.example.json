@@ -48,6 +48,27 @@
         "security_role": "administrator_authorization",
         "permission": "users:delete"
       }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "HandleExternalInput",
+        "path": "internal/httpapi/input.go"
+      },
+      "values": {
+        "external_input_required": "true"
+      }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "ValidateExternalInput",
+        "path": "internal/httpapi/validation.go"
+      },
+      "values": {
+        "security_role": "input_validation",
+        "validation_behavior": "fail_closed"
+      }
     }
   ]
 }

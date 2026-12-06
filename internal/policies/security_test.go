@@ -480,6 +480,99 @@ export async function deleteUser(): Promise<void> {
 	}
 }
 
+func TestSEC05FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-05")
+	tests := []struct {
+		name     string
+		check    string
+		classify bool
+		want     string
+	}{
+		{name: "validated external parameter reaches update", check: "ValidateInput(input)", classify: true, want: evaluator.StatusPass},
+		{name: "external parameter reaches update without validation", want: evaluator.StatusFail},
+		{name: "unclassified call receives external parameter", check: "CheckInput(input)", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/httpapi/validation.go", "package httpapi\nfunc ValidateInput(string) {}\nfunc CheckInput(string) {}\n")
+			writeReferenceSource(t, root, "internal/httpapi/handler.go", `package httpapi
+import ("context"; "database/sql")
+func Handle(db *sql.DB, ctx context.Context, input string) error {
+  `+test.check+`
+  _, err := db.ExecContext(ctx, "UPDATE users SET name = ?", input)
+  return err
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/httpapi/handler.go"},
+				"values":   map[string]string{"external_input_required": "true"},
+			}}
+			if test.classify {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "ValidateInput", "path": "internal/httpapi/validation.go"},
+					"values":   map[string]string{"security_role": "input_validation", "validation_behavior": "fail_closed"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-05 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestSEC05FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-05")
+	tests := []struct {
+		name     string
+		check    string
+		classify bool
+		want     string
+	}{
+		{name: "validated external parameter reaches update", check: "await validateInput(input);", classify: true, want: evaluator.StatusPass},
+		{name: "external parameter reaches update without validation", want: evaluator.StatusFail},
+		{name: "unclassified call receives external parameter", check: "await checkInput(input);", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string, ...values: unknown[]): Promise<unknown>;`)
+			writeReferenceSource(t, root, "src/validation.ts", `export async function validateInput(value: string): Promise<void> {}
+export async function checkInput(value: string): Promise<void> {}`)
+			writeReferenceSource(t, root, "src/handler.ts", `import { query } from "pg";
+import { validateInput, checkInput } from "./validation";
+export async function handle(input: string): Promise<void> {
+  `+test.check+`
+  await query("UPDATE users SET name = $1", input);
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "handle", "path": "src/handler.ts"},
+				"values":   map[string]string{"external_input_required": "true"},
+			}}
+			if test.classify {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "validateInput", "path": "src/validation.ts"},
+					"values":   map[string]string{"security_role": "input_validation", "validation_behavior": "fail_closed"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func loadSecurityReferencePolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
