@@ -143,7 +143,7 @@ export = express;
 			system := analyzeAPISource(t, root)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				t.Fatalf("API-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+				t.Fatalf("API-01 from TypeScript source = %s, want %s; result: %#v; source routes: %#v; diagnostics: %#v", result.Status, test.want, result, apiRouteFacts(system), system.Diagnostics)
 			}
 			if test.want != evaluator.StatusPass {
 				assertSecurityResultEvidence(t, result)
@@ -191,4 +191,14 @@ func writeAPISource(t *testing.T, root, relativePath, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func apiRouteFacts(system model.Model) []model.Fact {
+	var routes []model.Fact
+	for _, fact := range system.Facts {
+		if fact.Kind == "api.route" {
+			routes = append(routes, fact)
+		}
+	}
+	return routes
 }
