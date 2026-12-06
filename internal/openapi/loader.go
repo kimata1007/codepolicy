@@ -21,16 +21,16 @@ const (
 )
 
 type operation struct {
-	method                  string
-	path                    string
-	operationID             string
-	requestSchemaPresent    bool
-	responseSchemaPresent   bool
-	requestSchema           map[string]any
-	requestSchemaResolution string
-	responseSchemas         []map[string]any
+	method                   string
+	path                     string
+	operationID              string
+	requestSchemaPresent     bool
+	responseSchemaPresent    bool
+	requestSchema            map[string]any
+	requestSchemaResolution  string
+	responseSchemas          []map[string]any
 	responseSchemaResolution string
-	file                    string
+	file                     string
 }
 
 func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
@@ -248,13 +248,13 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 			responseSchemas, responseResolution := extractResponseSchemas(rawOperation)
 			item := operation{
 				method: method, path: pathName,
-				operationID: stringValue(rawOperation["operationId"]),
-				file: file,
-				requestSchemaPresent: hasRequestSchema(pathItem, rawOperation),
-				responseSchemaPresent: hasResponseSchema(rawOperation),
-				requestSchema: requestSchema,
-				requestSchemaResolution: requestResolution,
-				responseSchemas: responseSchemas,
+				operationID:              stringValue(rawOperation["operationId"]),
+				file:                     file,
+				requestSchemaPresent:     hasRequestSchema(pathItem, rawOperation),
+				responseSchemaPresent:    hasResponseSchema(rawOperation),
+				requestSchema:            requestSchema,
+				requestSchemaResolution:  requestResolution,
+				responseSchemas:          responseSchemas,
 				responseSchemaResolution: responseResolution,
 			}
 			result = append(result, item)
@@ -526,11 +526,11 @@ func addOperation(result *model.Model, item operation) {
 	attributes := map[string]map[string]any{
 		"codepolicy": {
 			"method": item.method, "path": item.path,
-			"operation_id":            item.operationID,
-			"request_schema_present":  item.requestSchemaPresent,
-			"response_schema_present": item.responseSchemaPresent,
-			"schema_resolution":       "inline_subset",
-			"request_schema_resolution": item.requestSchemaResolution,
+			"operation_id":               item.operationID,
+			"request_schema_present":     item.requestSchemaPresent,
+			"response_schema_present":    item.responseSchemaPresent,
+			"schema_resolution":          "inline_subset",
+			"request_schema_resolution":  item.requestSchemaResolution,
 			"response_schema_resolution": item.responseSchemaResolution,
 		},
 	}
