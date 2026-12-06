@@ -75,7 +75,7 @@ func TestLoadPreservesPartialCoverageForMalformedNamedDocument(t *testing.T) {
 	root := t.TempDir()
 	writeDocument(t, root, "openapi.yaml", "openapi: [\n")
 
-	got, found, err := Load(root, model.Metadata{})
+	got, found, err := Load(root, testMetadata())
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -100,7 +100,7 @@ info: {title: ignored, version: "1"}
 paths: {}
 `)
 
-	got, found, err := Load(root, model.Metadata{})
+	got, found, err := Load(root, testMetadata())
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
