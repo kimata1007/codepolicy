@@ -92,6 +92,11 @@ uncertain_candidate(function_id, permission, write_id) if {
 	edge.kind == "calls"
 	edge.from == function_id
 	edge.certainty == "exact"
+	write_operation := input.nodes[write_id]
+	some evidence_id in edge.evidence_ids
+	call_evidence := input.evidence[evidence_id]
+	call_evidence.location.path == write_operation.location.path
+	call_evidence.location.start_line < write_operation.location.start_line
 	call_block := control_flow_block_for_call(edge)
 	write_block := control_flow_block_for_operation(input.nodes[write_id])
 	reachable(call_block, write_block)
@@ -105,6 +110,11 @@ uncertain_candidate(function_id, permission, write_id) if {
 	edge.kind == "calls"
 	edge.from == function_id
 	edge.certainty == "exact"
+	write_operation := input.nodes[write_id]
+	some evidence_id in edge.evidence_ids
+	call_evidence := input.evidence[evidence_id]
+	call_evidence.location.path == write_operation.location.path
+	call_evidence.location.start_line < write_operation.location.start_line
 	call_block := control_flow_block_for_call(edge)
 	write_block := control_flow_block_for_operation(input.nodes[write_id])
 	reachable(call_block, write_block)
