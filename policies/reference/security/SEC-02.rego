@@ -4,7 +4,9 @@ import rego.v1
 
 result := {"violations": violations, "unknowns": unknowns}
 
-violations := [finding |
+violations := array.concat(missing_authorization_violations, authorization_bypass_violations)
+
+missing_authorization_violations := [finding |
 	some fact in input.facts
 	fact.kind == "database.write"
 	operation := input.nodes[fact.subject]
@@ -17,6 +19,20 @@ violations := [finding |
 	not has_unclassified_preceding_call(owner.id, operation.location.start_line)
 	not call_graph_is_incomplete
 	finding := {"message": "protected data update is not preceded by a classified authorization call", "subject": operation.id, "related": [owner.id], "evidence": fact.evidence_ids}
+]
+
+authorization_bypass_violations := [finding |
+	some fact in input.facts
+	fact.kind == "database.write"
+	operation := input.nodes[fact.subject]
+	some owner_edge in input.edges
+	owner_edge.kind == "contains"
+	owner_edge.to == operation.id
+	owner := input.nodes[owner_edge.from]
+	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
+	has_authorization_candidate(owner.id, operation.location.start_line)
+	unauthorized_path_reaches(owner.id, operation)
+	finding := {"message": "protected data update is reachable on a path that bypasses classified authorization", "subject": operation.id, "related": [owner.id], "evidence": fact.evidence_ids}
 ]
 
 unknowns := array.concat(array.concat(partial_coverage_unknowns, unknown_targets), authorization_result_unknowns)
@@ -71,6 +87,73 @@ authorization_result_unknowns := [finding |
 	not call_graph_is_incomplete
 	finding := {"message": "authorization call result is not proven to guard the data update", "subject": operation.id, "reason": "the authorization result is unchecked or its successful path cannot be established", "evidence": fact.evidence_ids}
 ]
+
+unauthorized_path_reaches(function_id, operation) if {
+	some entry in input.edges
+	entry.kind == "control_flow_entry"
+	entry.from == function_id
+	operation_block := control_flow_block_for_operation(operation)
+	authorization_blocks := {block_id |
+		some edge in input.edges
+		edge.kind == "calls"
+		edge.from == function_id
+		edge.certainty == "exact"
+		target := input.nodes[edge.to]
+		object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+		block_id := control_flow_block_for_call(edge)
+	}
+	count(authorization_blocks) > 0
+	remaining_graph := {source: destinations |
+		some edge in input.edges
+		edge.kind == "flows_to"
+		control_flow_edge(edge)
+		not edge.from in authorization_blocks
+		not edge.to in authorization_blocks
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "flows_to"
+			control_flow_edge(candidate)
+			candidate.from == source
+			not candidate.from in authorization_blocks
+			not candidate.to in authorization_blocks
+		}
+	}
+	reachable_nodes := graph.reachable(remaining_graph, {entry.to})
+	operation_block in reachable_nodes
+}
+
+control_flow_edge(edge) if {
+	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
+}
+
+control_flow_edge(edge) if {
+	object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
+}
+
+control_flow_block_for_call(edge) := node.id if {
+	block_id := object.get(object.get(edge.attributes, "typescript", {}), "control_flow_block", "")
+	block_id != ""
+	node := typescript_control_flow_node(block_id)
+}
+
+control_flow_block_for_call(edge) := node.id if {
+	ssa_id := object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "")
+	ssa_id != ""
+	node := control_flow_node(ssa_id)
+}
+
+control_flow_block_for_operation(operation) := node.id if {
+	block_id := object.get(object.get(operation.attributes, "codepolicy", {}), "control_flow_block", "")
+	block_id != ""
+	node := typescript_control_flow_node(block_id)
+}
+
+control_flow_block_for_operation(operation) := node.id if {
+	ssa_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
+	ssa_id != ""
+	node := control_flow_node(ssa_id)
+}
 
 has_authorization_candidate(function_id, update_line) if {
 	some edge in input.edges

@@ -649,7 +649,7 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 		{name: "missing authorization", want: evaluator.StatusFail},
 		{name: "classified void authorization dominates update", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusPass},
 		{name: "awaited authorization dominates update", precedingCall: "await ensureAllowed();", authorization: "async function ensureAllowed(): Promise<void> {}", classifyAuth: true, want: evaluator.StatusPass},
-		{name: "conditional authorization does not guard update", precedingCall: "if (flag) { ensureAllowed(); }", classifyAuth: true, want: evaluator.StatusUnknown},
+		{name: "conditional authorization can be bypassed", precedingCall: "if (flag) { ensureAllowed(); }", classifyAuth: true, want: evaluator.StatusFail},
 		{name: "unclassified preceding call", precedingCall: "ensureAllowed();", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {

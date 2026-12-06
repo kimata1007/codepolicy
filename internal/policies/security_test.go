@@ -182,6 +182,32 @@ func Update(db *sql.DB, ctx context.Context) error {
 			want:         evaluator.StatusPass,
 		},
 		{
+			name: "conditional authorization can be bypassed",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context, skip bool) error {
+	if !skip {
+		if err := Authorize(); err != nil { return err }
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			classifyAuth: true,
+			want:         evaluator.StatusFail,
+		},
+		{
+			name: "conditional authorization can be bypassed",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context, skip bool) error {
+	if !skip {
+		if err := Authorize(); err != nil { return err }
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			classifyAuth: true,
+			want:         evaluator.StatusFail,
+		},
+		{
 			name: "database update without authorization is rejected",
 			body: "func Update(db *sql.DB, ctx context.Context) error { _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
 			want: evaluator.StatusFail,
