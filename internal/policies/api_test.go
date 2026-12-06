@@ -31,16 +31,16 @@ paths:
 func TestAPI01FromGoSource(t *testing.T) {
 	policy := loadAPIReferencePolicy(t, "API-01")
 	tests := []struct {
-		name       string
-		route      string
-		contract   string
-		want       string
+		name     string
+		route    string
+		contract string
+		want     string
 	}{
 		{name: "matching route passes", route: "mux.HandleFunc(\"GET /health\", health)", contract: apiHealthContract, want: evaluator.StatusPass},
 		{name: "route absent from contract fails", route: "mux.HandleFunc(\"GET /internal\", health)", contract: apiHealthContract, want: evaluator.StatusFail},
 		{name: "dynamic route remains unknown", route: "mux.HandleFunc(pattern, health)", contract: apiHealthContract, want: evaluator.StatusUnknown},
 		{
-			name: "declared request schema remains unknown",
+			name:  "declared request schema remains unknown",
 			route: "mux.HandleFunc(\"POST /health\", health)",
 			contract: `openapi: 3.0.3
 info:
@@ -69,7 +69,7 @@ paths:
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeAPISource(t, root, "go.mod", "module example.test/api\n\ngo 1.23\n")
-			body := "package api\nimport \"net/http\"\nfunc Register(mux *http.ServeMux, pattern string) { "+test.route+" }\nfunc health(http.ResponseWriter, *http.Request) {}\n"
+			body := "package api\nimport \"net/http\"\nfunc Register(mux *http.ServeMux, pattern string) { " + test.route + " }\nfunc health(http.ResponseWriter, *http.Request) {}\n"
 			writeAPISource(t, root, "routes.go", body)
 			writeAPISource(t, root, "openapi.yaml", test.contract)
 			system := analyzeAPISource(t, root)
@@ -102,7 +102,7 @@ func TestAPI01FromTypeScriptSource(t *testing.T) {
 		{name: "route absent from contract fails", route: "app.get(\"/internal\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusFail},
 		{name: "dynamic route remains unknown", route: "const routePath = getRoutePath(); app.get(routePath, (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusUnknown},
 		{
-			name: "declared response schema remains unknown",
+			name:  "declared response schema remains unknown",
 			route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });",
 			contract: `openapi: 3.0.3
 info:
