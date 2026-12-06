@@ -37,8 +37,6 @@ violations := [finding |
 	}
 ]
 
-unknowns := array.concat(unresolved_routes, unresolved_contract_formats)
-
 unresolved_routes := [finding |
 	some route_fact in input.facts
 	route_fact.kind == "api.route"
@@ -97,7 +95,31 @@ unmatched_routes := [finding |
 	}
 ]
 
-unknowns := array.concat(array.concat(unresolved_routes, unresolved_contract_formats), unmatched_routes)
+unmatched_contracts := [finding |
+	some contract_fact in input.facts
+	contract_fact.kind == "api.contract"
+	contract := input.nodes[contract_fact.subject]
+	attributes := object.get(contract.attributes, "codepolicy", {})
+	not has_route(object.get(attributes, "method", ""), object.get(attributes, "path", ""))
+	finding := {
+		"message": "OpenAPI response format has no extracted route",
+		"subject": contract.id,
+		"reason": "the repository route catalog may not cover the framework or source file",
+		"evidence": contract_fact.evidence_ids,
+	}
+]
+
+has_route(method, path) if {
+	some fact in input.facts
+	fact.kind == "api.route"
+	route := input.nodes[fact.subject]
+	attributes := object.get(route.attributes, "codepolicy", {})
+	object.get(attributes, "resolution", object.get(attributes, "request_resolution", "")) == "exact"
+	object.get(attributes, "method", "") == method
+	object.get(attributes, "path", "") == path
+}
+
+unknowns := array.concat(array.concat(array.concat(unresolved_routes, unresolved_contract_formats), unmatched_routes), unmatched_contracts)
 
 has_contract(method, path) if {
 	some fact in input.facts
