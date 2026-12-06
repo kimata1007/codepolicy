@@ -167,14 +167,15 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-sec07-plaintext-http",
-      "pull_request": 151,
+      "branch": "codex/i18-sec08-required-encryption",
+      "pull_request": 152,
       "stacked_pull_requests": [
         147,
         148,
         149,
         150,
-        151
+        151,
+        152
       ]
     },
     {
@@ -244,7 +245,8 @@
         148,
         149,
         150,
-        151
+        151,
+        152
       ],
       "branch": "codex/i18-sec03-interprocedural-auth",
       "pull_request": 149
@@ -877,19 +879,19 @@
     },
     {
       "id": "SEC-08",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "implemented_pending_ci",
+          "fail": "implemented_pending_ci",
+          "unknown": "implemented_pending_ci",
+          "evidence": "implemented_pending_ci"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "implemented_pending_ci",
+          "fail": "implemented_pending_ci",
+          "unknown": "implemented_pending_ci",
+          "evidence": "implemented_pending_ci"
         }
       }
     },
