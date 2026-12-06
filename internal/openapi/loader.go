@@ -133,7 +133,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 	})
 	result.Normalize()
 	if err := result.Validate(); err != nil {
-		return model.Model{}, false, errors.New("build OpenAPI contract model")
+		return model.Model{}, false, fmt.Errorf("build OpenAPI contract model: %w", err)
 	}
 	return result, true, nil
 }
