@@ -116,7 +116,7 @@ declare namespace express {
 }
 export = express;
 `)
-			source := "import express = require(\"express\");\nconst app = express();\nfunction ValidateRequest(value: { Name: string }): void {}\nfunction register() { " + test.route + " }\n"
+			source := "import express = require(\"express\");\nfunction ValidateRequest(value: { Name: string }): void {}\nfunction register(app: express.Express) { " + test.route + " }\n"
 			writeAPISource(t, root, "src/routes.ts", source)
 			writeAPISource(t, root, "openapi.yaml", api05RequestContract)
 			system := analyzeAPIWithClassifications(t, root)
