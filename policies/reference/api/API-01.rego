@@ -4,7 +4,9 @@ import rego.v1
 
 result := {"violations": violations, "unknowns": unknowns}
 
-violations := array.concat(route_violations, schema_mismatches)\n\nroute_violations := [finding |
+violations := array.concat(route_violations, schema_mismatches)
+
+route_violations := [finding |
 	some fact in input.facts
 	fact.kind == "api.route"
 	route := input.nodes[fact.subject]
