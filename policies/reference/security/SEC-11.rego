@@ -30,11 +30,7 @@ unclassified_or_unproven_checks := [finding |
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "tenant_scope_required", "") == "true"
 	not has_shared_tenant_validation(owner.id, operation)
-	or {
-		has_preceding_call(owner.id, operation)
-	} {
-		has_incomplete_call_graph
-	}
+	may_be_unproven(owner.id, operation)
 	finding := {"message": "tenant validation cannot be proven for this database access", "subject": operation.id, "reason": "the preceding call is unclassified, call-graph coverage is incomplete, or the same direct tenant parameter is not proven", "evidence": fact.evidence_ids}
 ]
 
@@ -129,4 +125,12 @@ has_incomplete_call_graph if {
 	coverage.feature == "call_graph"
 	coverage.scope == "repository"
 	coverage.status != "complete"
+}
+
+may_be_unproven(owner_id, operation) if {
+	has_preceding_call(owner_id, operation)
+}
+
+may_be_unproven(_, _) if {
+	has_incomplete_call_graph
 }
