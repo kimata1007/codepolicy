@@ -49,7 +49,7 @@ paths:
             ` + test.media + `:
               schema:
 `
-			for _, line := range splitLines(test.schema) {
+			for _, line := range api03SplitLines(test.schema) {
 				contract += "                " + line + "\n"
 			}
 			writeAPISource(t, root, "routes.go", body)
@@ -121,7 +121,7 @@ paths:
             ` + test.media + `:
               schema:
 `
-			for _, line := range splitLines(test.schema) {
+			for _, line := range api03SplitLines(test.schema) {
 				contract += "                " + line + "\n"
 			}
 			writeAPISource(t, root, "openapi.yaml", contract)
@@ -137,7 +137,7 @@ paths:
 	}
 }
 
-func splitLines(value string) []string {
+func api03SplitLines(value string) []string {
 	var lines []string
 	start := 0
 	for index := 0; index <= len(value); index++ {
