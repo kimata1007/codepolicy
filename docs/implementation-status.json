@@ -167,7 +167,7 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-api05-input-validation",
+      "branch": "codex/i18-api06-deprecated-api",
       "pull_request": 162,
       "stacked_pull_requests": [
         147,
@@ -1383,7 +1383,7 @@
     },
     {
       "id": "API-06",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -1397,7 +1397,8 @@
           "unknown": "not_run",
           "evidence": "not_run"
         }
-      }
+      },
+      "branch": "codex/i18-api06-deprecated-api"
     },
     {
       "id": "API-07",
