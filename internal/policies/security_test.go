@@ -1117,9 +1117,11 @@ func sec10FlowDebug(system model.Model) string {
 		Operations []model.Node `json:"operations"`
 		Parameters []model.Node `json:"parameters"`
 		Flows      []model.Edge `json:"flows"`
+		FlowNodes  []model.Node `json:"flow_nodes"`
 	}
 	out := summary{}
 	operationIDs := map[string]bool{}
+	parameterIDs := map[string]bool{}
 	for _, fact := range system.Facts {
 		if fact.Kind == "process.exec" {
 			operationIDs[fact.Subject] = true
@@ -1131,11 +1133,23 @@ func sec10FlowDebug(system model.Model) string {
 		tsKind, _ := node.Attributes["typescript"]["value_kind"].(string)
 		if goKind == "parameter" || tsKind == "parameter" {
 			out.Parameters = append(out.Parameters, node)
+			parameterIDs[node.ID] = true
 		}
 	}
+	flowNodeIDs := map[string]bool{}
 	for _, edge := range system.Edges {
-		if edge.Kind == "flows_to" && operationIDs[edge.To] {
+		if edge.Kind != "flows_to" {
+			continue
+		}
+		if operationIDs[edge.To] || parameterIDs[edge.From] || parameterIDs[edge.To] {
 			out.Flows = append(out.Flows, edge)
+			flowNodeIDs[edge.From] = true
+			flowNodeIDs[edge.To] = true
+		}
+	}
+	for id := range flowNodeIDs {
+		if node, ok := system.Nodes[id]; ok {
+			out.FlowNodes = append(out.FlowNodes, node)
 		}
 	}
 	encoded, _ := json.Marshal(out)
