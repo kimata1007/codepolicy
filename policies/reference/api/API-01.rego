@@ -122,7 +122,9 @@ response_schema_mismatches := [finding |
 	object.get(route_attributes, "method", "") == method
 	object.get(route_attributes, "path", "") == path
 	object.get(route_attributes, "response_schema_resolution", "") == "exact"
-	contract_schema := object.get(contract_attributes, "response_schemas", [])[0]\n\tobject.get(route_attributes, "response_schema", null) != contract_schema
+	some contract_schema_entry in object.get(contract_attributes, "response_schemas", [])
+	contract_schema := object.get(contract_schema_entry, "schema", null)
+	object.get(route_attributes, "response_schema", null) != contract_schema
 	finding := {"message": "handler response schema does not match the OpenAPI contract", "subject": route.id, "related": [contract.id], "evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(route_attributes, "response_schema_evidence", []))}
 ]
 
@@ -132,7 +134,7 @@ request_schema_supported(contract_attributes, route_attributes) if {
 }
 
 response_schema_supported(contract_attributes, route_attributes) if {
-	object.get(contract_attributes, "response_schema_resolution", "") == "inline_subset"
+	object.get(contract_attributes, "response_schema_resolution", "") == "exact"
 	count(object.get(contract_attributes, "response_schemas", [])) == 1
 	object.get(route_attributes, "response_schema_resolution", "") == "exact"
 }
