@@ -917,19 +917,19 @@
     },
     {
       "id": "SEC-10",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "implemented_pending_ci",
-          "fail": "implemented_pending_ci",
-          "unknown": "implemented_pending_ci",
-          "evidence": "implemented_pending_ci"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "implemented_pending_ci",
-          "fail": "implemented_pending_ci",
-          "unknown": "implemented_pending_ci",
-          "evidence": "implemented_pending_ci"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
