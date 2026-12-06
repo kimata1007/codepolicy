@@ -291,7 +291,7 @@ function main() {
         const members = checker.getPropertiesOfType(type);
         for (const property of members) {
           const declaration = property.valueDeclaration || (property.declarations || [])[0];
-          if (!declaration || (declaration.kind !== ts.SyntaxKind.PropertySignature && declaration.kind !== ts.SyntaxKind.PropertyDeclaration)) return null;
+          if (!declaration || ![ts.SyntaxKind.PropertySignature, ts.SyntaxKind.PropertyDeclaration, ts.SyntaxKind.PropertyAssignment, ts.SyntaxKind.ShorthandPropertyAssignment].includes(declaration.kind)) return null;
           const propertyType = checker.getTypeOfSymbolAtLocation(property, declaration);
           const schema = jsonSchemaForType(propertyType, depth + 1, visiting);
           if (!schema) return null;
