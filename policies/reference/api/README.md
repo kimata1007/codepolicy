@@ -89,3 +89,29 @@ The classification is an owner assertion that the function validates API input.
 The current policy verifies the direct call from the route handler; it does not
 prove that the decoded request value is passed into the validator or that every
 field is checked. Indirect validators remain UNKNOWN.
+
+## API-06: Prohibit deprecated API calls
+
+API-06 fails on an exact call to a function classified with
+`deprecated_api: "true"`. Possible dispatch to a classified deprecated
+function is UNKNOWN. The policy requires complete call-graph coverage; dynamic,
+external, and unsupported call patterns that make coverage partial remain
+UNKNOWN.
+
+Example classification:
+
+```json
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": { "kind": "function", "name": "LegacyAPI" },
+      "values": { "deprecated_api": "true" }
+    }
+  ]
+}
+```
+
+The analyzer does not infer deprecation from language-specific documentation
+annotations. Project owners classify deprecated functions explicitly, and the
+same Rego policy applies to Go and TypeScript models.
