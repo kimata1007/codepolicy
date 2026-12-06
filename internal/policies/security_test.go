@@ -591,11 +591,11 @@ func TestSEC09FromGoSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			writeReferenceSource(t, root, "credentials.go", "package app\nconst "+test.variable+" = \"fixture-secret\"\nfunc use() string { return "+test.variable+" }\n")
+			writeReferenceSource(t, root, "credentials.go", "package app\nfunc "+test.variable+"() string { return \"fixture-secret\" }\nfunc use() string { return "+test.variable+"() }\n")
 			var declarations []map[string]any
 			if test.classified {
 				declarations = append(declarations, map[string]any{
-					"selector": map[string]string{"kind": "language_specific.go_const", "name": test.variable, "path": "credentials.go"},
+					"selector": map[string]string{"kind": "function", "name": test.variable, "path": "credentials.go"},
 					"values":   map[string]string{"security_role": "credential"},
 				})
 			}
