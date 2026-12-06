@@ -15,7 +15,7 @@ violations := [finding |
 	write_owner.id == operation.id
 	admin_operation_path(operation.id, operation.id)
 	not matching_admin_check_dominates(operation.id, required_permission, write.subject)
-	not uncertain_candidate(operation.id, write.subject)
+	not uncertain_candidate(operation.id, required_permission, write.subject)
 	not analysis_incomplete
 	finding := {"message": "administrator operation reaches a data update without the required permission check", "subject": write.subject, "related": [operation.id], "evidence": write.evidence_ids}
 ]
@@ -45,7 +45,7 @@ candidate_findings := [finding |
 	containing_function(write.subject).id == operation.id
 	admin_operation_path(operation.id, operation.id)
 	not matching_admin_check_dominates(operation.id, required_permission, write.subject)
-	uncertain_candidate(operation.id, write.subject)
+	uncertain_candidate(operation.id, required_permission, write.subject)
 	not analysis_incomplete
 	finding := {"message": "an earlier unclassified or mismatched check may enforce the required permission", "reason": "administrator_permission_check_unproven", "subject": write.subject, "related": [operation.id], "evidence": write.evidence_ids}
 ]
@@ -87,7 +87,7 @@ matching_admin_check_dominates(function_id, permission, write_id) if {
 	not reachable_avoiding(entry.to, write_block, check_block)
 }
 
-uncertain_candidate(function_id, write_id) if {
+uncertain_candidate(function_id, permission, write_id) if {
 	some edge in input.edges
 	edge.kind == "calls"
 	edge.from == function_id
@@ -100,7 +100,7 @@ uncertain_candidate(function_id, write_id) if {
 	object.get(attributes, "security_role", "") != "administrator_authorization"
 }
 
-uncertain_candidate(function_id, write_id) if {
+uncertain_candidate(function_id, permission, write_id) if {
 	some edge in input.edges
 	edge.kind == "calls"
 	edge.from == function_id
