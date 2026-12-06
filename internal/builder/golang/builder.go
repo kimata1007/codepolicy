@@ -390,13 +390,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 
 	type apiHandlerSchemas struct {
-		requestSchema      map[string]any
-		requestResolution  string
-		requestEvidence    []string
-		responseSchema     map[string]any
-		responseResolution string
-		responseEvidence   []string
-		responseFormat     string
+		requestSchema            map[string]any
+		requestResolution        string
+		requestEvidence          []string
+		responseSchema           map[string]any
+		responseResolution       string
+		responseEvidence         []string
+		responseFormat           string
 		responseFormatResolution string
 	}
 	handlerSchemas := map[string]apiHandlerSchemas{}
