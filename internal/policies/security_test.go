@@ -575,6 +575,81 @@ export async function handle(input: string): Promise<void> {
 	}
 }
 
+func TestSEC07FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-07")
+	tests := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{name: "classified literal HTTP request fails", url: `"http://example.test/api"`, want: evaluator.StatusFail},
+		{name: "classified literal HTTPS request passes", url: `"https://example.test/api"`, want: evaluator.StatusPass},
+		{name: "dynamic request scheme is unknown", url: "target", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "handler.go", `package app
+import "net/http"
+func Handler(target string) error {
+  _, err := http.Get(`+test.url+`)
+  return err
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handler", "path": "handler.go"},
+				"values":   map[string]string{"plaintext_http_forbidden": "true"},
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-07 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC07FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-07")
+	tests := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{name: "classified literal HTTP request fails", url: `"http://example.test/api"`, want: evaluator.StatusFail},
+		{name: "classified literal HTTPS request passes", url: `"https://example.test/api"`, want: evaluator.StatusPass},
+		{name: "dynamic request scheme is unknown", url: "target", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/handler.ts", `export async function handler(target: string): Promise<Response> {
+  return fetch(`+test.url+`);
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "handler", "path": "src/handler.ts"},
+				"values":   map[string]string{"plaintext_http_forbidden": "true"},
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestSEC06FromGoSource(t *testing.T) {
 	policy := loadSecurityReferencePolicy(t, "SEC-06")
 	tests := []struct {

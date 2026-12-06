@@ -330,16 +330,24 @@ function main() {
         const requestMethod = methodName || propertyLiteral(options, "method").toUpperCase() || methodDefault;
         let destination = "";
         let destinationResolution = "unknown";
+        let requestScheme = "";
+        let requestSchemeResolution = "unknown";
         if (rawURL) {
           try {
             const parsed = new URL(rawURL);
             if (parsed.protocol === "http:" || parsed.protocol === "https:") {
               destination = parsed.hostname.toLowerCase();
               destinationResolution = "exact";
+              requestScheme = parsed.protocol.slice(0, -1).toLowerCase();
+              requestSchemeResolution = "exact";
             }
           } catch (_) {}
         }
-        return { destination, destination_resolution: destinationResolution, request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown" };
+        return {
+          destination, destination_resolution: destinationResolution,
+          request_scheme: requestScheme, request_scheme_resolution: requestSchemeResolution,
+          request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown"
+        };
       };
       const resourceMetadata = () => {
         const value = node.arguments && node.arguments[0];
