@@ -162,6 +162,8 @@ unmatched_routes := [finding |
 ]
 
 
+unknowns := array.concat(array.concat(array.concat(unobserved_error_routes, unresolved_error_responses), ambiguous_error_contracts), unmatched_routes)
+
 response_status_matches(contract_status, source_status) if {
 	contract_status == sprintf("%v", [source_status])
 }
