@@ -637,7 +637,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			if inputValue := dataFlowValueIDs[edge.From]; inputValue != "" {
 				if operationNode := semanticOperationNodesBySSAID[edge.To]; operationNode != "" {
 					addEdge("flows_to", inputValue, operationNode, "extracted", "exact", "semantic-input:"+edge.From+":"+edge.To, evidenceIDs,
-						map[string]map[string]any{"go": {"data_flow_kind": "semantic_input"}})
+						map[string]map[string]any{"go": {"data_flow_kind": "direct_call_argument"}})
 				}
 			}
 		}

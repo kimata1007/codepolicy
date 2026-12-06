@@ -249,7 +249,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}, evidence)
 		for _, inputValue := range operation.InputValues {
 			if from := dataValues[inputValue]; from != "" {
-				addEdge("flows_to", from, operationNode, "exact", site+":semantic_input:"+inputValue, []string{evidence}, map[string]map[string]any{"typescript": {"data_flow_kind": "semantic_input"}})
+				addEdge("flows_to", from, operationNode, "exact", site+":semantic_input:"+inputValue, []string{evidence}, map[string]map[string]any{"typescript": {"data_flow_kind": "direct_call_argument"}})
 			}
 		}
 		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)

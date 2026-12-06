@@ -95,7 +95,7 @@ func TestBuildCombinesGoSourceAndExplicitCoverage(t *testing.T) {
 
 func hasSemanticInputFromParameter(system model.Model) bool {
 	for _, edge := range system.Edges {
-		if edge.Kind != "flows_to" || edge.Attributes["go"]["data_flow_kind"] != "semantic_input" {
+		if edge.Kind != "flows_to" || edge.Attributes["go"]["data_flow_kind"] != "direct_call_argument" {
 			continue
 		}
 		from, fromOK := system.Nodes[edge.From]
