@@ -601,7 +601,14 @@ func TestSEC09FromGoSource(t *testing.T) {
 			}
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
-				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+				system := analyzeSecuritySource(t, root, declarations)
+				var credentialFacts []string
+				for _, fact := range system.Facts {
+					if fact.Kind == "security.credential_literal" {
+						credentialFacts = append(credentialFacts, system.Nodes[fact.Subject].Name)
+					}
+				}
+				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v; credential facts: %v; coverage: %#v", result.Status, test.want, result, credentialFacts, system.Coverage)
 			}
 			if test.want != evaluator.StatusPass {
 				assertSecurityResultEvidence(t, result)
