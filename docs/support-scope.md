@@ -18,6 +18,7 @@ The I22 TypeScript operation catalog is intentionally symbol- and syntax-based:
 | Operation family | Recognized patterns | Evidence and limits |
 |---|---|---|
 | HTTP | Global `fetch`; `axios`, `got`, and `undici` request/get/post/put/patch/delete/head calls | A literal absolute HTTP(S) URL contributes only its hostname. A literal method is recorded. Relative or computed URLs and missing methods remain unresolved. |
+| TLS verification | `node:tls` `connect`; `node:https` `request`/`get` and `new Agent(...)` calls with directly visible options | A literal `rejectUnauthorized: false` is reported as disabled; literal `true` is accepted. Dynamic settings and object spreads are UNKNOWN. Other clients and framework-specific TLS options remain outside this slice. |
 | Database | `pg`, `mysql`, `mysql2`, `sequelize`, and `knex` query/execute/raw calls; Prisma Client read/write methods | A leading SQL keyword classifies a literal query as read/write or transaction begin/commit/rollback. Dynamic or unrecognized SQL is an unknown `database.query`. Prisma methods are mapped by resolved symbol name. |
 | Cache | Common read/write methods from `redis`, `ioredis`, and `@redis/client` | The package symbol and source call site are recorded; key values and cache state are not inferred. |
 | Filesystem and processes | Selected `node:fs`, `node:fs/promises`, `fs`, `node:child_process`, and `child_process` calls | Literal file paths are retained with exact resolution. Computed paths, resource lifetime, command arguments, and process outcomes are not inferred. |
