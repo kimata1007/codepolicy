@@ -1,0 +1,8 @@
+id: API-04
+title: Require the specified API error response format
+query: data.codepolicy.api.api04.result
+model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete

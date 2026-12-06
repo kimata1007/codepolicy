@@ -223,6 +223,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence         []string
 		format           string
 		formatResolution string
+		errorResponses   []map[string]any
+		errorResolution  string
 	}
 	apiResponseSchemas := map[string]apiResponseSchema{}
 	for _, operation := range analysis.SemanticOperations {
@@ -240,6 +242,25 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		schema.evidence = append(schema.evidence, addEvidence("source.api_response_schema", operation.File, operation.Line, operation.Column))
 		schema.format = "application/json"
 		schema.formatResolution = "exact"
+		if operation.ResponseStatusResolution == "exact" && operation.ResponseStatus >= 400 || operation.ResponseStatusResolution == "unknown" {
+			statusResolution := operation.ResponseStatusResolution
+			if statusResolution == "" || statusResolution == "absent" {
+				statusResolution = "unknown"
+			}
+			responseEvidence := addEvidence("source.api_error_response", operation.File, operation.Line, operation.Column)
+			schema.errorResponses = append(schema.errorResponses, map[string]any{
+				"status":                     operation.ResponseStatus,
+				"status_resolution":          statusResolution,
+				"response_format":            "application/json",
+				"response_format_resolution": "exact",
+				"evidence":                   []string{responseEvidence},
+			})
+			if statusResolution != "exact" {
+				schema.errorResolution = "unknown"
+			} else if schema.errorResolution == "" {
+				schema.errorResolution = "exact"
+			}
+		}
 		apiResponseSchemas[operation.Caller] = schema
 	}
 	semanticOperationSites := make(map[string]bool, len(analysis.SemanticOperations))
@@ -311,6 +332,12 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				}
 				attributes["response_format_evidence"] = unique(responseSchema.evidence)
 			}
+			if responseSchema, ok := apiResponseSchemas[operation.Handler]; ok && len(responseSchema.errorResponses) > 0 {
+				attributes["error_responses"] = responseSchema.errorResponses
+				attributes["error_response_resolution"] = responseSchema.errorResolution
+			} else {
+				attributes["error_response_resolution"] = "unknown"
+			}
 		}
 		if operation.Kind == "api.response" {
 			attributes["response_schema_resolution"] = operation.ResponseSchemaResolution
@@ -319,6 +346,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			}
 			attributes["response_format"] = "application/json"
 			attributes["response_format_resolution"] = "exact"
+			attributes["response_status"] = operation.ResponseStatus
+			attributes["response_status_resolution"] = operation.ResponseStatusResolution
 		}
 		if strings.HasPrefix(operation.Kind, "file.") || operation.Kind == "resource.acquire" {
 			attributes["path_resolution"] = operation.ResourceResolution

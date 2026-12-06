@@ -46,3 +46,18 @@ method/path pair. Dynamic method or path expressions remain UNKNOWN. A declared
 contract endpoint without an extracted source route is outside this policy's
 directional check; API-01 reports that case as UNKNOWN because route extraction
 may not cover every framework.
+
+## API-04: Require the declared error response format
+
+API-04 compares statically recognized source error responses with the matched
+OpenAPI operation's applicable error response media type. It recognizes Go
+`net/http.Error` and `net/http.NotFound` as `text/plain`, and Express
+`Response.status(4xx/5xx).json(value)` as `application/json`. Exact status,
+`4XX`/`5XX`, and `default` response entries are considered. Missing or
+mismatched declared formats are FAIL. Multiple applicable formats, dynamic
+status values, and routes without a recognized error response are UNKNOWN.
+
+The current implementation checks the media type and status selection. It does
+not prove that every runtime error branch was extracted or validate the error
+payload against the OpenAPI schema. Unsupported error helpers and response
+frameworks remain outside the analyzed subset.
