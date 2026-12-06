@@ -575,6 +575,105 @@ export async function handle(input: string): Promise<void> {
 	}
 }
 
+func TestSEC08FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-08")
+	tests := []struct {
+		name       string
+		preparation string
+		classify   bool
+		want       string
+	}{
+		{name: "classified encryption precedes update", preparation: "input = EncryptInput(input)", classify: true, want: evaluator.StatusPass},
+		{name: "update has no encryption call", want: evaluator.StatusFail},
+		{name: "unclassified transformation precedes update", preparation: "input = TransformInput(input)", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
+			writeReferenceSource(t, root, "handler.go", `package app
+import ("context"; "database/sql")
+var db *sql.DB
+var ctx context.Context
+func EncryptInput(input string) string { return input }
+func TransformInput(input string) string { return input }
+func saveUser(input string) error {
+  `+test.preparation+`
+  _, err := db.ExecContext(ctx, "UPDATE users SET name = ?", input)
+  return err
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "saveUser", "path": "handler.go"},
+				"values":   map[string]string{"encryption_required": "true"},
+			}}
+			if test.classify {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "EncryptInput", "path": "handler.go"},
+					"values":   map[string]string{"security_role": "encryption"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-08 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC08FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-08")
+	tests := []struct {
+		name        string
+		preparation string
+		classify    bool
+		want        string
+	}{
+		{name: "classified encryption precedes update", preparation: "input = encryptInput(input);", classify: true, want: evaluator.StatusPass},
+		{name: "update has no encryption call", want: evaluator.StatusFail},
+		{name: "unclassified transformation precedes update", preparation: "input = transformInput(input);", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string, ...values: unknown[]): Promise<unknown>;`)
+			writeReferenceSource(t, root, "src/handler.ts", `import { query } from "pg";
+function encryptInput(input: string): string { return input; }
+function transformInput(input: string): string { return input; }
+export async function saveUser(input: string): Promise<void> {
+  `+test.preparation+`
+  await query("UPDATE users SET name = $1", input);
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "saveUser", "path": "src/handler.ts"},
+				"values":   map[string]string{"encryption_required": "true"},
+			}}
+			if test.classify {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "encryptInput", "path": "src/handler.ts"},
+					"values":   map[string]string{"security_role": "encryption"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestSEC07FromGoSource(t *testing.T) {
 	policy := loadSecurityReferencePolicy(t, "SEC-07")
 	tests := []struct {
