@@ -13,7 +13,7 @@ violations := [finding |
 	method := object.get(route_attributes, "method", "")
 	some handler_id in route_fact.related
 	handler := input.nodes[handler_id]
-	forbidden_methods := object.get(object.get(handler.attributes, "codepolicy", {}), "db_write_forbidden_methods", [])
+	forbidden_methods := split(object.get(object.get(handler.attributes, "codepolicy", {}), "db_write_forbidden_methods", ""), ",")
 	some forbidden_method in forbidden_methods
 	forbidden_method == method
 	reachable := graph.reachable(call_graph, {handler_id})
@@ -54,7 +54,7 @@ unresolved_calls := [finding |
 	method := object.get(object.get(route.attributes, "codepolicy", {}), "method", "")
 	some handler_id in route_fact.related
 	handler := input.nodes[handler_id]
-	forbidden_methods := object.get(object.get(handler.attributes, "codepolicy", {}), "db_write_forbidden_methods", [])
+	forbidden_methods := split(object.get(object.get(handler.attributes, "codepolicy", {}), "db_write_forbidden_methods", ""), ",")
 	some forbidden_method in forbidden_methods
 	forbidden_method == method
 	reachable := graph.reachable(call_graph, {handler_id})
