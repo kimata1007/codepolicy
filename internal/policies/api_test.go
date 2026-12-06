@@ -186,12 +186,12 @@ paths:
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeAPISource(t, root, "go.mod", "module example.test/api\\n\\ngo 1.23\\n")
+			writeAPISource(t, root, "go.mod", "module example.test/api\n\ngo 1.23\n")
 			handler := test.handler
 			if handler == "" {
 				handler = "func health(http.ResponseWriter, *http.Request) {}"
 			}
-			body := "package api\\nimport (\\n\\t\\\"encoding/json\\\"\\n\\t\\\"net/http\\\"\\n)\\nfunc Register(mux *http.ServeMux, pattern string) { " + test.route + " }\\n" + handler + "\\n"
+			body := "package api\nimport (\n\t\"encoding/json\"\n\t\"net/http\"\n)\nfunc Register(mux *http.ServeMux, pattern string) { " + test.route + " }\n" + handler + "\n"
 			writeAPISource(t, root, "routes.go", body)
 			writeAPISource(t, root, "openapi.yaml", test.contract)
 			system := analyzeAPISource(t, root)
