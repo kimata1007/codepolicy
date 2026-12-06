@@ -614,13 +614,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if from == "" {
 			from = controlFlowBlocks[edge.From]
 		}
-		if edge.Kind == "direct_call_argument" || to == "" {
-			if operationNode := semanticOperationNodesBySSAID[edge.To]; operationNode != "" {
-				to = operationNode
-			}
-		}
 		if to == "" {
 			to = controlFlowBlocks[edge.To]
+		}
+		if to == "" {
+			to = semanticOperationNodesBySSAID[edge.To]
 		}
 		if from == "" || to == "" {
 			continue
