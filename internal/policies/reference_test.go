@@ -653,7 +653,7 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
-			writeReferenceSource(t, root, "src/prisma.d.ts", `declare module "@prisma/client" { export class PrismaClient { user: { update(args: unknown): Promise<void> }; } }`)
+			writeReferenceSource(t, root, "node_modules/@prisma/client/index.d.ts", `export declare class PrismaClient { user: { update(args: unknown): Promise<void> }; }`)
 			writeReferenceSource(t, root, "src/policy.ts", `import { PrismaClient } from "@prisma/client";
 function ensureAllowed(): void {}
 export async function updateRecord(): Promise<void> {
