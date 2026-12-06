@@ -30,7 +30,7 @@ type operation struct {
 	requestSchema            map[string]any
 	requestSchemaResolution  string
 	responseSchemas          []map[string]any
-	responseMediaTypes        []map[string]any
+	responseMediaTypes       []map[string]any
 	responseSchemaResolution string
 	file                     string
 }
@@ -258,7 +258,7 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 				requestSchema:            requestSchema,
 				requestSchemaResolution:  requestResolution,
 				responseSchemas:          responseSchemas,
-				responseMediaTypes:        responseMediaTypes,
+				responseMediaTypes:       responseMediaTypes,
 				responseSchemaResolution: responseResolution,
 			}
 			result = append(result, item)
