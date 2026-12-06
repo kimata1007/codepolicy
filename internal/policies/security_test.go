@@ -591,7 +591,7 @@ func TestSEC09FromGoSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
-			writeReferenceSource(t, root, "credentials.go", "package app\nconst "+test.variable+" = \"fixture-secret\"\nfunc use() string { return "+test.variable+" }\n")
+			writeReferenceSource(t, root, "credentials.go", "package app\nconst "+test.variable+" string = \"fixture-secret\"\nfunc use() string { return "+test.variable+" }\n")
 			var declarations []map[string]any
 			if test.classified {
 				declarations = append(declarations, map[string]any{
@@ -601,21 +601,7 @@ func TestSEC09FromGoSource(t *testing.T) {
 			}
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
-				system := analyzeSecuritySource(t, root, declarations)
-				var credentialFacts []string
-				for _, fact := range system.Facts {
-					if fact.Kind == "security.credential_literal" {
-						node := system.Nodes[fact.Subject]
-						credentialFacts = append(credentialFacts, node.Kind+":"+node.Name)
-					}
-				}
-				var matchingNodes []string
-				for _, node := range system.Nodes {
-					if node.Name == test.variable {
-						matchingNodes = append(matchingNodes, node.Kind+":"+node.Name)
-					}
-				}
-				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v; credential facts: %v; matching nodes: %v; coverage: %#v", result.Status, test.want, result, credentialFacts, matchingNodes, system.Coverage)
+				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 			if test.want != evaluator.StatusPass {
 				assertSecurityResultEvidence(t, result)
