@@ -499,9 +499,10 @@ func TestSEC05FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/httpapi/validation.go", "package httpapi\nfunc ValidateInput(string) {}\nfunc CheckInput(string) {}\n")
 			writeReferenceSource(t, root, "internal/httpapi/handler.go", `package httpapi
 import ("context"; "database/sql")
-func Handle(db *sql.DB, ctx context.Context, input string) error {
+var db *sql.DB
+func Handle(input string) error {
   `+test.check+`
-  _, err := db.ExecContext(ctx, "UPDATE users SET name = ?", input)
+  _, err := db.ExecContext(context.Background(), "UPDATE users SET name = ?", input)
   return err
 }`)
 			declarations := []map[string]any{{
