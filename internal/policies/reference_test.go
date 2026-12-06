@@ -646,7 +646,7 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 		want          string
 	}{
 		{name: "missing authorization", want: evaluator.StatusFail},
-		{name: "classified void authorization", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusPass},
+		{name: "classified void authorization remains unproven", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusUnknown},
 		{name: "unclassified preceding call", precedingCall: "ensureAllowed();", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
@@ -654,10 +654,9 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 			writeReferenceSource(t, root, "node_modules/@prisma/client/index.d.ts", `export declare class PrismaClient { user: { update(args: unknown): Promise<void> }; }`)
-			writeReferenceSource(t, root, "src/policy.ts", `import { PrismaClient } from "@prisma/client";
+			writeReferenceSource(t, root, "src/policy.ts", `import type { PrismaClient } from "@prisma/client";
 function ensureAllowed(): void {}
-export async function updateRecord(): Promise<void> {
-  const db = new PrismaClient();
+export async function updateRecord(db: PrismaClient): Promise<void> {
   `+test.precedingCall+`
   await db.user.update({});
 }`)

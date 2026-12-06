@@ -68,7 +68,6 @@ authorization_result_unknowns := [finding |
 	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
 	has_authorization_candidate(owner.id, operation.location.start_line)
 	not has_authorization_success_before(owner.id, operation)
-	not has_typescript_void_authorization_before(owner.id, operation)
 	not call_graph_is_incomplete
 	finding := {"message": "authorization call result is not proven to guard the data update", "subject": operation.id, "reason": "the authorization result is unchecked or its successful path cannot be established", "evidence": fact.evidence_ids}
 ]
@@ -117,21 +116,6 @@ has_authorization_success_before(function_id, operation) if {
 	authorization_error_check_guards_update(call_node.id, operation_node.id)
 }
 
-has_typescript_void_authorization_before(function_id, operation) if {
-	some edge in input.edges
-	edge.kind == "calls"
-	edge.from == function_id
-	edge.certainty == "exact"
-	some evidence_id in edge.evidence_ids
-	evidence := input.evidence[evidence_id]
-	evidence.location.start_line < operation.location.start_line
-	target := input.nodes[edge.to]
-	target.language == "typescript"
-	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
-	function_type := object.get(object.get(target.attributes, "typescript", {}), "type", "")
-	regex.match(`(?:=>|:)\s*(?:Promise<)?void>?$`, function_type)
-}
-
 call_has_no_result(call_node_id) if {
 	not has_call_result(call_node_id)
 	
@@ -171,12 +155,14 @@ authorization_error_check_guards_update(call_node_id, operation_node_id) if {
 	denied.kind == "flows_to"
 	denied.from == branch.id
 	object.get(object.get(denied.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
+	object.get(object.get(denied.attributes, "go", {}), "control_flow_kind", "") == "branch.true"
 	denied_node := input.nodes[denied.to]
 	object.get(object.get(denied_node.attributes, "go", {}), "return", false) == true
 	some allowed in input.edges
 	allowed.kind == "flows_to"
 	allowed.from == branch.id
-	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_nil"
+	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
+	object.get(object.get(allowed.attributes, "go", {}), "control_flow_kind", "") == "branch.false"
 	reachable(allowed.to, operation_node_id)
 }
 

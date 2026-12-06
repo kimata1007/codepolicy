@@ -760,7 +760,7 @@
           "evidence": "verified"
         },
         "typescript": {
-          "pass": "verified",
+          "pass": "not_run",
           "fail": "verified",
           "unknown": "verified",
           "evidence": "verified"
