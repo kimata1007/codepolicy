@@ -167,8 +167,8 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-api01-openapi-refs",
-      "pull_request": 159,
+      "branch": "codex/i18-api03-response-format",
+      "pull_request": 160,
       "stacked_pull_requests": [
         147,
         148,
@@ -182,7 +182,8 @@
         156,
         157,
         158,
-        159
+        159,
+        160
       ]
     },
     {
@@ -1320,21 +1321,23 @@
     },
     {
       "id": "API-03",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "pull_request": 160,
+      "branch": "codex/i18-api03-response-format"
     },
     {
       "id": "API-04",
