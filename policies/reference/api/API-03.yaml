@@ -1,0 +1,8 @@
+id: API-03
+title: Require API response formats to match OpenAPI
+query: data.codepolicy.api.api03.result
+model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete
