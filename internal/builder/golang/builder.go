@@ -617,6 +617,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if to == "" {
 			to = controlFlowBlocks[edge.To]
 		}
+		if to == "" {
+			to = semanticOperationNodesBySSAID[edge.To]
+		}
 		if from == "" || to == "" {
 			continue
 		}
