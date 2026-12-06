@@ -144,3 +144,11 @@ The policy reports exact source calls to those functions and requires complete
 call-graph coverage. Possible dispatch, unresolved calls, and incomplete
 coverage remain UNKNOWN. The analyzer does not infer language-specific
 deprecation documentation annotations.
+
+For API-07, classify each route handler with `db_write_forbidden_methods`, an
+array of HTTP methods (for example, `["GET", "HEAD"]`). The policy follows exact
+call-graph edges from each matching route handler and fails when a reachable
+operation is classified as `database.write`. An unresolved route, call, possible
+dispatch, or dynamic database query on a restricted route is UNKNOWN. This
+classification names the methods restricted for that handler; it does not
+infer application-specific HTTP semantics.
