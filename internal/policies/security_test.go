@@ -1058,9 +1058,10 @@ func TestSEC10FromGoSource(t *testing.T) {
 					"values":   map[string]string{"untrusted_input": "true"},
 				})
 			}
-			result := evaluateArchitectureSource(t, policy, root, declarations)
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				t.Fatalf("SEC-10 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+				t.Fatalf("SEC-10 from Go source = %s, want %s; result: %#v; flows: %s", result.Status, test.want, result, sec10FlowDebug(system))
 			}
 			if test.want != evaluator.StatusPass {
 				assertSecurityResultEvidence(t, result)
@@ -1099,13 +1100,44 @@ func TestSEC10FromTypeScriptSource(t *testing.T) {
 					"values":   map[string]string{"untrusted_input": "true"},
 				})
 			}
-			result := evaluateArchitectureSource(t, policy, root, declarations)
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
-				t.Fatalf("SEC-10 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+				t.Fatalf("SEC-10 from TypeScript source = %s, want %s; result: %#v; flows: %s", result.Status, test.want, result, sec10FlowDebug(system))
 			}
 			if test.want != evaluator.StatusPass {
 				assertSecurityResultEvidence(t, result)
 			}
 		})
 	}
+}
+
+func sec10FlowDebug(system model.Model) string {
+	type summary struct {
+		Operations []model.Node `json:"operations"`
+		Parameters []model.Node `json:"parameters"`
+		Flows      []model.Edge `json:"flows"`
+	}
+	out := summary{}
+	operationIDs := map[string]bool{}
+	for _, fact := range system.Facts {
+		if fact.Kind == "process.exec" {
+			operationIDs[fact.Subject] = true
+			out.Operations = append(out.Operations, system.Nodes[fact.Subject])
+		}
+	}
+	for _, node := range system.Nodes {
+		goKind, _ := node.Attributes["go"]["value_kind"].(string)
+		tsKind, _ := node.Attributes["typescript"]["value_kind"].(string)
+		if goKind == "parameter" || tsKind == "parameter" {
+			out.Parameters = append(out.Parameters, node)
+		}
+	}
+	for _, edge := range system.Edges {
+		if edge.Kind == "flows_to" && operationIDs[edge.To] {
+			out.Flows = append(out.Flows, edge)
+		}
+	}
+	encoded, _ := json.Marshal(out)
+	return string(encoded)
 }
