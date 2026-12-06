@@ -152,7 +152,7 @@ func writeDocument(t *testing.T, root, name, contents string) {
 	}
 }
 
-func TestLoadLeavesReferencedSchemasUnresolved(t *testing.T) {
+func TestLoadResolvesLocalSchemaReferences(t *testing.T) {
 	root := t.TempDir()
 	writeDocument(t, root, "openapi.yaml", `openapi: 3.0.3
 info: {title: Example, version: "1"}
@@ -187,7 +187,15 @@ components:
 		t.Fatalf("Load() found=%v facts=%d, want one operation", found, len(got.Facts))
 	}
 	attributes := got.Facts[0].Attributes["codepolicy"]
-	if attributes["request_schema_resolution"] != "unresolved" || attributes["response_schema_resolution"] != "unresolved" {
-		t.Fatalf("schema resolutions = request %#v response %#v, want unresolved", attributes["request_schema_resolution"], attributes["response_schema_resolution"])
+	if attributes["request_schema_resolution"] != "exact" || attributes["response_schema_resolution"] != "exact" {
+		t.Fatalf("schema resolutions = request %#v response %#v, want exact", attributes["request_schema_resolution"], attributes["response_schema_resolution"])
+	}
+	requestSchema, ok := attributes["request_schema"].(map[string]any)
+	if !ok || requestSchema["type"] != "object" {
+		t.Fatalf("request schema = %#v, want resolved object schema", attributes["request_schema"])
+	}
+	properties, ok := requestSchema["properties"].(map[string]any)
+	if !ok || properties["id"] == nil {
+		t.Fatalf("request schema properties = %#v, want id property", requestSchema["properties"])
 	}
 }
