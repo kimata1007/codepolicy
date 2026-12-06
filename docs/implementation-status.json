@@ -167,8 +167,8 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-api02-undeclared-endpoints",
-      "pull_request": 157,
+      "branch": "codex/i18-api01-openapi-refs",
+      "pull_request": 159,
       "stacked_pull_requests": [
         147,
         148,
@@ -180,7 +180,9 @@
         154,
         155,
         156,
-        157
+        157,
+        158,
+        159
       ]
     },
     {
@@ -216,12 +218,13 @@
     {
       "id": "I22",
       "status": "in_progress",
-      "branch": "codex/i22-typescript-semantics",
-      "pull_request": 131,
+      "branch": "codex/i18-api01-handler-schemas",
+      "pull_request": 158,
       "stacked_pull_requests": [
         129,
         130,
-        131
+        131,
+        158
       ]
     },
     {
