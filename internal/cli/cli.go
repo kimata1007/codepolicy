@@ -22,6 +22,7 @@ import (
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	goloader "github.com/kimata1007/codepolicy/internal/loader/golang"
 	tsloader "github.com/kimata1007/codepolicy/internal/loader/typescript"
+	"github.com/kimata1007/codepolicy/internal/openapi"
 	"github.com/kimata1007/codepolicy/internal/manifest"
 	"github.com/kimata1007/codepolicy/pkg/model"
 )
@@ -301,6 +302,13 @@ func analyzeRepository(ctx context.Context, root string) (model.Model, error) {
 			return model.Model{}, fmt.Errorf("build TypeScript System Model: %w", err)
 		}
 		models = append(models, system)
+	}
+	contracts, hasContracts, err := openapi.Load(root, metadata("openapi"))
+	if err != nil {
+		return model.Model{}, fmt.Errorf("load OpenAPI contracts: %w", err)
+	}
+	if hasContracts {
+		models = append(models, contracts)
 	}
 	merged, err := model.Merge(models...)
 	if err != nil {
