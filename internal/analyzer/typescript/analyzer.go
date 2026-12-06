@@ -152,10 +152,10 @@ type SemanticOperation struct {
 	Resolution            string   `json:"resolution"`
 	Destination           string   `json:"destination"`
 	DestinationResolution string   `json:"destination_resolution"`
-	RequestMethod         string   `json:"request_method"`
-	RequestScheme         string   `json:"request_scheme"`
-	RequestSchemeResolution string `json:"request_scheme_resolution"`
-	RequestResolution     string   `json:"request_resolution"`
+	RequestMethod           string   `json:"request_method"`
+	RequestScheme           string   `json:"request_scheme"`
+	RequestSchemeResolution string   `json:"request_scheme_resolution"`
+	RequestResolution       string   `json:"request_resolution"`
 	RequestPath           string   `json:"request_path"`
 	Handler               string   `json:"handler"`
 	ResourcePath          string   `json:"resource_path"`
