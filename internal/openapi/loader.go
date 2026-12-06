@@ -93,6 +93,10 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 			return nil
 		}
 		if !isOpenAPIDocument(raw) {
+			if namedOpenAPI {
+				partial = true
+				addDiagnostic(&result, root, path, "openapi_document_invalid", "OpenAPI document is missing a supported version field")
+			}
 			return nil
 		}
 		documents++
