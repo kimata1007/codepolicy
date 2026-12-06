@@ -83,8 +83,8 @@ A named but malformed OpenAPI document is retained as partial coverage so that
 the policy reports UNKNOWN instead of treating the contract as absent.
 
 The route catalog currently includes Go `net/http.ServeMux` registrations and
-the supported TypeScript Express route calls extracted by the language
-analyzers. API-01 compares literal HTTP method and path pairs. Dynamic route
+the supported TypeScript Express route calls inside modeled functions extracted by the language
+analyzers. Calls in module initializers are not yet modeled. API-01 compares literal HTTP method and path pairs. Dynamic route
 expressions, routes from unsupported frameworks, and contract endpoints for
 which no implementation route is found remain UNKNOWN.
 
