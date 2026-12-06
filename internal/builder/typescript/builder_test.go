@@ -93,7 +93,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		if edge.Attributes["typescript"]["data_flow_kind"] == "call.argument" || edge.Attributes["typescript"]["data_flow_kind"] == "call.return" {
 			hasInterproceduralFlow = true
 		}
-		if edge.Attributes["typescript"]["data_flow_kind"] == "semantic_input" {
+		if edge.Attributes["typescript"]["data_flow_kind"] == "semantic_input" || edge.Attributes["typescript"]["data_flow_kind"] == "direct_call_argument" {
 			from, fromOK := system.Nodes[edge.From]
 			to, toOK := system.Nodes[edge.To]
 			if fromOK && toOK && from.Attributes["typescript"]["value_kind"] == "parameter" && to.Attributes["codepolicy"]["operation"] == "database.write" {
