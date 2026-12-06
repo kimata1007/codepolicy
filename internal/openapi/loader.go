@@ -43,6 +43,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 		result.Metadata.SchemaVersion = model.SchemaVersion
 	}
 	documents := 0
+	discovered := false
 	partial := false
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -60,6 +61,9 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 		}
 		cleanName := strings.ToLower(entry.Name())
 		namedOpenAPI := strings.Contains(cleanName, "openapi") || strings.Contains(cleanName, "swagger")
+		if namedOpenAPI {
+			discovered = true
+		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
@@ -78,6 +82,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 		if !namedOpenAPI && !looksLikeOpenAPI(data) {
 			return nil
 		}
+		discovered = true
 		raw, err := decodeDocument(data)
 		if err != nil {
 			if !namedOpenAPI {
@@ -110,7 +115,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 	if err != nil {
 		return model.Model{}, false, fmt.Errorf("scan OpenAPI documents: %w", err)
 	}
-	if documents == 0 {
+	if !discovered {
 		return model.Model{}, false, nil
 	}
 	status, reason := "complete", "OpenAPI documents were parsed"
