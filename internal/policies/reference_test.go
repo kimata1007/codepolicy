@@ -1022,6 +1022,9 @@ func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root strin
 	}
 	result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 	if result.Status != evaluator.StatusPass {
+		t.Logf("source analysis coverage=%#v diagnostics=%#v", system.Coverage, system.Diagnostics)
+	}
+	if result.Status != evaluator.StatusPass {
 		findings := append(append([]evaluator.Finding(nil), result.Violations...), result.Unknowns...)
 		if len(findings) > 0 {
 			assertSecurityResultEvidence(t, result)
