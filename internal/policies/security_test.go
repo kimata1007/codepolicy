@@ -1032,3 +1032,81 @@ func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
 		}
 	}
 }
+
+
+func TestSEC10FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-10")
+	tests := []struct {
+		name        string
+		body        string
+		classified  bool
+		want        string
+	}{
+		{name: "no command operation passes", body: "func Run() {}\n", want: evaluator.StatusPass},
+		{name: "untrusted parameter passed to command fails", body: "func Run(input string) error { return exec.Command(\"sh\", \"-c\", input).Run() }\n", classified: true, want: evaluator.StatusFail},
+		{name: "aliased parameter to command is unknown", body: "func Run(input string) error { command := input; return exec.Command(\"sh\", \"-c\", command).Run() }\n", classified: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			source := "package app\nimport \"os/exec\"\n" + test.body
+			writeReferenceSource(t, root, "command.go", source)
+			var declarations []map[string]any
+			if test.classified {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Run", "path": "command.go"},
+					"values":   map[string]string{"untrusted_input": "true"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-10 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC10FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-10")
+	tests := []struct {
+		name       string
+		body       string
+		classified bool
+		want       string
+	}{
+		{name: "no command operation passes", body: "export function Run(): void {}\n", want: evaluator.StatusPass},
+		{name: "untrusted parameter passed to command fails", body: "export function Run(input: string): void { exec(input); }\n", classified: true, want: evaluator.StatusFail},
+		{name: "aliased parameter to command is unknown", body: "export function Run(input: string): void { const command = input; exec(command); }\n", classified: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/command.ts", "import { exec } from \"node:child_process\";\n"+test.body)
+			var declarations []map[string]any
+			if test.classified {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Run", "path": "src/command.ts"},
+					"values":   map[string]string{"untrusted_input": "true"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-10 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
