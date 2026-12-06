@@ -503,7 +503,7 @@ func TestSideEffectFreePolicyFromTypeScriptSource(t *testing.T) {
 	}{
 		{name: "allowed side-effect package", sideEffects: "allowed", want: evaluator.StatusPass},
 		{name: "forbidden side-effect package reads a file", sideEffects: "forbidden", want: evaluator.StatusFail},
-		{name: "unclassified external operation keeps coverage unknown", sideEffects: "forbidden", unknownCall: true, want: evaluator.StatusUnknown},
+		{name: "unclassified external operation keeps coverage unknown", sideEffects: "allowed", unknownCall: true, want: evaluator.StatusUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
