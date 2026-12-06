@@ -167,8 +167,8 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-api01-openapi-contract",
-      "pull_request": 156,
+      "branch": "codex/i18-api02-undeclared-endpoints",
+      "pull_request": 157,
       "stacked_pull_requests": [
         147,
         148,
@@ -179,7 +179,8 @@
         153,
         154,
         155,
-        156
+        156,
+        157
       ]
     },
     {
@@ -1298,19 +1299,19 @@
     },
     {
       "id": "API-02",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },

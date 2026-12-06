@@ -38,3 +38,11 @@ codepolicy test . --policy ./policies/reference/api
 
 See [support scope](../../../docs/support-scope.md#api-contracts-i18) for the
 current analyzer boundaries.
+
+## API-02: Prohibit undeclared API endpoints
+
+API-02 fails when an exact extracted server route has no matching OpenAPI
+method/path pair. Dynamic method or path expressions remain UNKNOWN. A declared
+contract endpoint without an extracted source route is outside this policy's
+directional check; API-01 reports that case as UNKNOWN because route extraction
+may not cover every framework.
