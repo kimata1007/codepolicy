@@ -401,7 +401,7 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 		return
 	}
 	operations := make(map[token.Pos]string)
-	operationsByLine := make(map[int][]token.Pos)
+	operationsByLine := make(map[int][]string)
 	for _, block := range function.Blocks {
 		for instructionIndex, instruction := range block.Instrs {
 			if _, ok := instruction.(*ssa.Call); !ok {
@@ -410,7 +410,7 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 			operationID := fmt.Sprintf("%s#ssa:%d:%d", functionID, block.Index, instructionIndex)
 			operations[instruction.Pos()] = operationID
 			if position := sourcePackage.fileSet.Position(instruction.Pos()); position.IsValid() {
-				operationsByLine[position.Line] = append(operationsByLine[position.Line], instruction.Pos())
+				operationsByLine[position.Line] = append(operationsByLine[position.Line], operationID)
 			}
 		}
 	}
@@ -425,24 +425,8 @@ func appendDirectParameterCallArguments(graph *DataFlowGraph, function *ssa.Func
 		operationID := operations[call.Pos()]
 		if operationID == "" {
 			position := sourcePackage.fileSet.Position(call.Pos())
-			candidates := operationsByLine[position.Line]
-			bestDistance := int(^uint(0) >> 1)
-			ambiguous := false
-			for _, candidate := range candidates {
-				distance := int(candidate - call.Pos())
-				if distance < 0 {
-					distance = -distance
-				}
-				if distance < bestDistance {
-					bestDistance = distance
-					operationID = operations[candidate]
-					ambiguous = false
-				} else if distance == bestDistance {
-					ambiguous = true
-				}
-			}
-			if ambiguous {
-				operationID = ""
+			if candidates := operationsByLine[position.Line]; len(candidates) == 1 {
+				operationID = candidates[0]
 			}
 		}
 		if operationID == "" {
