@@ -10,6 +10,7 @@ This directory contains the security reference policies from I18 as they are imp
 | SEC-04 | An administrator operation must have a dominating check classified for its declared permission. |
 | SEC-05 | Classified external input that reaches a database update must pass through a dominating fail-closed validator. |
 | SEC-10 | Classified untrusted input must not flow directly into an OS command argument. |
+| SEC-11 | Tenant-scoped database access must follow a check of the same direct tenant parameter. |
 
 Classify protected handler functions with `authentication_required: "true"`
 and authentication functions with `security_role: "authentication"`. Exact
@@ -52,3 +53,11 @@ model, the result is UNKNOWN. Go supports `os/exec.Command` and
 `CommandContext`; TypeScript support covers resolved `node:child_process`
 and `child_process` calls. The analysis does not establish shell escaping or
 command safety for arbitrary library wrappers.
+
+
+For SEC-11, classify data-access functions with `tenant_scope_required: "true"`
+and validator functions with `security_role: "tenant_validation"`. The same
+direct parameter must flow to the validator and the database operation. A
+missing check is FAIL; an unclassified check, unresolved flow, or incomplete
+call graph is UNKNOWN. Supported Go and TypeScript database operation catalogs
+are documented in `docs/classification.md`.
