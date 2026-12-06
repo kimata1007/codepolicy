@@ -174,6 +174,21 @@ data_flow_reaches(from, to) if {
 }
 
 data_flow_reaches(from, to) if {
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.from == from
+	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "direct_call_argument"
+	some operation in input.nodes
+	operation.id == to
+	operation.kind == "operation"
+	ssa_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
+	ssa_id != ""
+	some block in input.nodes
+	block.id == edge.to
+	block.name == ssa_id
+}
+
+data_flow_reaches(from, to) if {
 	data_graph := {source: destinations |
 		some edge in input.edges
 		edge.kind == "flows_to"
