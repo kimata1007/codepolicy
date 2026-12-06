@@ -589,7 +589,7 @@ func TestSEC07FromGoSource(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "handler.go", `package app
 import "net/http"
 func Handler(target string) error {
