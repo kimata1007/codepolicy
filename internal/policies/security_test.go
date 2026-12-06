@@ -575,6 +575,82 @@ export async function handle(input: string): Promise<void> {
 	}
 }
 
+func TestSEC09FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-09")
+	tests := []struct {
+		name       string
+		variable   string
+		classified bool
+		want       string
+	}{
+		{name: "classified credential literal fails", variable: "apiToken", classified: true, want: evaluator.StatusFail},
+		{name: "credential-like name without classification is unknown", variable: "password", want: evaluator.StatusUnknown},
+		{name: "ordinary string literal passes", variable: "displayName", want: evaluator.StatusPass},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
+			writeReferenceSource(t, root, "credentials.go", "package app\\nconst "+test.variable+" = \"fixture-secret\"\\nfunc use() string { return "+test.variable+" }\\n")
+			var declarations []map[string]any
+			if test.classified {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "language_specific.go_const", "name": test.variable, "path": "credentials.go"},
+					"values":   map[string]string{"security_role": "credential"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-09 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC09FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-09")
+	tests := []struct {
+		name       string
+		variable   string
+		classified bool
+		want       string
+	}{
+		{name: "classified credential literal fails", variable: "apiToken", classified: true, want: evaluator.StatusFail},
+		{name: "credential-like name without classification is unknown", variable: "password", want: evaluator.StatusUnknown},
+		{name: "ordinary string literal passes", variable: "displayName", want: evaluator.StatusPass},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/credentials.ts", "export const "+test.variable+" = \"fixture-secret\";\\nexport function use(): string { return "+test.variable+"; }\\n")
+			var declarations []map[string]any
+			if test.classified {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "data", "name": test.variable, "path": "src/credentials.ts"},
+					"values":   map[string]string{"security_role": "credential"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-09 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestSEC08FromGoSource(t *testing.T) {
 	policy := loadSecurityReferencePolicy(t, "SEC-08")
 	tests := []struct {
