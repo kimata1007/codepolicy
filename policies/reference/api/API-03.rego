@@ -29,10 +29,9 @@ violations := [finding |
 	count(response_media_types) == 1
 	not response_media_types[response_format]
 	finding := {
-		"message": "handler response format does not match the OpenAPI contract",
+		"message": sprintf("handler emits %s but the OpenAPI contract declares %v", [response_format, response_media_types]),
 		"subject": route.id,
 		"related": [contract.id],
-		"reason": sprintf("handler emits %s but the contract declares %v", [response_format, response_media_types]),
 		"evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(route_attributes, "response_format_evidence", [])),
 	}
 ]
