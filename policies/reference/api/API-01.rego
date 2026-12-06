@@ -88,16 +88,14 @@ has_route(method, path) if {
 
 
 partial_contract_coverage := [finding |
-	some coverage in input.coverage
-	coverage.feature == "api_contracts"
-	coverage.scope == "repository"
-	coverage.status != "complete"
-	finding := {"message": "OpenAPI contract coverage is incomplete", "subject": "coverage:api_contracts:repository", "reason": object.get(coverage, "reason", "one or more OpenAPI documents could not be analyzed"), "evidence": object.get(coverage, "evidence_ids", [])}
+	some diagnostic in input.diagnostics
+	diagnostic.feature == "api_contracts"
+	startswith(diagnostic.code, "openapi_")
+	finding := {"message": "OpenAPI contract coverage is incomplete", "subject": diagnostic.id, "reason": diagnostic.message, "evidence": diagnostic.evidence_ids}
 ]
 
 contract_scan_is_partial if {
-	some coverage in input.coverage
-	coverage.feature == "api_contracts"
-	coverage.scope == "repository"
-	coverage.status != "complete"
+	some diagnostic in input.diagnostics
+	diagnostic.feature == "api_contracts"
+	startswith(diagnostic.code, "openapi_")
 }
