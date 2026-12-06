@@ -30,39 +30,39 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller                  string
-	Target                  string
-	Interface               string
-	Kind                    string
-	Resolution              string
-	File                    string
-	Line                    int
-	Column                  int
-	Destination             string
-	DestinationResolution   string
-	RequestMethod           string
-	RequestPath             string
-	RequestScheme           string
-	RequestSchemeResolution string
-	RequestResolution       string
-	RouteMethod             string
-	RoutePath               string
-	RouteHandler            string
-	RouteResolution         string
-	RouteHandlerResolution  string
-	DurationNanos           int64
-	DurationResolution      string
-	ResponseStatus          int64
-	ResponseResolution      string
-	ResponseBodyResolution  string
-	RequestSchema           map[string]any
-	RequestSchemaResolution string
-	ResponseSchema          map[string]any
+	Caller                   string
+	Target                   string
+	Interface                string
+	Kind                     string
+	Resolution               string
+	File                     string
+	Line                     int
+	Column                   int
+	Destination              string
+	DestinationResolution    string
+	RequestMethod            string
+	RequestPath              string
+	RequestScheme            string
+	RequestSchemeResolution  string
+	RequestResolution        string
+	RouteMethod              string
+	RoutePath                string
+	RouteHandler             string
+	RouteResolution          string
+	RouteHandlerResolution   string
+	DurationNanos            int64
+	DurationResolution       string
+	ResponseStatus           int64
+	ResponseResolution       string
+	ResponseBodyResolution   string
+	RequestSchema            map[string]any
+	RequestSchemaResolution  string
+	ResponseSchema           map[string]any
 	ResponseSchemaResolution string
-	SSAOperationID          string
-	SSAReceiverValueID      string
-	SSAReceiverType         string
-	SemanticTarget          string
+	SSAOperationID           string
+	SSAReceiverValueID       string
+	SSAReceiverType          string
+	SemanticTarget           string
 }
 
 type ssaFunctionFlow struct {
