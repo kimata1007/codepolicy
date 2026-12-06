@@ -114,3 +114,13 @@ exact status codes, `4XX`/`5XX` ranges, or `default` entries. Dynamic statuses,
 unsupported error writers, ambiguous media types, and routes without a recognized
 error response remain UNKNOWN. It checks status and media type only; payload
 schema validation and complete runtime error-path coverage remain unresolved.
+
+
+API-05 requires a direct call from an exact Go or TypeScript route handler to a
+function classified with `api_input_validator: "true"` when its matched
+OpenAPI operation declares a request schema. Go currently extracts concrete
+request schemas from direct JSON decoder calls; TypeScript uses concrete
+Express request-body types. Unsupported schemas and unclassified or indirect
+local helper calls remain UNKNOWN. The classification asserts that the helper
+performs validation; the analyzer does not prove that the decoded body reaches
+the helper or that validation covers every field.
