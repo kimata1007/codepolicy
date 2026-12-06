@@ -17,14 +17,17 @@ func TestAPI07FromGoSource(t *testing.T) {
 	}{
 		{name: "read-only operation passes", handler: `func restrictedHandler(writer http.ResponseWriter, _ *http.Request) { _, _ = db.QueryContext(context.Background(), "SELECT id FROM items") }`, want: evaluator.StatusPass},
 		{name: "database update from GET fails", handler: `func restrictedHandler(writer http.ResponseWriter, _ *http.Request) { _, _ = db.ExecContext(context.Background(), "UPDATE items SET name = 'x'") }`, want: evaluator.StatusFail},
-		{name: "unresolved call from GET remains unknown", handler: `var callback func()
-func restrictedHandler(http.ResponseWriter, *http.Request) { callback() }`, want: evaluator.StatusUnknown},
+		{name: "unresolved route remains unknown", handler: `func restrictedHandler(http.ResponseWriter, *http.Request) {}`, route: `pattern := "GET /items"; mux.HandleFunc(pattern, restrictedHandler)`, want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeAPISource(t, root, "go.mod", "module example.test/api\n\ngo 1.23\n")
 			writeAPISource(t, root, "classifications.json", api07Classification)
+			route := test.route
+			if route == "" {
+				route = `mux.HandleFunc("GET /items", restrictedHandler)`
+			}
 			source := `package api
 import (
 	"context"
@@ -32,7 +35,7 @@ import (
 	"net/http"
 )
 var db *sql.DB
-func Register(mux *http.ServeMux) { mux.HandleFunc("GET /items", restrictedHandler) }
+func Register(mux *http.ServeMux) { ` + route + ` }
 ` + test.handler + "\n"
 			writeAPISource(t, root, "routes.go", source)
 			system := analyzeAPIWithClassifications(t, root)
