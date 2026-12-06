@@ -500,9 +500,10 @@ func TestSEC05FromGoSource(t *testing.T) {
 			writeReferenceSource(t, root, "internal/httpapi/handler.go", `package httpapi
 import ("context"; "database/sql")
 var db *sql.DB
+var ctx context.Context
 func Handle(input string) error {
   `+test.check+`
-  _, err := db.ExecContext(context.Background(), "UPDATE users SET name = ?", input)
+  _, err := db.ExecContext(ctx, "UPDATE users SET name = ?", input)
   return err
 }`)
 			declarations := []map[string]any{{
