@@ -1046,26 +1046,39 @@ func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root strin
 }
 
 func sec05ModelFlowDebug(system model.Model) string {
- type summary struct {
-  ClassifiedFunctions []model.Node
-  FunctionParameters []model.Node
-  InputFlows []model.Edge
-  Calls []model.Edge
-  DatabaseWrites []model.Fact
- }
- out := summary{}
- for _, node := range system.Nodes {
-  if node.Attributes["codepolicy"]["external_input_required"] != "" || node.Attributes["codepolicy"]["security_role"] == "input_validation" { out.ClassifiedFunctions = append(out.ClassifiedFunctions, node) }
-  if node.Attributes["go"]["value_kind"] == "parameter" || node.Attributes["typescript"]["value_kind"] == "parameter" { out.FunctionParameters = append(out.FunctionParameters, node) }
- }
- for _, edge := range system.Edges {
-  if edge.Kind == "calls" { out.Calls = append(out.Calls, edge) }
-  if edge.Kind == "flows_to" && (edge.Attributes["go"]["data_flow_kind"] != "" || edge.Attributes["typescript"]["data_flow_kind"] != "") { out.InputFlows = append(out.InputFlows, edge) }
- }
- for _, fact := range system.Facts { if fact.Kind == "database.write" { out.DatabaseWrites = append(out.DatabaseWrites, fact) } }
- encoded, _ := json.Marshal(out)
- return string(encoded)
+	type summary struct {
+		ClassifiedFunctions []model.Node
+		FunctionParameters []model.Node
+		InputFlows         []model.Edge
+		Calls              []model.Edge
+		DatabaseWrites     []model.Fact
+	}
+	out := summary{}
+	for _, node := range system.Nodes {
+		if node.Attributes["codepolicy"]["external_input_required"] != "" || node.Attributes["codepolicy"]["security_role"] == "input_validation" {
+			out.ClassifiedFunctions = append(out.ClassifiedFunctions, node)
+		}
+		if node.Attributes["go"]["value_kind"] == "parameter" || node.Attributes["typescript"]["value_kind"] == "parameter" {
+			out.FunctionParameters = append(out.FunctionParameters, node)
+		}
+	}
+	for _, edge := range system.Edges {
+		if edge.Kind == "calls" {
+			out.Calls = append(out.Calls, edge)
+		}
+		if edge.Kind == "flows_to" && (edge.Attributes["go"]["data_flow_kind"] != "" || edge.Attributes["typescript"]["data_flow_kind"] != "") {
+			out.InputFlows = append(out.InputFlows, edge)
+		}
+	}
+	for _, fact := range system.Facts {
+		if fact.Kind == "database.write" {
+			out.DatabaseWrites = append(out.DatabaseWrites, fact)
+		}
+	}
+	encoded, _ := json.Marshal(out)
+	return string(encoded)
 }
+
 func writeReferenceSource(t *testing.T, root, path, content string) {
 	t.Helper()
 	fullPath := filepath.Join(root, filepath.FromSlash(path))
