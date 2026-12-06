@@ -389,6 +389,41 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 	}
 
+	type apiHandlerSchemas struct {
+		requestSchema      map[string]any
+		requestResolution  string
+		requestEvidence    []string
+		responseSchema     map[string]any
+		responseResolution string
+		responseEvidence   []string
+	}
+	handlerSchemas := map[string]apiHandlerSchemas{}
+	for _, call := range calls.Calls {
+		if call.RequestSchemaResolution != "" {
+			schema := handlerSchemas[call.Caller]
+			if schema.requestResolution != "" {
+				schema.requestSchema = nil
+				schema.requestResolution = "unsupported"
+			} else {
+				schema.requestSchema = call.RequestSchema
+				schema.requestResolution = call.RequestSchemaResolution
+			}
+			schema.requestEvidence = append(schema.requestEvidence, addEvidence("source.api_request_schema", "go.encoding_json", call.File, call.Line, call.Column))
+			handlerSchemas[call.Caller] = schema
+		}
+		if call.ResponseSchemaResolution != "" {
+			schema := handlerSchemas[call.Caller]
+			if schema.responseResolution != "" {
+				schema.responseSchema = nil
+				schema.responseResolution = "unsupported"
+			} else {
+				schema.responseSchema = call.ResponseSchema
+				schema.responseResolution = call.ResponseSchemaResolution
+			}
+			schema.responseEvidence = append(schema.responseEvidence, addEvidence("source.api_response_schema", "go.encoding_json", call.File, call.Line, call.Column))
+			handlerSchemas[call.Caller] = schema
+		}
+	}
 	apiRouteUnresolved := 0
 	type apiRouteContract struct {
 		node, method, path, resolution string
@@ -423,6 +458,22 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if call.RouteHandler != "" {
 			attributes["handler"] = call.RouteHandler
+			if schemas, ok := handlerSchemas[call.RouteHandler]; ok {
+				if schemas.requestResolution != "" {
+					attributes["request_schema_resolution"] = schemas.requestResolution
+					if schemas.requestSchema != nil {
+						attributes["request_schema"] = schemas.requestSchema
+					}
+					attributes["request_schema_evidence"] = unique(schemas.requestEvidence)
+				}
+				if schemas.responseResolution != "" {
+					attributes["response_schema_resolution"] = schemas.responseResolution
+					if schemas.responseSchema != nil {
+						attributes["response_schema"] = schemas.responseSchema
+					}
+					attributes["response_schema_evidence"] = unique(schemas.responseEvidence)
+				}
+			}
 		}
 		routeNode := addNodeWithKey("operation", "api.route", source, location, map[string]map[string]any{
 			"codepolicy": attributes,

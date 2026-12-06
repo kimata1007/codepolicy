@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"net"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -29,35 +30,39 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller                  string
-	Target                  string
-	Interface               string
-	Kind                    string
-	Resolution              string
-	File                    string
-	Line                    int
-	Column                  int
-	Destination             string
-	DestinationResolution   string
-	RequestMethod           string
-	RequestPath             string
-	RequestScheme           string
-	RequestSchemeResolution string
-	RequestResolution       string
-	RouteMethod             string
-	RoutePath               string
-	RouteHandler            string
-	RouteResolution         string
-	RouteHandlerResolution  string
-	DurationNanos           int64
-	DurationResolution      string
-	ResponseStatus          int64
-	ResponseResolution      string
-	ResponseBodyResolution  string
-	SSAOperationID          string
-	SSAReceiverValueID      string
-	SSAReceiverType         string
-	SemanticTarget          string
+	Caller                   string
+	Target                   string
+	Interface                string
+	Kind                     string
+	Resolution               string
+	File                     string
+	Line                     int
+	Column                   int
+	Destination              string
+	DestinationResolution    string
+	RequestMethod            string
+	RequestPath              string
+	RequestScheme            string
+	RequestSchemeResolution  string
+	RequestResolution        string
+	RouteMethod              string
+	RoutePath                string
+	RouteHandler             string
+	RouteResolution          string
+	RouteHandlerResolution   string
+	DurationNanos            int64
+	DurationResolution       string
+	ResponseStatus           int64
+	ResponseResolution       string
+	ResponseBodyResolution   string
+	RequestSchema            map[string]any
+	RequestSchemaResolution  string
+	ResponseSchema           map[string]any
+	ResponseSchemaResolution string
+	SSAOperationID           string
+	SSAReceiverValueID       string
+	SSAReceiverType          string
+	SemanticTarget           string
 }
 
 type ssaFunctionFlow struct {
@@ -190,6 +195,11 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
 					}
 					item.ResponseBodyResolution = resolveHTTPResponseBody(pkg.typeInfo, call)
+					item.RequestSchema, item.RequestSchemaResolution = resolveHTTPJSONSchema(pkg.typeInfo, call, false)
+					item.ResponseSchema, item.ResponseSchemaResolution = resolveHTTPJSONSchema(pkg.typeInfo, call, true)
+					if item.ResponseSchemaResolution == "exact" {
+						item.ResponseBodyResolution = "exact"
+					}
 					result.Calls = append(result.Calls, item)
 					return true
 				})
@@ -491,6 +501,145 @@ func isHTTPResponseWriterType(value types.Type) bool {
 	value = types.Unalias(value)
 	named, ok := value.(*types.Named)
 	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "net/http" && named.Obj().Name() == "ResponseWriter"
+}
+
+func resolveHTTPJSONSchema(info *types.Info, call *ast.CallExpr, response bool) (map[string]any, string) {
+	function, ok := calledObject(info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil || function.Pkg().Path() != "encoding/json" || len(call.Args) == 0 {
+		return nil, ""
+	}
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil, ""
+	}
+	wrapper, ok := selector.X.(*ast.CallExpr)
+	if !ok {
+		return nil, ""
+	}
+	wrapperFunction, ok := calledObject(info, wrapper.Fun).(*types.Func)
+	if !ok || wrapperFunction.Pkg() == nil || wrapperFunction.Pkg().Path() != "encoding/json" {
+		return nil, ""
+	}
+	switch function.Name() {
+	case "Encode":
+		if !response || wrapperFunction.Name() != "NewEncoder" || len(wrapper.Args) != 1 || !isHTTPResponseWriterType(info.TypeOf(wrapper.Args[0])) {
+			return nil, ""
+		}
+	case "Decode":
+		if response || wrapperFunction.Name() != "NewDecoder" || len(wrapper.Args) != 1 || !isHTTPRequestBody(info, wrapper.Args[0]) {
+			return nil, ""
+		}
+	default:
+		return nil, ""
+	}
+	schema, ok := goJSONSchema(info.TypeOf(call.Args[0]), response, map[types.Type]bool{}, 0)
+	if !ok {
+		return nil, "unsupported"
+	}
+	return schema, "exact"
+}
+
+func isHTTPRequestBody(info *types.Info, expression ast.Expr) bool {
+	selector, ok := expression.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Body" {
+		return false
+	}
+	valueType := types.Unalias(info.TypeOf(selector.X))
+	if pointer, ok := valueType.(*types.Pointer); ok {
+		valueType = types.Unalias(pointer.Elem())
+	}
+	named, ok := valueType.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "net/http" && named.Obj().Name() == "Request"
+}
+
+func goJSONSchema(valueType types.Type, response bool, visiting map[types.Type]bool, depth int) (map[string]any, bool) {
+	if valueType == nil || depth > 16 {
+		return nil, false
+	}
+	valueType = types.Unalias(valueType)
+	if pointer, ok := valueType.(*types.Pointer); ok {
+		return goJSONSchema(pointer.Elem(), response, visiting, depth+1)
+	}
+	if visiting[valueType] {
+		return nil, false
+	}
+	visiting[valueType] = true
+	defer delete(visiting, valueType)
+
+	switch valueType := valueType.(type) {
+	case *types.Basic:
+		switch valueType.Kind() {
+		case types.Bool, types.UntypedBool:
+			return map[string]any{"type": "boolean"}, true
+		case types.String, types.UntypedString:
+			return map[string]any{"type": "string"}, true
+		case types.Int, types.Int8, types.Int16, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Uintptr, types.UntypedInt:
+			return map[string]any{"type": "integer"}, true
+		case types.Float32, types.Float64, types.UntypedFloat:
+			return map[string]any{"type": "number"}, true
+		default:
+			return nil, false
+		}
+	case *types.Array:
+		item, ok := goJSONSchema(valueType.Elem(), response, visiting, depth+1)
+		return map[string]any{"type": "array", "items": item}, ok
+	case *types.Slice:
+		if basic, ok := types.Unalias(valueType.Elem()).Underlying().(*types.Basic); ok && basic.Kind() == types.Uint8 {
+			return map[string]any{"type": "string", "format": "byte"}, true
+		}
+		item, ok := goJSONSchema(valueType.Elem(), response, visiting, depth+1)
+		return map[string]any{"type": "array", "items": item}, ok
+	case *types.Map:
+		key, ok := types.Unalias(valueType.Key()).Underlying().(*types.Basic)
+		if !ok || key.Kind() != types.String {
+			return nil, false
+		}
+		additional, ok := goJSONSchema(valueType.Elem(), response, visiting, depth+1)
+		return map[string]any{"type": "object", "additionalProperties": additional}, ok
+	case *types.Named:
+		return goJSONSchema(valueType.Underlying(), response, visiting, depth+1)
+	case *types.Struct:
+		properties := map[string]any{}
+		required := []string{}
+		for index := 0; index < valueType.NumFields(); index++ {
+			field := valueType.Field(index)
+			if !field.Exported() || field.Embedded() {
+				if field.Embedded() {
+					return nil, false
+				}
+				continue
+			}
+			tag := reflect.StructTag(valueType.Tag(index)).Get("json")
+			options := strings.Split(tag, ",")
+			name := options[0]
+			if name == "-" {
+				continue
+			}
+			if name == "" {
+				name = field.Name()
+			}
+			schema, ok := goJSONSchema(field.Type(), response, visiting, depth+1)
+			if !ok {
+				return nil, false
+			}
+			properties[name] = schema
+			omitEmpty := false
+			for _, option := range options[1:] {
+				omitEmpty = omitEmpty || option == "omitempty"
+			}
+			if response && !omitEmpty {
+				required = append(required, name)
+			}
+		}
+		sort.Strings(required)
+		schema := map[string]any{"type": "object", "properties": properties}
+		if len(required) > 0 {
+			schema["required"] = required
+		}
+		return schema, true
+	default:
+		return nil, false
+	}
 }
 
 func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {

@@ -28,6 +28,10 @@ paths:
           application/json:
             schema:
               type: object
+              properties:
+                id:
+                  type: string
+              required: [id]
       responses:
         "200":
           description: updated
@@ -35,6 +39,10 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  status:
+                    type: string
+                required: [status]
 `)
 
 	got, found, err := Load(root, testMetadata())
@@ -68,6 +76,21 @@ paths:
 	}
 	if operations["POST /users/{id}"]["response_schema_present"] != true {
 		t.Fatal("POST /users/{id} response schema was not detected")
+	}
+	if operations["POST /users/{id}"]["request_schema_resolution"] != "exact" {
+		t.Fatalf("request schema resolution = %#v, want exact", operations["POST /users/{id}"]["request_schema_resolution"])
+	}
+	requestSchema := operations["POST /users/{id}"]["request_schema"].(map[string]any)
+	if requestSchema["type"] != "object" || requestSchema["required"].([]string)[0] != "id" {
+		t.Fatalf("normalized request schema = %#v", requestSchema)
+	}
+	responseSchemas := operations["POST /users/{id}"]["response_schemas"].([]map[string]any)
+	if len(responseSchemas) != 1 || responseSchemas[0]["status"] != "200" {
+		t.Fatalf("response schemas = %#v, want one 200 schema", responseSchemas)
+	}
+	responseSchema := responseSchemas[0]["schema"].(map[string]any)
+	if responseSchema["type"] != "object" || responseSchema["required"].([]string)[0] != "status" {
+		t.Fatalf("normalized response schema = %#v", responseSchema)
 	}
 }
 
@@ -126,5 +149,45 @@ func writeDocument(t *testing.T, root, name, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
+	}
+}
+
+func TestLoadLeavesReferencedSchemasUnresolved(t *testing.T) {
+	root := t.TempDir()
+	writeDocument(t, root, "openapi.yaml", `openapi: 3.0.3
+info: {title: Example, version: "1"}
+paths:
+  /users:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/User"
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: string}
+`)
+
+	got, found, err := Load(root, testMetadata())
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !found || len(got.Facts) != 1 {
+		t.Fatalf("Load() found=%v facts=%d, want one operation", found, len(got.Facts))
+	}
+	attributes := got.Facts[0].Attributes["codepolicy"]
+	if attributes["request_schema_resolution"] != "unresolved" || attributes["response_schema_resolution"] != "unresolved" {
+		t.Fatalf("schema resolutions = request %#v response %#v, want unresolved", attributes["request_schema_resolution"], attributes["response_schema_resolution"])
 	}
 }

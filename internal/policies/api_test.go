@@ -33,6 +33,7 @@ func TestAPI01FromGoSource(t *testing.T) {
 	tests := []struct {
 		name     string
 		route    string
+		handler  string
 		contract string
 		want     string
 	}{
@@ -41,7 +42,123 @@ func TestAPI01FromGoSource(t *testing.T) {
 		{name: "dynamic route remains unknown", route: "mux.HandleFunc(pattern, health)", contract: apiHealthContract, want: evaluator.StatusUnknown},
 		{name: "malformed named contract remains unknown", route: "mux.HandleFunc(\"GET /health\", health)", contract: "openapi: [\\n", want: evaluator.StatusUnknown},
 		{
-			name:  "declared request schema remains unknown",
+			name:  "request schema matches handler",
+			route: "mux.HandleFunc(\"POST /health\", health)",
+			handler: `type healthRequest struct { Status string }
+func health(_ http.ResponseWriter, request *http.Request) {
+	var body healthRequest
+	_ = json.NewDecoder(request.Body).Decode(&body)
+}`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                Status:
+                  type: string
+      responses:
+        "204":
+          description: healthy
+`,
+			want: evaluator.StatusPass,
+		},
+		{
+			name:  "request schema mismatch fails",
+			route: "mux.HandleFunc(\"POST /health\", health)",
+			handler: `type healthRequest struct { Status bool }
+func health(_ http.ResponseWriter, request *http.Request) {
+	var body healthRequest
+	_ = json.NewDecoder(request.Body).Decode(&body)
+}`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                Status:
+                  type: string
+      responses:
+        "204":
+          description: healthy
+`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name:  "response schema matches handler",
+			route: "mux.HandleFunc(\"GET /health\", health)",
+			handler: `type healthResponse struct { Status string }
+func health(writer http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(writer).Encode(healthResponse{})
+}`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status:
+                    type: string
+                required: [Status]
+`,
+			want: evaluator.StatusPass,
+		},
+		{
+			name:  "response schema mismatch fails",
+			route: "mux.HandleFunc(\"GET /health\", health)",
+			handler: `type healthResponse struct { Status bool }
+func health(writer http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(writer).Encode(healthResponse{})
+}`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status:
+                    type: string
+                required: [Status]
+`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name:  "declared request schema without decoder remains unknown",
 			route: "mux.HandleFunc(\"POST /health\", health)",
 			contract: `openapi: 3.0.3
 info:
@@ -57,7 +174,7 @@ paths:
             schema:
               type: object
               properties:
-                status:
+                Status:
                   type: string
       responses:
         "204":
@@ -70,7 +187,11 @@ paths:
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeAPISource(t, root, "go.mod", "module example.test/api\n\ngo 1.23\n")
-			body := "package api\nimport \"net/http\"\nfunc Register(mux *http.ServeMux, pattern string) { " + test.route + " }\nfunc health(http.ResponseWriter, *http.Request) {}\n"
+			handler := test.handler
+			if handler == "" {
+				handler = "func health(http.ResponseWriter, *http.Request) {}"
+			}
+			body := "package api\nimport (\n\t\"encoding/json\"\n\t\"net/http\"\n)\nfunc Register(mux *http.ServeMux, pattern string) { " + test.route + " }\n" + handler + "\n"
 			writeAPISource(t, root, "routes.go", body)
 			writeAPISource(t, root, "openapi.yaml", test.contract)
 			system := analyzeAPISource(t, root)
@@ -101,6 +222,106 @@ func TestAPI01FromTypeScriptSource(t *testing.T) {
 	}{
 		{name: "matching route passes", route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusPass},
 		{name: "route absent from contract fails", route: "app.get(\"/internal\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusFail},
+		{
+			name:  "request schema matches handler",
+			route: `app.post("/health", (request: express.Request<unknown, unknown, { Status: string }>, response) => { response.status(204).end(); });`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                Status:
+                  type: string
+              required: [Status]
+      responses:
+        "204":
+          description: healthy
+`,
+			want: evaluator.StatusPass,
+		},
+		{
+			name:  "request schema mismatch fails",
+			route: `app.post("/health", (request: express.Request<unknown, unknown, { Status: boolean }>, response) => { response.status(204).end(); });`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                Status:
+                  type: string
+              required: [Status]
+      responses:
+        "204":
+          description: healthy
+`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name:  "response schema matches handler",
+			route: `app.get("/health", (_request, response) => { response.json({ Status: "ok" }); });`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status:
+                    type: string
+                required: [Status]
+`,
+			want: evaluator.StatusPass,
+		},
+		{
+			name:  "response schema mismatch fails",
+			route: `app.get("/health", (_request, response) => { response.json({ Status: false }); });`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status:
+                    type: string
+                required: [Status]
+`,
+			want: evaluator.StatusFail,
+		},
 		{name: "dynamic route remains unknown", route: "const routePath = getRoutePath(); app.get(routePath, (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusUnknown},
 		{
 			name:  "declared response schema remains unknown",
@@ -132,9 +353,12 @@ paths:
 			writeAPISource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 			writeAPISource(t, root, "node_modules/express/index.d.ts", `declare function express(): express.Express;
 declare namespace express {
-  interface Request {}
-  interface Response { status(code: number): Response; end(): void; }
-  interface Express { get(path: string, handler: (request: Request, response: Response) => void): void; }
+  interface Request<P = unknown, ResBody = unknown, ReqBody = any> { body: ReqBody; }
+  interface Response { status(code: number): Response; end(): void; json<T>(body: T): Response; }
+  interface Express {
+    get(path: string, handler: (request: Request, response: Response) => void): void;
+    post(path: string, handler: (request: Request, response: Response) => void): void;
+  }
 }
 export = express;
 `)
