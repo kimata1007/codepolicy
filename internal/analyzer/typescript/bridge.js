@@ -267,6 +267,58 @@ function main() {
       }
       return "";
     };
+    const jsonSchemaForType = (type, depth = 0, visiting = new Set()) => {
+      if (!type || depth > 12 || (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never))) return null;
+      if (type.flags & ts.TypeFlags.StringLike) return { type: "string" };
+      if (type.flags & ts.TypeFlags.NumberLike) return { type: "number" };
+      if (type.flags & ts.TypeFlags.BooleanLike) return { type: "boolean" };
+      if (type.isUnion && type.isUnion()) {
+        const members = type.types.map((member) => jsonSchemaForType(member, depth + 1, new Set(visiting)));
+        if (members.some((member) => !member) || members.some((member) => JSON.stringify(member) !== JSON.stringify(members[0]))) return null;
+        return members[0];
+      }
+      if (checker.isArrayType(type) || checker.isTupleType(type)) {
+        const args = checker.getTypeArguments(type);
+        if (!args.length) return null;
+        const items = jsonSchemaForType(args[0], depth + 1, visiting);
+        return items ? { type: "array", items } : null;
+      }
+      if (!(type.flags & ts.TypeFlags.Object) || visiting.has(type)) return null;
+      visiting.add(type);
+      try {
+        const properties = {};
+        const required = [];
+        const members = checker.getPropertiesOfType(type);
+        for (const property of members) {
+          const declaration = property.valueDeclaration || (property.declarations || [])[0];
+          if (!declaration || (declaration.kind !== ts.SyntaxKind.PropertySignature && declaration.kind !== ts.SyntaxKind.PropertyDeclaration)) return null;
+          const propertyType = checker.getTypeOfSymbolAtLocation(property, declaration);
+          const schema = jsonSchemaForType(propertyType, depth + 1, visiting);
+          if (!schema) return null;
+          const name = property.getName();
+          properties[name] = schema;
+          if (!(property.flags & ts.SymbolFlags.Optional)) required.push(name);
+        }
+        required.sort();
+        const schema = { type: "object", properties };
+        if (required.length) schema.required = required;
+        return schema;
+      } finally {
+        visiting.delete(type);
+      }
+    };
+    const requestBodySchemaForHandler = (handlerNode) => {
+      if (!handlerNode) return { schema: null, resolution: "unknown" };
+      const handlerType = checker.getTypeAtLocation(handlerNode);
+      const signature = checker.getSignaturesOfType(handlerType, ts.SignatureKind.Call)[0];
+      if (!signature || !signature.parameters.length) return { schema: null, resolution: "unknown" };
+      const requestType = checker.getTypeOfSymbolAtLocation(signature.parameters[0], handlerNode);
+      let args = [];
+      try { args = checker.getTypeArguments(requestType); } catch (_) {}
+      if (args.length < 3 || (args[2].flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) return { schema: null, resolution: "unknown" };
+      const schema = jsonSchemaForType(args[2]);
+      return { schema, resolution: schema ? "exact" : "unsupported" };
+    };
     const semanticKind = (node, symbol) => {
       const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
       let module = importModuleFor(symbol);
@@ -364,6 +416,10 @@ function main() {
         const resourcePath = value && ts.isStringLiteralLike(value) ? value.text : "";
         return { resource_path: resourcePath, resource_resolution: resourcePath ? "exact" : "unknown" };
       };
+      if ((module === "@types/express" || module === "@types/express-serve-static-core" || module === "express") && name === "json" && node.arguments && node.arguments.length) {
+        const schema = jsonSchemaForType(checker.getTypeAtLocation(node.arguments[0]));
+        return { kind: "api.response", module, symbol: name, response_schema: schema, response_schema_resolution: schema ? "exact" : "unsupported" };
+      }
       if (["express", "@types/express", "@types/express-serve-static-core"].includes(module) && /^(get|post|put|patch|delete|head|options|all)$/.test(name.toLowerCase()) && (node.arguments || []).length >= 2) {
         const routePath = node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : "";
         const handlerNode = node.arguments[1];
@@ -371,7 +427,12 @@ function main() {
         const handler = handlerNode && (ts.isArrowFunction(handlerNode) || ts.isFunctionExpression(handlerNode))
           ? functionIDsByNode.get(handlerNode) || ""
           : (handlerSymbol ? functionIDsBySymbol.get(handlerSymbol) || "" : "");
-        return { kind: "api.route", module, symbol: name, request_method: name.toUpperCase(), request_resolution: routePath ? "exact" : "unknown", request_path: routePath, handler };
+        const requestSchema = requestBodySchemaForHandler(handlerNode);
+        return {
+          kind: "api.route", module, symbol: name, request_method: name.toUpperCase(),
+          request_resolution: routePath ? "exact" : "unknown", request_path: routePath, handler,
+          request_schema: requestSchema.schema, request_schema_resolution: requestSchema.resolution
+        };
       }
       if (!module && ts.isIdentifier(node.expression) && node.expression.text === "fetch") return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };
       if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") {
