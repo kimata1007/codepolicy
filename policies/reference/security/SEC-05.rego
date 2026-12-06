@@ -180,12 +180,12 @@ data_flow_reaches(from, to) if {
 
 data_flow_edge(edge) if {
 	kind := object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "")
-	kind in {"value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias", "argument", "return", "semantic_input"}
+	kind in {"value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias", "argument", "return", "semantic_input", "direct_call_argument"}
 }
 
 data_flow_edge(edge) if {
 	kind := object.get(object.get(edge.attributes, "typescript", {}), "data_flow_kind", "")
-	kind in {"assignment", "call.argument", "call.return", "semantic_input"}
+	kind in {"assignment", "call.argument", "call.return", "semantic_input", "direct_call_argument"}
 }
 
 control_flow_block_for_call(edge) := node.id if {
