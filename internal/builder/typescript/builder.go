@@ -218,9 +218,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		addEdge("flows_to", from, to, certainty, edge.Kind, nil, map[string]map[string]any{"typescript": {"data_flow_kind": edge.Kind}})
 	}
 	type apiResponseSchema struct {
-		schema     map[string]any
-		resolution string
-		evidence   []string
+		schema           map[string]any
+		resolution       string
+		evidence         []string
+		format           string
+		formatResolution string
 	}
 	apiResponseSchemas := map[string]apiResponseSchema{}
 	for _, operation := range analysis.SemanticOperations {
@@ -236,6 +238,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			schema.resolution = operation.ResponseSchemaResolution
 		}
 		schema.evidence = append(schema.evidence, addEvidence("source.api_response_schema", operation.File, operation.Line, operation.Column))
+		schema.format = "application/json"
+		schema.formatResolution = "exact"
 		apiResponseSchemas[operation.Caller] = schema
 	}
 	semanticOperationSites := make(map[string]bool, len(analysis.SemanticOperations))
@@ -300,12 +304,21 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				}
 				attributes["response_schema_evidence"] = unique(responseSchema.evidence)
 			}
+			if responseSchema, ok := apiResponseSchemas[operation.Handler]; ok && responseSchema.formatResolution != "" {
+				attributes["response_format_resolution"] = responseSchema.formatResolution
+				if responseSchema.format != "" {
+					attributes["response_format"] = responseSchema.format
+				}
+				attributes["response_format_evidence"] = unique(responseSchema.evidence)
+			}
 		}
 		if operation.Kind == "api.response" {
 			attributes["response_schema_resolution"] = operation.ResponseSchemaResolution
 			if operation.ResponseSchema != nil {
 				attributes["response_schema"] = operation.ResponseSchema
 			}
+			attributes["response_format"] = "application/json"
+			attributes["response_format_resolution"] = "exact"
 		}
 		if strings.HasPrefix(operation.Kind, "file.") || operation.Kind == "resource.acquire" {
 			attributes["path_resolution"] = operation.ResourceResolution
