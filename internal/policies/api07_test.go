@@ -13,7 +13,7 @@ const api07Classification = `{"version":"1","classifications":[{"selector":{"kin
 func TestAPI07FromGoSource(t *testing.T) {
 	policy := loadAPIReferencePolicy(t, "API-07")
 	tests := []struct {
-		name, handler, want string
+		name, handler, route, want string
 	}{
 		{name: "read-only operation passes", handler: `func restrictedHandler(writer http.ResponseWriter, _ *http.Request) { _, _ = db.QueryContext(context.Background(), "SELECT id FROM items") }`, want: evaluator.StatusPass},
 		{name: "database update from GET fails", handler: `func restrictedHandler(writer http.ResponseWriter, _ *http.Request) { _, _ = db.ExecContext(context.Background(), "UPDATE items SET name = 'x'") }`, want: evaluator.StatusFail},
