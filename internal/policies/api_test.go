@@ -1,0 +1,193 @@
+package policies
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/cli"
+	"github.com/kimata1007/codepolicy/internal/evaluator"
+	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/kimata1007/codepolicy/pkg/model"
+)
+
+const apiHealthContract = `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        "204":
+          description: healthy
+`
+
+func TestAPI01FromGoSource(t *testing.T) {
+	policy := loadAPIReferencePolicy(t, "API-01")
+	tests := []struct {
+		name       string
+		route      string
+		contract   string
+		want       string
+	}{
+		{name: "matching route passes", route: "mux.HandleFunc(\"GET /health\", health)", contract: apiHealthContract, want: evaluator.StatusPass},
+		{name: "route absent from contract fails", route: "mux.HandleFunc(\"GET /internal\", health)", contract: apiHealthContract, want: evaluator.StatusFail},
+		{name: "dynamic route remains unknown", route: "mux.HandleFunc(pattern, health)", contract: apiHealthContract, want: evaluator.StatusUnknown},
+		{
+			name: "declared request schema remains unknown",
+			route: "mux.HandleFunc(\"POST /health\", health)",
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+      responses:
+        "204":
+          description: healthy
+`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeAPISource(t, root, "go.mod", "module example.test/api\n\ngo 1.23\n")
+			body := "package api\nimport \"net/http\"\nfunc Register(mux *http.ServeMux, pattern string) { "+test.route+" }\nfunc health(http.ResponseWriter, *http.Request) {}\n"
+			writeAPISource(t, root, "routes.go", body)
+			writeAPISource(t, root, "openapi.yaml", test.contract)
+			system := analyzeAPISource(t, root)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("API-01 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestAPI01FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadAPIReferencePolicy(t, "API-01")
+	tests := []struct {
+		name     string
+		route    string
+		contract string
+		want     string
+	}{
+		{name: "matching route passes", route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusPass},
+		{name: "route absent from contract fails", route: "app.get(\"/internal\", (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusFail},
+		{name: "dynamic route remains unknown", route: "const routePath = getRoutePath(); app.get(routePath, (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusUnknown},
+		{
+			name: "declared response schema remains unknown",
+			route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });",
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeAPISource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeAPISource(t, root, "node_modules/express/index.d.ts", `declare function express(): express.Express;
+declare namespace express {
+  interface Request {}
+  interface Response { status(code: number): Response; end(): void; }
+  interface Express { get(path: string, handler: (request: Request, response: Response) => void): void; }
+}
+export = express;
+`)
+			writeAPISource(t, root, "src/routes.ts", "import express = require(\"express\");\nconst app = express();\nfunction getRoutePath(): string { return \"/health\"; }\n"+test.route+"\n")
+			writeAPISource(t, root, "openapi.yaml", test.contract)
+			system := analyzeAPISource(t, root)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("API-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func loadAPIReferencePolicy(t *testing.T, id string) manifest.Policy {
+	t.Helper()
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "api")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	for _, policy := range policies {
+		if policy.Manifest.ID == id {
+			return policy
+		}
+	}
+	t.Fatalf("%s policy is missing", id)
+	return manifest.Policy{}
+}
+
+func analyzeAPISource(t *testing.T, root string) model.Model {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run(context.Background(), []string{"analyze", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
+	}
+	system, err := model.DecodeJSON(stdout.Bytes())
+	if err != nil {
+		t.Fatalf("decode analyzed System Model: %v", err)
+	}
+	return system
+}
+
+func writeAPISource(t *testing.T, root, relativePath, content string) {
+	t.Helper()
+	path := filepath.Join(root, relativePath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
