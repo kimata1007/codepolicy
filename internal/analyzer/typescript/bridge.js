@@ -524,10 +524,15 @@ function main() {
           const callKind = ts.isNewExpression(node) ? "constructor" : (ts.isAwaitExpression(node.parent) ? "await" : (node.questionDotToken ? "optional" : "direct"));
           const dispatch = dispatchMetadata(node);
           let resultStatus = "unknown";
-          if (ts.isCallExpression(node) && node.parent && ts.isExpressionStatement(node.parent) && node.parent.expression === node) {
+          const signature = ts.isCallExpression(node) ? checker.getResolvedSignature(node) : null;
+          if (signature && node.parent && ts.isExpressionStatement(node.parent) && node.parent.expression === node) {
             try {
-              const signature = checker.getResolvedSignature(node);
-              if (signature && checker.typeToString(signature.getReturnType()) === "void") resultStatus = "discarded_void";
+              if (checker.typeToString(signature.getReturnType()) === "void") resultStatus = "discarded_void";
+            } catch (_) {}
+          } else if (signature && node.parent && ts.isAwaitExpression(node.parent) && node.parent.expression === node && node.parent.parent && ts.isExpressionStatement(node.parent.parent) && node.parent.parent.expression === node.parent) {
+            try {
+              const awaitedType = checker.getAwaitedType(signature.getReturnType());
+              if (awaitedType && checker.typeToString(awaitedType) === "void") resultStatus = "awaited_discarded_void";
             } catch (_) {}
           }
           const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };

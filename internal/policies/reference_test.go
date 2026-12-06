@@ -642,21 +642,27 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 	tests := []struct {
 		name          string
 		precedingCall string
+		authorization string
 		classifyAuth  bool
 		want          string
 	}{
 		{name: "missing authorization", want: evaluator.StatusFail},
 		{name: "classified void authorization dominates update", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusPass},
+		{name: "awaited authorization dominates update", precedingCall: "await ensureAllowed();", authorization: "async function ensureAllowed(): Promise<void> {}", classifyAuth: true, want: evaluator.StatusPass},
 		{name: "conditional authorization does not guard update", precedingCall: "if (flag) { ensureAllowed(); }", classifyAuth: true, want: evaluator.StatusUnknown},
 		{name: "unclassified preceding call", precedingCall: "ensureAllowed();", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string): Promise<unknown>;`)
+			authorizationDeclaration := test.authorization
+			if authorizationDeclaration == "" {
+				authorizationDeclaration = "function ensureAllowed(): void {}"
+			}
 			writeReferenceSource(t, root, "src/policy.ts", `import { query } from "pg";
-function ensureAllowed(): void {}
+`+authorizationDeclaration+` 
 export async function updateRecord(flag: boolean): Promise<void> {
   `+test.precedingCall+`
   await query("UPDATE records SET value = 1");
