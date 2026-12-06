@@ -44,7 +44,7 @@ func TestAPI01FromGoSource(t *testing.T) {
 		{
 			name: "request schema matches handler",
 			route: "mux.HandleFunc(\"POST /health\", health)",
-			handler: `type healthRequest struct { Status string \`json:"status"\` }
+			handler: `type healthRequest struct { Status string }
 func health(_ http.ResponseWriter, request *http.Request) {
 	var body healthRequest
 	_ = json.NewDecoder(request.Body).Decode(&body)
@@ -63,7 +63,7 @@ paths:
             schema:
               type: object
               properties:
-                status:
+                Status:
                   type: string
       responses:
         "204":
@@ -74,7 +74,7 @@ paths:
 		{
 			name: "request schema mismatch fails",
 			route: "mux.HandleFunc(\"POST /health\", health)",
-			handler: `type healthRequest struct { Status bool \`json:"status"\` }
+			handler: `type healthRequest struct { Status bool }
 func health(_ http.ResponseWriter, request *http.Request) {
 	var body healthRequest
 	_ = json.NewDecoder(request.Body).Decode(&body)
@@ -93,7 +93,7 @@ paths:
             schema:
               type: object
               properties:
-                status:
+                Status:
                   type: string
       responses:
         "204":
@@ -104,7 +104,7 @@ paths:
 		{
 			name: "response schema matches handler",
 			route: "mux.HandleFunc(\"GET /health\", health)",
-			handler: `type healthResponse struct { Status string \`json:"status"\` }
+			handler: `type healthResponse struct { Status string }
 func health(writer http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(writer).Encode(healthResponse{})
 }`,
@@ -123,16 +123,16 @@ paths:
               schema:
                 type: object
                 properties:
-                  status:
+                  Status:
                     type: string
-                required: [status]
+                required: [Status]
 `,
 			want: evaluator.StatusPass,
 		},
 		{
 			name: "response schema mismatch fails",
 			route: "mux.HandleFunc(\"GET /health\", health)",
-			handler: `type healthResponse struct { Status bool \`json:"status"\` }
+			handler: `type healthResponse struct { Status bool }
 func health(writer http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(writer).Encode(healthResponse{})
 }`,
@@ -151,9 +151,9 @@ paths:
               schema:
                 type: object
                 properties:
-                  status:
+                  Status:
                     type: string
-                required: [status]
+                required: [Status]
 `,
 			want: evaluator.StatusFail,
 		},
@@ -174,7 +174,7 @@ paths:
             schema:
               type: object
               properties:
-                status:
+                Status:
                   type: string
       responses:
         "204":
