@@ -968,7 +968,7 @@ func TestExternalFeatureInterfacePolicyFromTypeScriptSource(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 			writeReferenceSource(t, root, "src/ports.ts", `export interface Gateway { charge(): void; }`)
 			writeReferenceSource(t, root, "src/adapter.ts", `import type { Gateway } from "./ports"; export class Adapter implements Gateway { charge(): void {} }`)
 			writeReferenceSource(t, root, "src/process.ts", `import type { Gateway } from "./ports";
