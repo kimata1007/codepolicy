@@ -1,0 +1,84 @@
+package codepolicy.api.api01
+
+import rego.v1
+
+result := {"violations": violations, "unknowns": unknowns}
+
+violations := [finding |
+	some fact in input.facts
+	fact.kind == "api.route"
+	route := input.nodes[fact.subject]
+	attributes := object.get(route.attributes, "codepolicy", {})
+	object.get(attributes, "resolution", "") == "exact"
+	method := object.get(attributes, "method", "")
+	path := object.get(attributes, "path", "")
+	method != ""
+	path != ""
+	not has_contract(method, path)
+	finding := {"message": "implemented API route is not declared in an OpenAPI contract", "subject": route.id, "evidence": fact.evidence_ids}
+]
+
+unknowns := array.concat(unresolved_routes, array.concat(unmatched_contracts, schema_contracts))
+
+unresolved_routes := [finding |
+	some fact in input.facts
+	fact.kind == "api.route"
+	route := input.nodes[fact.subject]
+	attributes := object.get(route.attributes, "codepolicy", {})
+	object.get(attributes, "resolution", "") != "exact"
+	finding := {"message": "API route cannot be matched to an OpenAPI contract", "subject": route.id, "reason": "route method or path is unresolved", "evidence": fact.evidence_ids}
+]
+
+unmatched_contracts := [finding |
+	some fact in input.facts
+	fact.kind == "api.contract"
+	contract := input.nodes[fact.subject]
+	attributes := object.get(contract.attributes, "codepolicy", {})
+	method := object.get(attributes, "method", "")
+	path := object.get(attributes, "path", "")
+	not has_route(method, path)
+	finding := {"message": "OpenAPI endpoint implementation cannot be proven", "subject": contract.id, "reason": "the repository route catalog may not cover the framework or source file", "evidence": fact.evidence_ids}
+]
+
+schema_contracts := [finding |
+	some fact in input.facts
+	fact.kind == "api.contract"
+	contract := input.nodes[fact.subject]
+	attributes := object.get(contract.attributes, "codepolicy", {})
+	method := object.get(attributes, "method", "")
+	path := object.get(attributes, "path", "")
+	has_route(method, path)
+	object.get(attributes, "request_schema_present", false) == true
+	finding := {"message": "request schema consistency cannot be proven for this route", "subject": contract.id, "reason": "the current source analyzers do not expose a comparable handler request schema", "evidence": fact.evidence_ids}
+]
+
+schema_contracts := [finding |
+	some fact in input.facts
+	fact.kind == "api.contract"
+	contract := input.nodes[fact.subject]
+	attributes := object.get(contract.attributes, "codepolicy", {})
+	method := object.get(attributes, "method", "")
+	path := object.get(attributes, "path", "")
+	has_route(method, path)
+	object.get(attributes, "response_schema_present", false) == true
+	finding := {"message": "response schema consistency cannot be proven for this route", "subject": contract.id, "reason": "the current source analyzers do not expose a comparable handler response schema", "evidence": fact.evidence_ids}
+]
+
+has_contract(method, path) if {
+	some fact in input.facts
+	fact.kind == "api.contract"
+	contract := input.nodes[fact.subject]
+	attributes := object.get(contract.attributes, "codepolicy", {})
+	object.get(attributes, "method", "") == method
+	object.get(attributes, "path", "") == path
+}
+
+has_route(method, path) if {
+	some fact in input.facts
+	fact.kind == "api.route"
+	route := input.nodes[fact.subject]
+	attributes := object.get(route.attributes, "codepolicy", {})
+	object.get(attributes, "resolution", "") == "exact"
+	object.get(attributes, "method", "") == method
+	object.get(attributes, "path", "") == path
+}
