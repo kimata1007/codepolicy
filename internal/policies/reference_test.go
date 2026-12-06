@@ -655,9 +655,9 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
 			writeReferenceSource(t, root, "src/prisma.d.ts", `declare module "@prisma/client" { export class PrismaClient { user: { update(args: unknown): Promise<void> }; } }`)
 			writeReferenceSource(t, root, "src/policy.ts", `import { PrismaClient } from "@prisma/client";
-const db = new PrismaClient();
 function ensureAllowed(): void {}
 export async function updateRecord(): Promise<void> {
+  const db = new PrismaClient();
   `+test.precedingCall+`
   await db.user.update({});
 }`)

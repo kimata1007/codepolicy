@@ -68,6 +68,7 @@ authorization_result_unknowns := [finding |
 	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
 	has_authorization_candidate(owner.id, operation.location.start_line)
 	not has_authorization_success_before(owner.id, operation)
+	not has_typescript_void_authorization_before(owner.id, operation)
 	not call_graph_is_incomplete
 	finding := {"message": "authorization call result is not proven to guard the data update", "subject": operation.id, "reason": "the authorization result is unchecked or its successful path cannot be established", "evidence": fact.evidence_ids}
 ]
@@ -116,7 +117,7 @@ has_authorization_success_before(function_id, operation) if {
 	authorization_error_check_guards_update(call_node.id, operation_node.id)
 }
 
-has_authorization_success_before(function_id, operation) if {
+has_typescript_void_authorization_before(function_id, operation) if {
 	some edge in input.edges
 	edge.kind == "calls"
 	edge.from == function_id
