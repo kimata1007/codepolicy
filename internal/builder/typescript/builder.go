@@ -224,7 +224,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		format           string
 		formatResolution string
 		errorResponses   []map[string]any
-		errorResolution string
+		errorResolution  string
 	}
 	apiResponseSchemas := map[string]apiResponseSchema{}
 	for _, operation := range analysis.SemanticOperations {
@@ -249,11 +249,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			}
 			responseEvidence := addEvidence("source.api_error_response", operation.File, operation.Line, operation.Column)
 			schema.errorResponses = append(schema.errorResponses, map[string]any{
-				"status": operation.ResponseStatus,
-				"status_resolution": statusResolution,
-				"response_format": "application/json",
+				"status":                     operation.ResponseStatus,
+				"status_resolution":          statusResolution,
+				"response_format":            "application/json",
 				"response_format_resolution": "exact",
-				"evidence": []string{responseEvidence},
+				"evidence":                   []string{responseEvidence},
 			})
 			if statusResolution != "exact" {
 				schema.errorResolution = "unknown"
