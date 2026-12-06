@@ -21,22 +21,22 @@ const (
 )
 
 type operation struct {
-	method                 string
-	path                   string
-	operationID            string
-	requestSchemaPresent   bool
-	responseSchemaPresent  bool
-	file                   string
+	method                string
+	path                  string
+	operationID           string
+	requestSchemaPresent  bool
+	responseSchemaPresent bool
+	file                  string
 }
 
 func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 	result := model.Model{
-		Metadata:   metadata,
-		Nodes:      map[string]model.Node{},
-		Evidence:   map[string]model.Evidence{},
-		Edges:      []model.Edge{},
-		Facts:      []model.Fact{},
-		Coverage:   []model.Coverage{},
+		Metadata:    metadata,
+		Nodes:       map[string]model.Node{},
+		Evidence:    map[string]model.Evidence{},
+		Edges:       []model.Edge{},
+		Facts:       []model.Fact{},
+		Coverage:    []model.Coverage{},
 		Diagnostics: []model.Diagnostic{},
 	}
 	if result.Metadata.SchemaVersion == "" {
@@ -237,9 +237,9 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 			}
 			item := operation{
 				method: method, path: pathName,
-				operationID: stringValue(rawOperation["operationId"]),
-				file: file,
-				requestSchemaPresent: hasRequestSchema(pathItem, rawOperation),
+				operationID:           stringValue(rawOperation["operationId"]),
+				file:                  file,
+				requestSchemaPresent:  hasRequestSchema(pathItem, rawOperation),
 				responseSchemaPresent: hasResponseSchema(rawOperation),
 			}
 			result = append(result, item)
@@ -325,10 +325,10 @@ func addOperation(result *model.Model, item operation) {
 	attributes := map[string]map[string]any{
 		"codepolicy": {
 			"method": item.method, "path": item.path,
-			"operation_id": item.operationID,
-			"request_schema_present": item.requestSchemaPresent,
+			"operation_id":            item.operationID,
+			"request_schema_present":  item.requestSchemaPresent,
 			"response_schema_present": item.responseSchemaPresent,
-			"schema_resolution": "unsupported",
+			"schema_resolution":       "unsupported",
 		},
 	}
 	evidenceID, _ := model.StableID("evidence", "source.api_contract", "openapi.loader", source)
@@ -338,7 +338,7 @@ func addOperation(result *model.Model, item operation) {
 	}
 	result.Evidence[evidenceID] = model.Evidence{
 		ID: evidenceID, Kind: "source.api_contract", Extractor: "openapi.loader",
-		Location: location,
+		Location:   location,
 		Attributes: map[string]map[string]any{"codepolicy": {"file": item.file, "method": item.method, "path": item.path}},
 	}
 	factID, _ := model.StableID("fact", "api.contract", nodeID, source)
