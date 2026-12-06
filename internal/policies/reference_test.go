@@ -646,7 +646,8 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 		want          string
 	}{
 		{name: "missing authorization", want: evaluator.StatusFail},
-		{name: "classified void authorization remains unproven", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusUnknown},
+		{name: "classified void authorization dominates update", precedingCall: "ensureAllowed();", classifyAuth: true, want: evaluator.StatusPass},
+		{name: "conditional authorization does not guard update", precedingCall: "if (flag) { ensureAllowed(); }", classifyAuth: true, want: evaluator.StatusUnknown},
 		{name: "unclassified preceding call", precedingCall: "ensureAllowed();", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
@@ -656,7 +657,7 @@ func TestAuthorizationPolicyFromTypeScriptSource(t *testing.T) {
 			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string): Promise<unknown>;`)
 			writeReferenceSource(t, root, "src/policy.ts", `import { query } from "pg";
 function ensureAllowed(): void {}
-export async function updateRecord(): Promise<void> {
+export async function updateRecord(flag: boolean): Promise<void> {
   `+test.precedingCall+`
   await query("UPDATE records SET value = 1");
 }`)

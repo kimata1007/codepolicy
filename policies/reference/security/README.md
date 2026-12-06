@@ -19,6 +19,4 @@ authorization functions use `security_role: "authorization"`. A preceding call
 whose purpose is unclassified, or incomplete call or operation evidence,
 produces UNKNOWN. When the authorization function returns an `error`, the error
 branch must return before the update and the nil branch must reach the update;
-an unchecked result produces UNKNOWN. TypeScript source evaluation currently
-verifies direct update detection and UNKNOWN outcomes for authorization calls;
-the Go-specific error-result guard is not yet available for TypeScript.
+an unchecked result produces UNKNOWN. TypeScript source evaluation proves PASS when a classified synchronous `void` authorization call dominates the update in the modeled control-flow graph. A conditional authorization call that can be bypassed remains UNKNOWN. TypeScript does not yet prove error-returning authorization result guards; those cases remain UNKNOWN.

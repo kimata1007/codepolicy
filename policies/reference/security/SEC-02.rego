@@ -116,6 +116,61 @@ has_authorization_success_before(function_id, operation) if {
 	authorization_error_check_guards_update(call_node.id, operation_node.id)
 }
 
+has_authorization_success_before(function_id, operation) if {
+	some edge in input.edges
+	edge.kind == "calls"
+	edge.from == function_id
+	edge.certainty == "exact"
+	target := input.nodes[edge.to]
+	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+	call_attributes := object.get(edge.attributes, "typescript", {})
+	call_attributes.result_status == "discarded_void"
+	call_node := typescript_control_flow_node(call_attributes.control_flow_block)
+	operation_attributes := object.get(operation.attributes, "codepolicy", {})
+	operation_node := typescript_control_flow_node(operation_attributes.control_flow_block)
+	some entry in input.edges
+	entry.kind == "control_flow_entry"
+	entry.from == function_id
+	reachable(entry.to, call_node.id)
+	reachable(call_node.id, operation_node.id)
+	not reachable_avoiding(entry.to, operation_node.id, call_node.id)
+}
+
+typescript_control_flow_node(block_id) := node if {
+	block_id != ""
+	some node in input.nodes
+	node.kind == "operation"
+	object.get(object.get(node.attributes, "typescript", {}), "block_id", "") == block_id
+}
+
+reachable_avoiding(from, to, excluded) if {
+	graph := {source: destinations |
+		some edge in input.edges
+		edge.kind == "flows_to"
+		edge.from != excluded
+		edge.to != excluded
+		control_flow_edge(edge)
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "flows_to"
+			candidate.from == source
+			candidate.from != excluded
+			candidate.to != excluded
+			control_flow_edge(candidate)
+		}
+	}
+	to in graph.reachable({from})
+}
+
+control_flow_edge(edge) if {
+	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
+}
+
+control_flow_edge(edge) if {
+	object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
+}
+
 call_has_no_result(call_node_id) if {
 	not has_call_result(call_node_id)
 	
@@ -155,14 +210,12 @@ authorization_error_check_guards_update(call_node_id, operation_node_id) if {
 	denied.kind == "flows_to"
 	denied.from == branch.id
 	object.get(object.get(denied.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
-	object.get(object.get(denied.attributes, "go", {}), "control_flow_kind", "") == "branch.true"
 	denied_node := input.nodes[denied.to]
 	object.get(object.get(denied_node.attributes, "go", {}), "return", false) == true
 	some allowed in input.edges
 	allowed.kind == "flows_to"
 	allowed.from == branch.id
-	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
-	object.get(object.get(allowed.attributes, "go", {}), "control_flow_kind", "") == "branch.false"
+	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_nil"
 	reachable(allowed.to, operation_node_id)
 }
 
@@ -181,12 +234,12 @@ reachable(from, to) if {
 control_flow_graph := {source: destinations |
 	some edge in input.edges
 	edge.kind == "flows_to"
-	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
+	control_flow_edge(edge)
 	source := edge.from
 	destinations := {candidate.to |
 		some candidate in input.edges
 		candidate.kind == "flows_to"
-		object.get(object.get(candidate.attributes, "go", {}), "control_flow_kind", "") != ""
+		control_flow_edge(candidate)
 		candidate.from == source
 	}
 }
