@@ -292,7 +292,8 @@ function main() {
       const tlsVerificationConfiguration = () => {
         const constructor = ts.isNewExpression(node);
         const supported = (baseModule === "tls" && name === "connect") ||
-          (baseModule === "https" && ((constructor && name === "Agent") || (!constructor && /^(request|get)$/.test(name.toLowerCase())));
+          (baseModule === "https" && constructor && name === "Agent") ||
+          (baseModule === "https" && !constructor && /^(request|get)$/.test(name.toLowerCase()));
         if (!supported) return null;
         const args = node.arguments || [];
         const optionObjects = args.filter(ts.isObjectLiteralExpression);
