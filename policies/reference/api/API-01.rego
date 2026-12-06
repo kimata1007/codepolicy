@@ -92,7 +92,7 @@ request_schema_mismatches := [finding |
 	contract_attributes := object.get(contract.attributes, "codepolicy", {})
 	method := object.get(contract_attributes, "method", "")
 	path := object.get(contract_attributes, "path", "")
-	object.get(contract_attributes, "request_schema_resolution", "") == "inline_subset"
+	object.get(contract_attributes, "request_schema_resolution", "") == "exact"
 	some route_fact in input.facts
 	route_fact.kind == "api.route"
 	route := input.nodes[route_fact.subject]
@@ -112,7 +112,7 @@ response_schema_mismatches := [finding |
 	contract_attributes := object.get(contract.attributes, "codepolicy", {})
 	method := object.get(contract_attributes, "method", "")
 	path := object.get(contract_attributes, "path", "")
-	object.get(contract_attributes, "response_schema_resolution", "") == "inline_subset"
+	object.get(contract_attributes, "response_schema_resolution", "") == "exact"
 	count(object.get(contract_attributes, "response_schemas", [])) == 1
 	some route_fact in input.facts
 	route_fact.kind == "api.route"
@@ -127,7 +127,7 @@ response_schema_mismatches := [finding |
 ]
 
 request_schema_supported(contract_attributes, route_attributes) if {
-	object.get(contract_attributes, "request_schema_resolution", "") == "inline_subset"
+	object.get(contract_attributes, "request_schema_resolution", "") == "exact"
 	object.get(route_attributes, "request_schema_resolution", "") == "exact"
 }
 
