@@ -1073,6 +1073,15 @@ func ReadTenant(db *sql.DB, ctx context.Context, tenantID string) error {
 			validatorName: "CheckTenant",
 			want:          evaluator.StatusUnknown,
 		},
+		{
+			name: "dynamic tenant validation dispatch is unknown",
+			body: `func ReadTenant(db *sql.DB, ctx context.Context, validate func(string) error, tenantID string) error {
+	if err := validate(tenantID); err != nil { return err }
+	_, err := db.QueryContext(ctx, "SELECT id FROM records WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1143,6 +1152,14 @@ export async function ReadTenant(client: Client, tenantId: string): Promise<void
 }`,
 			validatorName: "CheckTenant",
 			want:          evaluator.StatusUnknown,
+		},
+		{
+			name: "dynamic tenant validation dispatch is unknown",
+			body: `export async function ReadTenant(client: Client, validate: (tenantId: string) => void, tenantId: string): Promise<void> {
+	validate(tenantId);
+	await client.query("SELECT id FROM records WHERE tenant_id = $1", [tenantId]);
+}`,
+			want: evaluator.StatusUnknown,
 		},
 	}
 	for _, test := range tests {
