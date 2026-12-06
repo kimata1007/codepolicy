@@ -9,7 +9,7 @@ violations := [finding |
 	fact.kind == "api.route"
 	route := input.nodes[fact.subject]
 	attributes := object.get(route.attributes, "codepolicy", {})
-	object.get(attributes, "resolution", "") == "exact"
+	object.get(attributes, "resolution", object.get(attributes, "request_resolution", "")) == "exact"
 	method := object.get(attributes, "method", "")
 	path := object.get(attributes, "path", "")
 	method != ""
@@ -26,7 +26,7 @@ unresolved_routes := [finding |
 	fact.kind == "api.route"
 	route := input.nodes[fact.subject]
 	attributes := object.get(route.attributes, "codepolicy", {})
-	object.get(attributes, "resolution", "") != "exact"
+	object.get(attributes, "resolution", object.get(attributes, "request_resolution", "")) != "exact"
 	finding := {"message": "API route cannot be matched to an OpenAPI contract", "subject": route.id, "reason": "route method or path is unresolved", "evidence": fact.evidence_ids}
 ]
 
@@ -81,7 +81,7 @@ has_route(method, path) if {
 	fact.kind == "api.route"
 	route := input.nodes[fact.subject]
 	attributes := object.get(route.attributes, "codepolicy", {})
-	object.get(attributes, "resolution", "") == "exact"
+	object.get(attributes, "resolution", object.get(attributes, "request_resolution", "")) == "exact"
 	object.get(attributes, "method", "") == method
 	object.get(attributes, "path", "") == path
 }
@@ -91,7 +91,7 @@ partial_contract_coverage := [finding |
 	some diagnostic in input.diagnostics
 	diagnostic.feature == "api_contracts"
 	startswith(diagnostic.code, "openapi_")
-	finding := {"message": "OpenAPI contract coverage is incomplete", "subject": diagnostic.id, "reason": diagnostic.message, "evidence": diagnostic.evidence_ids}
+	finding := {"message": "OpenAPI contract coverage is incomplete", "subject": diagnostic.evidence_ids[0], "reason": diagnostic.message, "evidence": diagnostic.evidence_ids}
 ]
 
 contract_scan_is_partial if {
