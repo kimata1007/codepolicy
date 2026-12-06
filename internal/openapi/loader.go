@@ -3,7 +3,6 @@ package openapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,6 +38,9 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 		Facts:      []model.Fact{},
 		Coverage:   []model.Coverage{},
 		Diagnostics: []model.Diagnostic{},
+	}
+	if result.Metadata.SchemaVersion == "" {
+		result.Metadata.SchemaVersion = model.SchemaVersion
 	}
 	documents := 0
 	partial := false
@@ -117,7 +119,7 @@ func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
 	}
 	result.Coverage = append(result.Coverage, model.Coverage{
 		Feature: "api_contracts", Scope: "repository", Status: status,
-		Reason: "openapi_contract_scan", Description: reason,
+		ReasonCode: "openapi_contract_scan", Reason: reason,
 	})
 	result.Normalize()
 	if err := result.Validate(); err != nil {
@@ -232,7 +234,7 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 				method: method, path: pathName,
 				operationID: stringValue(rawOperation["operationId"]),
 				file: file,
-				requestSchemaPresent: hasRequestSchema(document, pathItem, rawOperation),
+				requestSchemaPresent: hasRequestSchema(pathItem, rawOperation),
 				responseSchemaPresent: hasResponseSchema(rawOperation),
 			}
 			result = append(result, item)
@@ -241,7 +243,7 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 	return result, nil
 }
 
-func hasRequestSchema(document, pathItem, operation map[string]any) bool {
+func hasRequestSchema(pathItem, operation map[string]any) bool {
 	if hasSchemaBearingParameters(pathItem["parameters"]) || hasSchemaBearingParameters(operation["parameters"]) {
 		return true
 	}
@@ -258,9 +260,6 @@ func hasRequestSchema(document, pathItem, operation map[string]any) bool {
 			}
 		}
 		return false
-	}
-	if parameters, ok := asStringMap(document["parameters"]); ok {
-		_ = parameters
 	}
 	return false
 }
