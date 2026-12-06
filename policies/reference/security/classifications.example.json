@@ -2,20 +2,44 @@
   "version": "1",
   "classifications": [
     {
-      "selector": {"kind": "function", "name": "HandleOrder", "path": "internal/http/order.go"},
-      "values": {"authentication_required": "true"}
+      "selector": {
+        "kind": "function",
+        "name": "HandleOrder",
+        "path": "internal/http/order.go"
+      },
+      "values": {
+        "authentication_required": "true"
+      }
     },
     {
-      "selector": {"kind": "function", "name": "Authenticate", "path": "internal/http/auth.go"},
-      "values": {"security_role": "authentication"}
+      "selector": {
+        "kind": "function",
+        "name": "Authenticate",
+        "path": "internal/http/auth.go"
+      },
+      "values": {
+        "security_role": "authentication"
+      }
     },
     {
-      "selector": {"kind": "function", "name": "UpdateOrder", "path": "internal/orders/repository.go"},
-      "values": {"authorization_required": "true"}
+      "selector": {
+        "kind": "function",
+        "name": "UpdateOrder",
+        "path": "internal/orders/repository.go"
+      },
+      "values": {
+        "authorization_required": "true"
+      }
     },
     {
-      "selector": {"kind": "function", "name": "AuthorizeOrder", "path": "internal/orders/auth.go"},
-      "values": {"security_role": "authorization"}
+      "selector": {
+        "kind": "function",
+        "name": "AuthorizeOrder",
+        "path": "internal/orders/auth.go"
+      },
+      "values": {
+        "security_role": "authorization"
+      }
     },
     {
       "selector": {
@@ -68,6 +92,26 @@
       "values": {
         "security_role": "input_validation",
         "validation_behavior": "fail_closed"
+      }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "ReadTenant",
+        "path": "internal/tenant/repository.go"
+      },
+      "values": {
+        "tenant_scope_required": "true"
+      }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "ValidateTenant",
+        "path": "internal/tenant/validation.go"
+      },
+      "values": {
+        "security_role": "tenant_validation"
       }
     }
   ]
