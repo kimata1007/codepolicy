@@ -162,6 +162,18 @@ containing_function(node_id) := owner if {
 }
 
 data_flow_reaches(from, to) if {
+	from == to
+}
+
+data_flow_reaches(from, to) if {
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.from == from
+	edge.to == to
+	data_flow_edge(edge)
+}
+
+data_flow_reaches(from, to) if {
 	data_graph := {source: destinations |
 		some edge in input.edges
 		edge.kind == "flows_to"
