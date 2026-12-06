@@ -400,7 +400,28 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		responseFormatResolution string
 	}
 	handlerSchemas := map[string]apiHandlerSchemas{}
+	handlerErrorResponses := map[string][]map[string]any{}
+	handlerErrorResolution := map[string]string{}
 	for _, call := range calls.Calls {
+		if call.Target == "net/http.Error" || call.Target == "net/http.NotFound" {
+			statusResolution := call.ResponseResolution
+			if statusResolution == "" || call.ResponseStatus < 400 {
+				statusResolution = "unknown"
+			}
+			evidenceID := addEvidence("source.api_error_response", "go.net_http", call.File, call.Line, call.Column)
+			handlerErrorResponses[call.Caller] = append(handlerErrorResponses[call.Caller], map[string]any{
+				"status":                     call.ResponseStatus,
+				"status_resolution":          statusResolution,
+				"response_format":            "text/plain",
+				"response_format_resolution": "exact",
+				"evidence":                   []string{evidenceID},
+			})
+			if statusResolution != "exact" {
+				handlerErrorResolution[call.Caller] = "unknown"
+			} else if handlerErrorResolution[call.Caller] == "" {
+				handlerErrorResolution[call.Caller] = "exact"
+			}
+		}
 		if call.RequestSchemaResolution != "" {
 			schema := handlerSchemas[call.Caller]
 			if schema.requestResolution != "" {
@@ -471,6 +492,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if call.RouteHandler != "" {
 			attributes["handler"] = call.RouteHandler
+			if errors := handlerErrorResponses[call.RouteHandler]; len(errors) > 0 {
+				attributes["error_responses"] = errors
+				attributes["error_response_resolution"] = handlerErrorResolution[call.RouteHandler]
+			} else {
+				attributes["error_response_resolution"] = "unknown"
+			}
 			if schemas, ok := handlerSchemas[call.RouteHandler]; ok {
 				if schemas.requestResolution != "" {
 					attributes["request_schema_resolution"] = schemas.requestResolution
