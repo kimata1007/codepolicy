@@ -119,3 +119,13 @@ For DOM-07, classify each refund method with `refund_operation: "true"` and set 
 For DOM-08, classify high-impact business methods with `critical_business_operation: "true"` and set `audit_methods` to comma-separated exact method names. The Go slice requires a listed error-returning audit call's successful error-nil branch to dominate each direct business-state field write. Boolean audit results and unsupported guards return UNKNOWN; indirect effects require additional data-flow support.
 
 For DOM-09, classify each governed domain type with `domain_object_type: "true"` and set `domain_object_factory_methods` to a comma-separated list of exact, package-qualified Go function names (for example, `example.com/app.NewRefund`). The Go slice records named-struct composite literals, `new(T)`, conversions, and calls returning the classified type. Direct constructions must occur inside a listed factory; calls returning the type must target a listed factory. Unresolved type or call identity and missing factory configuration return UNKNOWN.
+
+
+For SEC-11, classify tenant-scoped functions with `tenant_scope_required: "true"`
+and tenant validation functions with `security_role: "tenant_validation"`.
+A database read or write must be preceded by a call to the classified validator,
+and the same direct tenant parameter must reach both the validator and the
+database operation. An unclassified preceding call or unresolved flow produces
+UNKNOWN. Go support covers `database/sql` and the supported `sqlx` and GORM
+operations. TypeScript support covers the recognized `pg`, `mysql`,
+`mysql2`, `sequelize`, `knex`, and `@prisma/client` database operations.

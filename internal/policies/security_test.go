@@ -1033,6 +1033,165 @@ func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
 	}
 }
 
+func TestSEC11FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-11")
+	tests := []struct {
+		name             string
+		body             string
+		validatorName    string
+		classifyValidate bool
+		want             string
+	}{
+		{
+			name: "database access without tenant check fails",
+			body: `func ReadTenant(db *sql.DB, ctx context.Context, tenantID string) error {
+	_, err := db.QueryContext(ctx, "SELECT id FROM records WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "validated tenant parameter passes",
+			body: `func ValidateTenant(tenantID string) error { return nil }
+func ReadTenant(db *sql.DB, ctx context.Context, tenantID string) error {
+	if err := ValidateTenant(tenantID); err != nil { return err }
+	_, err := db.QueryContext(ctx, "SELECT id FROM records WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			validatorName:    "ValidateTenant",
+			classifyValidate: true,
+			want:             evaluator.StatusPass,
+		},
+		{
+			name: "unclassified tenant check is unknown",
+			body: `func CheckTenant(tenantID string) error { return nil }
+func ReadTenant(db *sql.DB, ctx context.Context, tenantID string) error {
+	if err := CheckTenant(tenantID); err != nil { return err }
+	_, err := db.QueryContext(ctx, "SELECT id FROM records WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			validatorName: "CheckTenant",
+			want:          evaluator.StatusUnknown,
+		},
+		{
+			name: "dynamic tenant validation dispatch is unknown",
+			body: `func ReadTenant(db *sql.DB, ctx context.Context, validate func(string) error, tenantID string) error {
+	if err := validate(tenantID); err != nil { return err }
+	_, err := db.QueryContext(ctx, "SELECT id FROM records WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "tenant.go", "package app\nimport (\"context\"; \"database/sql\")\n"+test.body)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "ReadTenant", "path": "tenant.go"},
+				"values":   map[string]string{"tenant_scope_required": "true"},
+			}}
+			if test.classifyValidate {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": test.validatorName, "path": "tenant.go"},
+					"values":   map[string]string{"security_role": "tenant_validation"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-11 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC11FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-11")
+	tests := []struct {
+		name             string
+		body             string
+		validatorName    string
+		classifyValidate bool
+		want             string
+	}{
+		{
+			name: "database access without tenant check fails",
+			body: `export async function ReadTenant(client: Client, tenantId: string): Promise<void> {
+	await client.query("SELECT id FROM records WHERE tenant_id = $1", [tenantId]);
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "validated tenant parameter passes",
+			body: `export function ValidateTenant(tenantId: string): void {}
+export async function ReadTenant(client: Client, tenantId: string): Promise<void> {
+	ValidateTenant(tenantId);
+	await client.query("SELECT id FROM records WHERE tenant_id = $1", [tenantId]);
+}`,
+			validatorName:    "ValidateTenant",
+			classifyValidate: true,
+			want:             evaluator.StatusPass,
+		},
+		{
+			name: "unclassified tenant check is unknown",
+			body: `export function CheckTenant(tenantId: string): void {}
+export async function ReadTenant(client: Client, tenantId: string): Promise<void> {
+	CheckTenant(tenantId);
+	await client.query("SELECT id FROM records WHERE tenant_id = $1", [tenantId]);
+}`,
+			validatorName: "CheckTenant",
+			want:          evaluator.StatusUnknown,
+		},
+		{
+			name: "dynamic tenant validation dispatch is unknown",
+			body: `export async function ReadTenant(client: Client, validate: (tenantId: string) => void, tenantId: string): Promise<void> {
+	validate(tenantId);
+	await client.query("SELECT id FROM records WHERE tenant_id = $1", [tenantId]);
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export class Client {
+  query(sql: string, values?: unknown[]): Promise<void>;
+}`)
+			writeReferenceSource(t, root, "src/tenant.ts", "import { Client } from \"pg\";\n"+test.body)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "ReadTenant", "path": "src/tenant.ts"},
+				"values":   map[string]string{"tenant_scope_required": "true"},
+			}}
+			if test.classifyValidate {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": test.validatorName, "path": "src/tenant.ts"},
+					"values":   map[string]string{"security_role": "tenant_validation"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-11 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func TestSEC10FromGoSource(t *testing.T) {
 	policy := loadSecurityReferencePolicy(t, "SEC-10")
 	tests := []struct {
