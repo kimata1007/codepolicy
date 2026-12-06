@@ -299,6 +299,11 @@ function main() {
           properties[name] = schema;
           if (!(property.flags & ts.SymbolFlags.Optional)) required.push(name);
         }
+        const indexType = checker.getIndexTypeOfType(type, ts.IndexKind.String);
+        if (indexType && members.length === 0) {
+          const additional = jsonSchemaForType(indexType, depth + 1, visiting);
+          return additional ? { type: "object", additionalProperties: additional } : null;
+        }
         required.sort();
         const schema = { type: "object", properties };
         if (required.length) schema.required = required;
