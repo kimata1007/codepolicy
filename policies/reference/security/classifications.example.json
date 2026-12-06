@@ -2,44 +2,20 @@
   "version": "1",
   "classifications": [
     {
-      "selector": {
-        "kind": "function",
-        "name": "HandleOrder",
-        "path": "internal/http/order.go"
-      },
-      "values": {
-        "authentication_required": "true"
-      }
+      "selector": {"kind": "function", "name": "HandleOrder", "path": "internal/http/order.go"},
+      "values": {"authentication_required": "true"}
     },
     {
-      "selector": {
-        "kind": "function",
-        "name": "Authenticate",
-        "path": "internal/http/auth.go"
-      },
-      "values": {
-        "security_role": "authentication"
-      }
+      "selector": {"kind": "function", "name": "Authenticate", "path": "internal/http/auth.go"},
+      "values": {"security_role": "authentication"}
     },
     {
-      "selector": {
-        "kind": "function",
-        "name": "UpdateOrder",
-        "path": "internal/orders/repository.go"
-      },
-      "values": {
-        "authorization_required": "true"
-      }
+      "selector": {"kind": "function", "name": "UpdateOrder", "path": "internal/orders/repository.go"},
+      "values": {"authorization_required": "true"}
     },
     {
-      "selector": {
-        "kind": "function",
-        "name": "AuthorizeOrder",
-        "path": "internal/orders/auth.go"
-      },
-      "values": {
-        "security_role": "authorization"
-      }
+      "selector": {"kind": "function", "name": "AuthorizeOrder", "path": "internal/orders/auth.go"},
+      "values": {"security_role": "authorization"}
     },
     {
       "selector": {
@@ -49,6 +25,28 @@
       },
       "values": {
         "security_role": "credential"
+      }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "DeleteUser",
+        "path": "internal/httpapi/admin.go"
+      },
+      "values": {
+        "admin_operation": "true",
+        "required_permission": "users:delete"
+      }
+    },
+    {
+      "selector": {
+        "kind": "function",
+        "name": "CanDeleteUsers",
+        "path": "internal/httpapi/admin_auth.go"
+      },
+      "values": {
+        "security_role": "administrator_authorization",
+        "permission": "users:delete"
       }
     }
   ]
