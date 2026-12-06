@@ -163,6 +163,8 @@ type SemanticOperation struct {
 	RequestSchemaResolution  string         `json:"request_schema_resolution"`
 	ResponseSchema           map[string]any `json:"response_schema"`
 	ResponseSchemaResolution string         `json:"response_schema_resolution"`
+	ResponseStatus           int64          `json:"response_status"`
+	ResponseStatusResolution string         `json:"response_status_resolution"`
 	ResourcePath             string         `json:"resource_path"`
 	ResourceResolution       string         `json:"resource_resolution"`
 	DurationNanos            int64          `json:"duration_ns"`
