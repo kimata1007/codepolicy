@@ -6,17 +6,14 @@ import (
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
-	"github.com/kimata1007/codepolicy/internal/manifest"
-	"github.com/kimata1007/codepolicy/internal/model"
-	"github.com/kimata1007/codepolicy/internal/cli"
 )
 
 func TestAPI02FromGoSource(t *testing.T) {
 	policy := loadAPIReferencePolicy(t, "API-02")
 	tests := []struct {
-		name string
+		name  string
 		route string
-		want string
+		want  string
 	}{
 		{name: "declared route passes", route: "mux.HandleFunc(\"GET /health\", health)", want: evaluator.StatusPass},
 		{name: "undeclared route fails", route: "mux.HandleFunc(\"GET /internal\", health)", want: evaluator.StatusFail},
@@ -50,9 +47,9 @@ func TestAPI02FromTypeScriptSource(t *testing.T) {
 	}
 	policy := loadAPIReferencePolicy(t, "API-02")
 	tests := []struct {
-		name string
+		name  string
 		route string
-		want string
+		want  string
 	}{
 		{name: "declared route passes", route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });", want: evaluator.StatusPass},
 		{name: "undeclared route fails", route: "app.get(\"/internal\", (_request, response) => { response.status(204).end(); });", want: evaluator.StatusFail},
