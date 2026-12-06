@@ -14,6 +14,7 @@ violations := [finding |
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "tenant_scope_required", "") == "true"
 	not has_preceding_call(owner.id, operation)
+	not has_incomplete_call_graph
 	finding := {"message": "tenant-scoped function accesses the database without a tenant check", "subject": operation.id, "related": [owner.id], "evidence": fact.evidence_ids}
 ]
 
@@ -28,9 +29,13 @@ unclassified_or_unproven_checks := [finding |
 	owner_edge.to == operation.id
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "tenant_scope_required", "") == "true"
-	has_preceding_call(owner.id, operation)
 	not has_shared_tenant_validation(owner.id, operation)
-	finding := {"message": "tenant validation cannot be proven for this database access", "subject": operation.id, "reason": "the preceding call is unclassified or does not receive the same direct tenant parameter", "evidence": fact.evidence_ids}
+	or {
+		has_preceding_call(owner.id, operation)
+	} {
+		has_incomplete_call_graph
+	}
+	finding := {"message": "tenant validation cannot be proven for this database access", "subject": operation.id, "reason": "the preceding call is unclassified, call-graph coverage is incomplete, or the same direct tenant parameter is not proven", "evidence": fact.evidence_ids}
 ]
 
 incomplete_operation_coverage := [finding |
@@ -117,4 +122,11 @@ source_precedes(first, second) if {
 source_precedes(first, second) if {
 	first.start_line == second.start_line
 	first.start_column < second.start_column
+}
+
+has_incomplete_call_graph if {
+	some coverage in input.coverage
+	coverage.feature == "call_graph"
+	coverage.scope == "repository"
+	coverage.status != "complete"
 }
