@@ -1041,9 +1041,9 @@ func TestSEC10FromGoSource(t *testing.T) {
 		classified bool
 		want       string
 	}{
-		{name: "no command operation passes", body: "func Run() {}\n", want: evaluator.StatusPass},
-		{name: "untrusted parameter passed to command fails", body: "func Run(input string) error { return exec.Command(\"sh\", \"-c\", input).Run() }\n", classified: true, want: evaluator.StatusFail},
-		{name: "aliased parameter to command is unknown", body: "func Run(input string) error { command := input; return exec.Command(\"sh\", \"-c\", command).Run() }\n", classified: true, want: evaluator.StatusUnknown},
+		{name: "no command operation passes", body: "func Run() {}\n", classified: true, want: evaluator.StatusPass},
+		{name: "untrusted parameter passed to command fails", body: "func Run(input string) error {\ncmd := exec.Command(\"sh\", \"-c\", input)\nreturn cmd.Run()\n}\n", classified: true, want: evaluator.StatusFail},
+		{name: "aliased parameter to command is unknown", body: "func Run(input string) error {\ncommand := input\ncmd := exec.Command(\"sh\", \"-c\", command)\nreturn cmd.Run()\n}\n", classified: true, want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1084,7 +1084,7 @@ func TestSEC10FromTypeScriptSource(t *testing.T) {
 		classified bool
 		want       string
 	}{
-		{name: "no command operation passes", body: "export function Run(): void {}\n", want: evaluator.StatusPass},
+		{name: "no command operation passes", body: "export function Run(): void {}\n", classified: true, want: evaluator.StatusPass},
 		{name: "untrusted parameter passed to command fails", body: "export function Run(input: string): void { exec(input); }\n", classified: true, want: evaluator.StatusFail},
 		{name: "aliased parameter to command is unknown", body: "export function Run(input: string): void { const command = input; exec(command); }\n", classified: true, want: evaluator.StatusUnknown},
 	}
