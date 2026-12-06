@@ -92,7 +92,7 @@ partial_contract_coverage := [finding |
 	coverage.feature == "api_contracts"
 	coverage.scope == "repository"
 	coverage.status != "complete"
-	finding := {"message": "OpenAPI contract coverage is incomplete", "reason": object.get(coverage, "reason", "one or more OpenAPI documents could not be analyzed"), "evidence": object.get(coverage, "evidence_ids", [])}
+	finding := {"message": "OpenAPI contract coverage is incomplete", "subject": "coverage:api_contracts:repository", "reason": object.get(coverage, "reason", "one or more OpenAPI documents could not be analyzed"), "evidence": object.get(coverage, "evidence_ids", [])}
 ]
 
 contract_scan_is_partial if {
