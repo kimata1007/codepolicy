@@ -205,9 +205,9 @@ func TestLoadKeepsUnsupportedSchemaReferencesUnresolved(t *testing.T) {
 	}{
 		{name: "external reference", schema: `$ref: "https://schemas.example/User.json"`},
 		{name: "recursive local reference", schema: `type: object
-properties:
-  child:
-    $ref: "#/components/schemas/User"`},
+              properties:
+                child:
+                  $ref: "#/components/schemas/User"`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
