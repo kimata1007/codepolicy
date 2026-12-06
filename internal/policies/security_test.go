@@ -578,10 +578,10 @@ export async function handle(input: string): Promise<void> {
 func TestSEC08FromGoSource(t *testing.T) {
 	policy := loadSecurityReferencePolicy(t, "SEC-08")
 	tests := []struct {
-		name       string
+		name        string
 		preparation string
-		classify   bool
-		want       string
+		classify    bool
+		want        string
 	}{
 		{name: "classified encryption precedes update", preparation: "input = EncryptInput(input)", classify: true, want: evaluator.StatusPass},
 		{name: "update has no encryption call", want: evaluator.StatusFail},
@@ -590,7 +590,7 @@ func TestSEC08FromGoSource(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
 			writeReferenceSource(t, root, "handler.go", `package app
 import ("context"; "database/sql")
 var db *sql.DB
