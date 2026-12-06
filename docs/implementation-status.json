@@ -1383,22 +1383,23 @@
     },
     {
       "id": "API-06",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       },
-      "branch": "codex/i18-api06-deprecated-api"
+      "branch": "codex/i18-api06-deprecated-api",
+      "pull_request": 163
     },
     {
       "id": "API-07",
@@ -1417,7 +1418,8 @@
           "evidence": "not_run"
         }
       },
-      "branch": "codex/i18-api07-no-db-write"
+      "branch": "codex/i18-api07-no-db-write",
+      "pull_request": 164
     },
     {
       "id": "API-08",
