@@ -103,6 +103,21 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		symbols[declaration.ID] = id
 		addEdge("contains", parent, id, "exact", declaration.ID, []string{evidence}, nil)
 	}
+	for _, literal := range analysis.CredentialLiterals {
+		subject := symbols[literal.Declaration]
+		if subject == "" {
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:credential-literal", literal.File, literal.Line, literal.Column)
+		evidence := addEvidence("source.credential_literal", literal.File, literal.Line, literal.Column)
+		id, _ := model.StableID("fact", "security.credential_literal", subject, source)
+		result.Facts = append(result.Facts, model.Fact{
+			ID: id, Kind: "security.credential_literal", Subject: subject,
+			Related: []string{}, Provenance: "extracted", Certainty: "exact",
+			EvidenceIDs: []string{evidence},
+			Attributes: map[string]map[string]any{"codepolicy": {"literal_kind": "string"}},
+		})
+	}
 	for _, dependency := range analysis.Dependencies {
 		from := files[dependency.From]
 		if from == "" {
@@ -351,6 +366,15 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		securityConfigurationStatus, securityConfigurationReason = "partial", "one or more supported Node TLS verification settings are dynamic"
 	}
 	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_partial", securityConfigurationReason, securityConfigurationUnknown)
+	credentialLiteralStatus := "complete"
+	if analysis.Syntax != "complete" || analysis.Types != "complete" {
+		credentialLiteralStatus = "partial"
+	}
+	credentialLiteralUnknown := 0
+	if credentialLiteralStatus != "complete" {
+		credentialLiteralUnknown = 1
+	}
+	addCoverage("credential_literals", credentialLiteralStatus, "credential_literal_extraction_incomplete", "credential literal extraction requires complete TypeScript syntax and type analysis", credentialLiteralUnknown)
 	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
