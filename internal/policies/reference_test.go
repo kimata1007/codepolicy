@@ -202,6 +202,9 @@ export function runDomain() {}`)
 			if result.Status != test.want {
 				t.Fatalf("ARCH-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
 		})
 	}
 }
@@ -255,6 +258,9 @@ function Target(): void {}
 			result := evaluateArchitectureSource(t, arch02, root, declarations)
 			if result.Status != test.want {
 				t.Fatalf("ARCH-02 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
 			}
 		})
 	}
@@ -367,6 +373,17 @@ export function run() {}`)
 			if result.Status != test.want {
 				t.Fatalf("ARCH-09 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
+			if test.unresolved {
+				found := false
+				for _, diagnostic := range result.CoverageDiagnostics {
+					found = found || diagnostic.Feature == "dependencies"
+				}
+				if !found {
+					t.Fatalf("ARCH-09 UNKNOWN lacks dependency coverage diagnostics: %#v", result)
+				}
+			} else if test.want == evaluator.StatusFail {
+				assertSecurityResultEvidence(t, result)
+			}
 		})
 	}
 }
@@ -416,6 +433,9 @@ func TestDomainNetworkPolicyFromTypeScriptSource(t *testing.T) {
 			result := evaluateArchitectureSource(t, arch04, root, declarations)
 			if result.Status != test.want {
 				t.Fatalf("ARCH-04 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
 			}
 		})
 	}
@@ -468,6 +488,9 @@ export function run() { return readFileSync("./config.json"); }`)
 			result := evaluateArchitectureSource(t, arch05, root, declarations)
 			if result.Status != test.want {
 				t.Fatalf("ARCH-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
 			}
 		})
 	}
@@ -527,6 +550,17 @@ export function run() { unknownEffect(); return readFileSync("./config.json"); }
 			if result.Status != test.want {
 				t.Fatalf("ARCH-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
+			if test.unknownCall {
+				found := false
+				for _, diagnostic := range result.CoverageDiagnostics {
+					found = found || diagnostic.Feature == "semantic_operations"
+				}
+				if !found {
+					t.Fatalf("ARCH-08 UNKNOWN lacks semantic-operation coverage diagnostics: %#v", result)
+				}
+			} else if test.want == evaluator.StatusFail {
+				assertSecurityResultEvidence(t, result)
+			}
 		})
 	}
 }
@@ -575,6 +609,9 @@ export function run() { return secret; }`)
 			result := evaluateArchitectureSource(t, arch07, root, nil)
 			if result.Status != test.want {
 				t.Fatalf("ARCH-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
 			}
 		})
 	}
