@@ -211,12 +211,14 @@ authorization_error_check_guards_update(call_node_id, operation_node_id) if {
 	denied.kind == "flows_to"
 	denied.from == branch.id
 	object.get(object.get(denied.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
+	object.get(object.get(denied.attributes, "go", {}), "control_flow_kind", "") == "branch.true"
 	denied_node := input.nodes[denied.to]
 	object.get(object.get(denied_node.attributes, "go", {}), "return", false) == true
 	some allowed in input.edges
 	allowed.kind == "flows_to"
 	allowed.from == branch.id
-	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_nil"
+	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
+	object.get(object.get(allowed.attributes, "go", {}), "control_flow_kind", "") == "branch.false"
 	reachable(allowed.to, operation_node_id)
 }
 
