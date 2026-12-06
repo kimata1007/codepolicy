@@ -51,7 +51,33 @@ unresolved_routes := [finding |
 	}
 ]
 
-unresolved_contract_formats := [finding |
+unresolved_contract_formats := array.concat(unresolved_handler_formats, ambiguous_contract_formats)
+
+unresolved_handler_formats := [finding |
+	some contract_fact in input.facts
+	contract_fact.kind == "api.contract"
+	contract := input.nodes[contract_fact.subject]
+	contract_attributes := object.get(contract.attributes, "codepolicy", {})
+	method := object.get(contract_attributes, "method", "")
+	path := object.get(contract_attributes, "path", "")
+	some route_fact in input.facts
+	route_fact.kind == "api.route"
+	route := input.nodes[route_fact.subject]
+	route_attributes := object.get(route.attributes, "codepolicy", {})
+	object.get(route_attributes, "resolution", object.get(route_attributes, "request_resolution", "")) == "exact"
+	object.get(route_attributes, "method", "") == method
+	object.get(route_attributes, "path", "") == path
+	object.get(route_attributes, "response_format_resolution", "") != "exact"
+	finding := {
+		"message": "API response format consistency cannot be proven",
+		"subject": route.id,
+		"related": [contract.id],
+		"reason": "the handler response format is unresolved",
+		"evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(route_attributes, "response_format_evidence", [])),
+	}
+]
+
+ambiguous_contract_formats := [finding |
 	some contract_fact in input.facts
 	contract_fact.kind == "api.contract"
 	contract := input.nodes[contract_fact.subject]
@@ -70,13 +96,13 @@ unresolved_contract_formats := [finding |
 		media_type := object.get(entry, "media_type", "")
 		media_type != ""
 	}
-	object.get(route_attributes, "response_format_resolution", "") != "exact" or count(response_media_types) != 1
+	count(response_media_types) != 1
 	finding := {
 		"message": "API response format consistency cannot be proven",
 		"subject": route.id,
 		"related": [contract.id],
-		"reason": "the handler response format or a single contract response media type is unresolved",
-		"evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(route_attributes, "response_format_evidence", [])),
+		"reason": "the contract has no response media type with a schema or declares multiple media types",
+		"evidence": array.concat(contract_fact.evidence_ids, route_fact.evidence_ids),
 	}
 ]
 
