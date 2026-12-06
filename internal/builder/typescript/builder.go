@@ -218,10 +218,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		addEdge("flows_to", from, to, certainty, edge.Kind, nil, map[string]map[string]any{"typescript": {"data_flow_kind": edge.Kind}})
 	}
 	type apiResponseSchema struct {
-		schema     map[string]any
-		resolution string
-		evidence   []string
-		format     string
+		schema           map[string]any
+		resolution       string
+		evidence         []string
+		format           string
 		formatResolution string
 	}
 	apiResponseSchemas := map[string]apiResponseSchema{}
