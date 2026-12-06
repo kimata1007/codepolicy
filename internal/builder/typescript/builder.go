@@ -217,6 +217,27 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}
 		addEdge("flows_to", from, to, certainty, edge.Kind, nil, map[string]map[string]any{"typescript": {"data_flow_kind": edge.Kind}})
 	}
+	type apiResponseSchema struct {
+		schema     map[string]any
+		resolution string
+		evidence   []string
+	}
+	apiResponseSchemas := map[string]apiResponseSchema{}
+	for _, operation := range analysis.SemanticOperations {
+		if operation.Kind != "api.response" {
+			continue
+		}
+		schema := apiResponseSchemas[operation.Caller]
+		if schema.resolution != "" {
+			schema.schema = nil
+			schema.resolution = "unsupported"
+		} else {
+			schema.schema = operation.ResponseSchema
+			schema.resolution = operation.ResponseSchemaResolution
+		}
+		schema.evidence = append(schema.evidence, addEvidence("source.api_response_schema", operation.File, operation.Line, operation.Column))
+		apiResponseSchemas[operation.Caller] = schema
+	}
 	semanticOperationSites := make(map[string]bool, len(analysis.SemanticOperations))
 	for _, operation := range analysis.SemanticOperations {
 		caller := symbols[operation.Caller]
@@ -262,6 +283,28 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			}
 			if operation.RequestPath != "" {
 				attributes["path"] = operation.RequestPath
+			}
+			if operation.Handler != "" {
+				attributes["handler"] = operation.Handler
+			}
+			if operation.RequestSchemaResolution != "" {
+				attributes["request_schema_resolution"] = operation.RequestSchemaResolution
+				if operation.RequestSchema != nil {
+					attributes["request_schema"] = operation.RequestSchema
+				}
+			}
+			if responseSchema, ok := apiResponseSchemas[operation.Handler]; ok && responseSchema.resolution != "" {
+				attributes["response_schema_resolution"] = responseSchema.resolution
+				if responseSchema.schema != nil {
+					attributes["response_schema"] = responseSchema.schema
+				}
+				attributes["response_schema_evidence"] = unique(responseSchema.evidence)
+			}
+		}
+		if operation.Kind == "api.response" {
+			attributes["response_schema_resolution"] = operation.ResponseSchemaResolution
+			if operation.ResponseSchema != nil {
+				attributes["response_schema"] = operation.ResponseSchema
 			}
 		}
 		if strings.HasPrefix(operation.Kind, "file.") || operation.Kind == "resource.acquire" {
