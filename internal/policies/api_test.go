@@ -138,7 +138,7 @@ declare namespace express {
 }
 export = express;
 `)
-			writeAPISource(t, root, "src/routes.ts", "import express = require(\"express\");\nconst app = express();\nfunction getRoutePath(): string { return \"/health\"; }\n"+test.route+"\n")
+			writeAPISource(t, root, "src/routes.ts", "import express = require(\"express\");\nconst app = express();\nfunction getRoutePath(): string { return \"/health\"; }\nfunction register() { "+test.route+" }\n")
 			writeAPISource(t, root, "openapi.yaml", test.contract)
 			system := analyzeAPISource(t, root)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
