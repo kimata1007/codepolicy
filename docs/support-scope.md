@@ -142,3 +142,14 @@ are semantically read-only; project owners choose the restricted method set.
 Go uses the current `database/sql`, `sqlx`, and GORM operation catalog.
 TypeScript uses the documented `pg`, `mysql`, `mysql2`, `sequelize`,
 `knex`, and Prisma operation catalog.
+
+
+
+API-08 requires explicit classifications on selected interfaces and concrete
+types: `api_interface_implementation_required` plus a unique
+`api_interface_key` on each interface, and `implements_api_interface` with
+the same key on each declared implementation. Missing implementations fail;
+partial type coverage is UNKNOWN. The classification is the project owner's
+assertion of conformance, not an independent method-signature comparison.
+Go projects can use a compile-time assignment and TypeScript can use an
+`implements` clause to make the compiler check that assertion.
