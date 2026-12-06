@@ -7,6 +7,7 @@ This directory contains the security reference policies from I18 as they are imp
 | SEC-01 | API routes whose handlers are classified as authentication-required must call a classified authentication function. |
 | SEC-02 | Data updates in classified protected functions must follow an authorization call. |
 | SEC-03 | A protected function must authorize before its direct call to a function that performs a data update. |
+| SEC-04 | An administrator operation must have a dominating check classified for its declared permission. |
 
 Classify protected handler functions with `authentication_required: "true"`
 and authentication functions with `security_role: "authentication"`. Exact
@@ -14,7 +15,15 @@ routes and direct calls can be evaluated. Missing or incomplete call evidence
 produces UNKNOWN.
 
 `classifications.example.json` shows the expected declarations. The Go source
-tests cover PASS, FAIL, and UNKNOWN outcomes for both policies. SEC-02 requires
+tests cover PASS, FAIL, and UNKNOWN outcomes for the implemented policies.
+SEC-04 classifies a privileged handler with `admin_operation: "true"` and a
+`required_permission`, then classifies the permission check with
+`security_role: "administrator_authorization"` and the matching `permission`.
+The check must dominate each database write in the handler. An unclassified or
+mismatched earlier check produces UNKNOWN; incomplete call, semantic-operation,
+or control-flow coverage also produces UNKNOWN.
+
+SEC-02 requires
 functions that protect data updates to use `authorization_required: "true"`;
 authorization functions use `security_role: "authorization"`. A preceding call
 whose purpose is unclassified, or incomplete call or operation evidence,

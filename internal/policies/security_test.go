@@ -383,6 +383,120 @@ export async function handle(): Promise<void> {
 	}
 }
 
+func TestSEC04FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-04")
+	tests := []struct {
+		name       string
+		check      string
+		classify   bool
+		permission string
+		want       string
+	}{
+		{name: "matching administrator permission guards update", check: "CanDeleteUsers()", classify: true, permission: "users:delete", want: evaluator.StatusPass},
+		{name: "administrator update has no permission check", permission: "users:delete", want: evaluator.StatusFail},
+		{name: "unclassified preceding check is unknown", check: "Check()", permission: "users:delete", want: evaluator.StatusUnknown},
+		{name: "mismatched declared permission is unknown", check: "CanDeleteUsers()", classify: true, permission: "users:read", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/httpapi/auth.go", "package httpapi\nfunc CanDeleteUsers() {}\nfunc Check() {}\n")
+			writeReferenceSource(t, root, "internal/httpapi/handler.go", `package httpapi
+import ("context"; "database/sql")
+func DeleteUser(db *sql.DB, ctx context.Context) error {
+  `+test.check+`
+  _, err := db.ExecContext(ctx, "UPDATE users SET active = false WHERE id = 1")
+  return err
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "DeleteUser", "path": "internal/httpapi/handler.go"},
+				"values":   map[string]string{"admin_operation": "true", "required_permission": test.permission},
+			}}
+			if test.classify {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "CanDeleteUsers", "path": "internal/httpapi/auth.go"},
+					"values":   map[string]string{"security_role": "administrator_authorization", "permission": "users:delete"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-04 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestSEC04FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-04")
+	tests := []struct {
+		name       string
+		check      string
+		classify   bool
+		permission string
+		want       string
+	}{
+		{name: "matching administrator permission guards update", check: "await canDeleteUsers();", classify: true, permission: "users:delete", want: evaluator.StatusPass},
+		{name: "administrator update has no permission check", permission: "users:delete", want: evaluator.StatusFail},
+		{name: "unclassified preceding check is unknown", check: "await check();", permission: "users:delete", want: evaluator.StatusUnknown},
+		{name: "mismatched declared permission is unknown", check: "await canDeleteUsers();", classify: true, permission: "users:read", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string): Promise<unknown>;`)
+			writeReferenceSource(t, root, "src/auth.ts", `export async function canDeleteUsers(): Promise<void> {}
+export async function check(): Promise<void> {}`)
+			writeReferenceSource(t, root, "src/handler.ts", `import { query } from "pg";
+import { canDeleteUsers, check } from "./auth";
+export async function deleteUser(): Promise<void> {
+  `+test.check+`
+  await query("UPDATE users SET active = false WHERE id = 1");
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "deleteUser", "path": "src/handler.ts"},
+				"values":   map[string]string{"admin_operation": "true", "required_permission": test.permission},
+			}}
+			if test.classify {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "canDeleteUsers", "path": "src/auth.ts"},
+					"values":   map[string]string{"security_role": "administrator_authorization", "permission": "users:delete"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-04 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func loadSecurityReferencePolicy(t *testing.T, id string) manifest.Policy {
+	t.Helper()
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	for _, policy := range policies {
+		if policy.Manifest.ID == id {
+			return policy
+		}
+	}
+	t.Fatalf("%s policy is missing", id)
+	return manifest.Policy{}
+}
+
 func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
 	t.Helper()
 	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
