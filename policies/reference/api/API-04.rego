@@ -4,7 +4,9 @@ import rego.v1
 
 result := {"violations": violations, "unknowns": unknowns}
 
-violations := [finding |
+violations := array.concat(missing_error_contracts, mismatched_error_formats)
+
+missing_error_contracts := [finding |
 	some route_fact in input.facts
 	route_fact.kind == "api.route"
 	route := input.nodes[route_fact.subject]
@@ -26,16 +28,46 @@ violations := [finding |
 		media_type := object.get(entry, "media_type", "")
 		media_type != ""
 	}
-	count(contract_media_types) == 0 or (count(contract_media_types) == 1 and not contract_media_types[response_format])
+	count(contract_media_types) == 0
 	finding := {
-		"message": sprintf("error response status %v emits %s but has no matching OpenAPI error format", [status, response_format]),
+		"message": sprintf("error response status %v has no applicable OpenAPI error format for %s", [status, response_format]),
 		"subject": route.id,
 		"related": [contract.id],
 		"evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(error_response, "evidence", [])),
 	}
 ]
 
-unknowns := array.concat(array.concat(unobserved_error_routes, unresolved_error_responses), ambiguous_error_contracts)
+mismatched_error_formats := [finding |
+	some route_fact in input.facts
+	route_fact.kind == "api.route"
+	route := input.nodes[route_fact.subject]
+	route_attributes := object.get(route.attributes, "codepolicy", {})
+	some error_response in object.get(route_attributes, "error_responses", [])
+	object.get(error_response, "status_resolution", "") == "exact"
+	object.get(error_response, "response_format_resolution", "") == "exact"
+	status := object.get(error_response, "status", 0)
+	response_format := object.get(error_response, "response_format", "")
+	some contract_fact in input.facts
+	contract_fact.kind == "api.contract"
+	contract := input.nodes[contract_fact.subject]
+	contract_attributes := object.get(contract.attributes, "codepolicy", {})
+	object.get(contract_attributes, "method", "") == object.get(route_attributes, "method", "")
+	object.get(contract_attributes, "path", "") == object.get(route_attributes, "path", "")
+	contract_media_types := {media_type |
+		some entry in object.get(contract_attributes, "response_media_types", [])
+		response_status_matches(object.get(entry, "status", ""), status)
+		media_type := object.get(entry, "media_type", "")
+		media_type != ""
+	}
+	count(contract_media_types) == 1
+	not contract_media_types[response_format]
+	finding := {
+		"message": sprintf("error response status %v emits %s but the OpenAPI contract declares %v", [status, response_format, contract_media_types]),
+		"subject": route.id,
+		"related": [contract.id],
+		"evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(error_response, "evidence", [])),
+	}
+]
 
 unobserved_error_routes := [finding |
 	some route_fact in input.facts
@@ -51,17 +83,34 @@ unobserved_error_routes := [finding |
 	}
 ]
 
-unresolved_error_responses := [finding |
+unresolved_error_responses := array.concat(unresolved_error_statuses, unresolved_error_formats)
+
+unresolved_error_statuses := [finding |
 	some route_fact in input.facts
 	route_fact.kind == "api.route"
 	route := input.nodes[route_fact.subject]
 	route_attributes := object.get(route.attributes, "codepolicy", {})
 	some error_response in object.get(route_attributes, "error_responses", [])
-	object.get(error_response, "status_resolution", "") != "exact" or object.get(error_response, "response_format_resolution", "") != "exact"
+	object.get(error_response, "status_resolution", "") != "exact"
 	finding := {
-		"message": "API error response status or format is unresolved",
+		"message": "API error response status is unresolved",
 		"subject": route.id,
-		"reason": "the source error response does not have a statically known status and media type",
+		"reason": "the source error response status is not statically known",
+		"evidence": array.concat(route_fact.evidence_ids, object.get(error_response, "evidence", [])),
+	}
+]
+
+unresolved_error_formats := [finding |
+	some route_fact in input.facts
+	route_fact.kind == "api.route"
+	route := input.nodes[route_fact.subject]
+	route_attributes := object.get(route.attributes, "codepolicy", {})
+	some error_response in object.get(route_attributes, "error_responses", [])
+	object.get(error_response, "response_format_resolution", "") != "exact"
+	finding := {
+		"message": "API error response format is unresolved",
+		"subject": route.id,
+		"reason": "the source error response media type is not statically known",
 		"evidence": array.concat(route_fact.evidence_ids, object.get(error_response, "evidence", [])),
 	}
 ]
@@ -112,7 +161,6 @@ unmatched_routes := [finding |
 	}
 ]
 
-unknowns := array.concat(unknowns, unmatched_routes)
 
 response_status_matches(contract_status, source_status) if {
 	contract_status == sprintf("%v", [source_status])
