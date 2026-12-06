@@ -11,11 +11,11 @@ import (
 func TestAPI03FromGoSource(t *testing.T) {
 	policy := loadAPIReferencePolicy(t, "API-03")
 	tests := []struct {
-		name     string
-		handler  string
-		media    string
-		schema   string
-		want     string
+		name    string
+		handler string
+		media   string
+		schema  string
+		want    string
 	}{
 		{name: "JSON response matches contract", handler: `func health(writer http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(writer).Encode(healthResponse{Status: "ok"}) }`, media: "application/json", schema: `type: object
 properties:
@@ -75,11 +75,11 @@ func TestAPI03FromTypeScriptSource(t *testing.T) {
 	}
 	policy := loadAPIReferencePolicy(t, "API-03")
 	tests := []struct {
-		name    string
-		route   string
-		media   string
-		schema  string
-		want    string
+		name   string
+		route  string
+		media  string
+		schema string
+		want   string
 	}{
 		{name: "JSON response matches contract", route: `app.get("/health", (_request, response) => { response.json({ Status: "ok" }); });`, media: "application/json", schema: `type: object
 properties:
@@ -106,7 +106,7 @@ declare namespace express {
 }
 export = express;
 `)
-			writeAPISource(t, root, "src/routes.ts", "import express = require(\"express\");\nconst app = express();\nfunction register() { " + test.route + " }\n")
+			writeAPISource(t, root, "src/routes.ts", "import express = require(\"express\");\nconst app = express();\nfunction register() { "+test.route+" }\n")
 			contract := `openapi: 3.0.3
 info:
   title: Health API
