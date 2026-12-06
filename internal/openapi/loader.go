@@ -1,0 +1,392 @@
+package openapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/kimata1007/codepolicy/pkg/model"
+	"go.yaml.in/yaml/v4"
+)
+
+const (
+	maxDocumentBytes = 2 << 20
+	maxDocuments     = 128
+)
+
+type operation struct {
+	method                 string
+	path                   string
+	operationID            string
+	requestSchemaPresent   bool
+	responseSchemaPresent  bool
+	file                   string
+}
+
+func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
+	result := model.Model{
+		Metadata:   metadata,
+		Nodes:      map[string]model.Node{},
+		Evidence:   map[string]model.Evidence{},
+		Edges:      []model.Edge{},
+		Facts:      []model.Fact{},
+		Coverage:   []model.Coverage{},
+		Diagnostics: []model.Diagnostic{},
+	}
+	documents := 0
+	partial := false
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if path != root && excludedDirectory(entry.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext != ".yaml" && ext != ".yml" && ext != ".json" {
+			return nil
+		}
+		cleanName := strings.ToLower(entry.Name())
+		namedOpenAPI := strings.Contains(cleanName, "openapi") || strings.Contains(cleanName, "swagger")
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxDocumentBytes {
+			if namedOpenAPI {
+				partial = true
+				addDiagnostic(&result, root, path, "openapi_document_too_large", "OpenAPI document exceeds the supported size limit")
+			}
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !namedOpenAPI && !looksLikeOpenAPI(data) {
+			return nil
+		}
+		raw, err := decodeDocument(data)
+		if err != nil {
+			if !namedOpenAPI {
+				return nil
+			}
+			partial = true
+			addDiagnostic(&result, root, path, "openapi_document_invalid", "OpenAPI document could not be parsed")
+			return nil
+		}
+		if !isOpenAPIDocument(raw) {
+			return nil
+		}
+		documents++
+		if documents > maxDocuments {
+			partial = true
+			addDiagnostic(&result, root, path, "openapi_document_limit", "OpenAPI document count exceeds the supported limit")
+			return filepath.SkipAll
+		}
+		specOperations, err := extractOperations(raw, filepath.ToSlash(relativePath(root, path)))
+		if err != nil {
+			partial = true
+			addDiagnostic(&result, root, path, "openapi_paths_invalid", "OpenAPI paths could not be interpreted")
+			return nil
+		}
+		for _, item := range specOperations {
+			addOperation(&result, item)
+		}
+		return nil
+	})
+	if err != nil {
+		return model.Model{}, false, fmt.Errorf("scan OpenAPI documents: %w", err)
+	}
+	if documents == 0 {
+		return model.Model{}, false, nil
+	}
+	status, reason := "complete", "OpenAPI documents were parsed"
+	if partial {
+		status, reason = "partial", "one or more OpenAPI documents exceeded limits or could not be parsed"
+	}
+	result.Coverage = append(result.Coverage, model.Coverage{
+		Feature: "api_contracts", Scope: "repository", Status: status,
+		Reason: "openapi_contract_scan", Description: reason,
+	})
+	result.Normalize()
+	if err := result.Validate(); err != nil {
+		return model.Model{}, false, errors.New("build OpenAPI contract model")
+	}
+	return result, true, nil
+}
+
+func excludedDirectory(name string) bool {
+	switch strings.ToLower(name) {
+	case ".git", "node_modules", "vendor", "dist", "build", "coverage", ".cache":
+		return true
+	default:
+		return false
+	}
+}
+
+func looksLikeOpenAPI(data []byte) bool {
+	text := string(data)
+	return strings.Contains(text, "openapi:") || strings.Contains(text, "swagger:") ||
+		strings.Contains(text, "\"openapi\"") || strings.Contains(text, "\"swagger\"")
+}
+
+func decodeDocument(data []byte) (map[string]any, error) {
+	var value any
+	if err := yaml.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	return stringMap(value)
+}
+
+func stringMap(value any) (map[string]any, error) {
+	switch value := value.(type) {
+	case map[string]any:
+		return value, nil
+	case map[any]any:
+		result := make(map[string]any, len(value))
+		for key, item := range value {
+			name, ok := key.(string)
+			if !ok {
+				return nil, errors.New("document key is not a string")
+			}
+			result[name] = normalizeValue(item)
+		}
+		return result, nil
+	default:
+		return nil, errors.New("document root is not a mapping")
+	}
+}
+
+func normalizeValue(value any) any {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, item := range value {
+			value[key] = normalizeValue(item)
+		}
+		return value
+	case map[any]any:
+		result := make(map[string]any, len(value))
+		for key, item := range value {
+			if name, ok := key.(string); ok {
+				result[name] = normalizeValue(item)
+			}
+		}
+		return result
+	case []any:
+		for index, item := range value {
+			value[index] = normalizeValue(item)
+		}
+		return value
+	default:
+		return value
+	}
+}
+
+func isOpenAPIDocument(document map[string]any) bool {
+	return nonEmptyString(document["openapi"]) || nonEmptyString(document["swagger"])
+}
+
+func extractOperations(document map[string]any, file string) ([]operation, error) {
+	paths, ok := asStringMap(document["paths"])
+	if !ok {
+		return nil, errors.New("paths is missing or invalid")
+	}
+	pathNames := make([]string, 0, len(paths))
+	for name := range paths {
+		pathNames = append(pathNames, name)
+	}
+	sort.Strings(pathNames)
+	var result []operation
+	for _, pathName := range pathNames {
+		pathItem, ok := asStringMap(paths[pathName])
+		if !ok || !strings.HasPrefix(pathName, "/") {
+			return nil, errors.New("path item is invalid")
+		}
+		methodNames := make([]string, 0, len(pathItem))
+		for name := range pathItem {
+			if isHTTPMethod(strings.ToUpper(name)) {
+				methodNames = append(methodNames, strings.ToUpper(name))
+			}
+		}
+		sort.Strings(methodNames)
+		for _, method := range methodNames {
+			rawOperation, ok := asStringMap(pathItem[strings.ToLower(method)])
+			if !ok {
+				rawOperation, ok = asStringMap(pathItem[method])
+			}
+			if !ok {
+				continue
+			}
+			item := operation{
+				method: method, path: pathName,
+				operationID: stringValue(rawOperation["operationId"]),
+				file: file,
+				requestSchemaPresent: hasRequestSchema(document, pathItem, rawOperation),
+				responseSchemaPresent: hasResponseSchema(rawOperation),
+			}
+			result = append(result, item)
+		}
+	}
+	return result, nil
+}
+
+func hasRequestSchema(document, pathItem, operation map[string]any) bool {
+	if hasSchemaBearingParameters(pathItem["parameters"]) || hasSchemaBearingParameters(operation["parameters"]) {
+		return true
+	}
+	if body, ok := asStringMap(operation["requestBody"]); ok {
+		if _, ref := body["$ref"]; ref {
+			return true
+		}
+		content, _ := asStringMap(body["content"])
+		for _, media := range content {
+			if item, ok := asStringMap(media); ok {
+				if _, exists := item["schema"]; exists {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if parameters, ok := asStringMap(document["parameters"]); ok {
+		_ = parameters
+	}
+	return false
+}
+
+func hasSchemaBearingParameters(value any) bool {
+	parameters, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	for _, raw := range parameters {
+		parameter, ok := asStringMap(raw)
+		if !ok {
+			continue
+		}
+		if _, exists := parameter["$ref"]; exists {
+			return true
+		}
+		if _, exists := parameter["schema"]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+func hasResponseSchema(operation map[string]any) bool {
+	responses, ok := asStringMap(operation["responses"])
+	if !ok {
+		return false
+	}
+	for _, raw := range responses {
+		response, ok := asStringMap(raw)
+		if !ok {
+			continue
+		}
+		if _, exists := response["$ref"]; exists {
+			return true
+		}
+		content, _ := asStringMap(response["content"])
+		for _, media := range content {
+			if item, ok := asStringMap(media); ok {
+				if _, exists := item["schema"]; exists {
+					return true
+				}
+			}
+		}
+		if _, exists := response["schema"]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+func addOperation(result *model.Model, item operation) {
+	source := item.file + ":" + item.method + ":" + item.path
+	nodeHash := sha256.Sum256([]byte(source))
+	nodeID := "node:openapi:contract:sha256:" + hex.EncodeToString(nodeHash[:])
+	location := &model.Location{Path: item.file, StartLine: 1, StartColumn: 1}
+	attributes := map[string]map[string]any{
+		"codepolicy": {
+			"method": item.method, "path": item.path,
+			"operation_id": item.operationID,
+			"request_schema_present": item.requestSchemaPresent,
+			"response_schema_present": item.responseSchemaPresent,
+			"schema_resolution": "unsupported",
+		},
+	}
+	evidenceID, _ := model.StableID("evidence", "source.api_contract", "openapi.loader", source)
+	result.Nodes[nodeID] = model.Node{
+		ID: nodeID, Kind: "operation", Name: "api.contract", Language: "openapi",
+		Location: location, Attributes: attributes, EvidenceIDs: []string{evidenceID},
+	}
+	result.Evidence[evidenceID] = model.Evidence{
+		ID: evidenceID, Kind: "source.api_contract", Extractor: "openapi.loader",
+		Location: location,
+		Attributes: map[string]map[string]any{"codepolicy": {"file": item.file, "method": item.method, "path": item.path}},
+	}
+	factID, _ := model.StableID("fact", "api.contract", nodeID, source)
+	result.Facts = append(result.Facts, model.Fact{
+		ID: factID, Kind: "api.contract", Subject: nodeID, Related: []string{},
+		Provenance: "extracted", Certainty: "exact", EvidenceIDs: []string{evidenceID},
+		Attributes: attributes,
+	})
+}
+
+func addDiagnostic(result *model.Model, root, source, code, message string) {
+	relative := relativePath(root, source)
+	location := &model.Location{Path: filepath.ToSlash(relative), StartLine: 1, StartColumn: 1}
+	evidenceID, _ := model.StableID("evidence", "source.api_contract", "openapi.loader", relative, code)
+	result.Evidence[evidenceID] = model.Evidence{ID: evidenceID, Kind: "source.api_contract", Extractor: "openapi.loader", Location: location}
+	id, _ := model.StableID("diagnostic", code, relative)
+	result.Diagnostics = append(result.Diagnostics, model.Diagnostic{
+		ID: id, Severity: "warning", Code: code, Message: message,
+		Feature: "api_contracts", Scope: "repository", EvidenceIDs: []string{evidenceID},
+	})
+}
+
+func relativePath(root, path string) string {
+	relative, err := filepath.Rel(root, path)
+	if err != nil {
+		return filepath.Base(path)
+	}
+	return relative
+}
+
+func asStringMap(value any) (map[string]any, bool) {
+	normalized := normalizeValue(value)
+	result, ok := normalized.(map[string]any)
+	return result, ok
+}
+
+func stringValue(value any) string {
+	if value, ok := value.(string); ok {
+		return strings.TrimSpace(value)
+	}
+	return ""
+}
+
+func nonEmptyString(value any) bool {
+	return stringValue(value) != ""
+}
+
+func isHTTPMethod(value string) bool {
+	switch value {
+	case "GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE":
+		return true
+	default:
+		return false
+	}
+}
