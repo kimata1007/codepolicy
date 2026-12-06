@@ -24,5 +24,7 @@ target classifications and unresolved calls produce UNKNOWN where a decision
 depends on them. The evaluator tests cover PASS, FAIL, and UNKNOWN model cases
 for every policy listed above. Source-based end-to-end fixtures cover
 PASS/FAIL/UNKNOWN for all nine ARCH policies. ARCH-06 requires the project to
-classify the caller with `required_interface`, interface dispatch targets with
-`interface_port`, and direct external targets with `external_feature`.
+classify the caller with `required_interface` set to the interface name and
+direct external targets with the same `external_feature` value. Go interface
+dispatch and TypeScript calls through a named interface type are recognized;
+unresolved dynamic calls remain UNKNOWN.

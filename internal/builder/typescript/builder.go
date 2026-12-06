@@ -131,7 +131,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.call", call.File, call.Line, call.Column)
 		if call.Resolution == "unknown" || call.Target == "" {
 			id, _ := model.StableID("fact", "call.unresolved", caller, fmt.Sprintf("%s:%d:%d", call.File, call.Line, call.Column))
-			result.Facts = append(result.Facts, model.Fact{ID: id, Kind: "call.unresolved", Subject: caller, Related: []string{}, Provenance: "extracted", Certainty: "unknown", EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"typescript": {"call_kind": call.Kind}}})
+			result.Facts = append(result.Facts, model.Fact{ID: id, Kind: "call.unresolved", Subject: caller, Related: []string{}, Provenance: "extracted", Certainty: "unknown", EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface}}})
 			continue
 		}
 		target := symbols[call.Target]
@@ -142,7 +142,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
-		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "resolution": call.Resolution}})
+		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution}})
 	}
 	controlFlowBlocks := make(map[string]string, len(analysis.ControlFlowBlocks))
 	for _, block := range analysis.ControlFlowBlocks {
