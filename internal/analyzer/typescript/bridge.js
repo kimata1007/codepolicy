@@ -282,10 +282,43 @@ function main() {
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
       const literal = (value) => ts.isStringLiteralLike(value) ? value.text.trim().toLowerCase() : "";
+      const tlsConfiguration = tlsVerificationConfiguration();
+      if (tlsConfiguration) return { kind: "security.tls_certificate_verification", module, symbol: name, ...tlsConfiguration };
       const propertyLiteral = (object, key) => {
         if (!object || !ts.isObjectLiteralExpression(object)) return "";
         const property = object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === key);
         return property && ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer) ? property.initializer.text : "";
+      };
+      const tlsVerificationConfiguration = () => {
+        const constructor = ts.isNewExpression(node);
+        const supported = (baseModule === "tls" && name === "connect") ||
+          (baseModule === "https" && ((constructor && name === "Agent") || (!constructor && /^(request|get)$/.test(name.toLowerCase())));
+        if (!supported) return null;
+        const args = node.arguments || [];
+        const optionObjects = args.filter(ts.isObjectLiteralExpression);
+        for (const options of optionObjects) {
+          const property = options.properties.find((item) =>
+            (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) &&
+            (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) &&
+            item.name.text === "rejectUnauthorized");
+          const hasSpread = options.properties.some(ts.isSpreadAssignment);
+          if (property) {
+            if (!ts.isPropertyAssignment(property) || hasSpread) return { enabled: false, setting_resolution: "unknown" };
+            if (property.initializer.kind === ts.SyntaxKind.FalseKeyword) return { enabled: true, setting_resolution: "exact" };
+            if (property.initializer.kind === ts.SyntaxKind.TrueKeyword) return { enabled: false, setting_resolution: "exact" };
+            return { enabled: false, setting_resolution: "unknown" };
+          }
+          if (hasSpread) return { enabled: false, setting_resolution: "unknown" };
+        }
+        for (const argument of args) {
+          try {
+            const type = checker.getTypeAtLocation(argument);
+            if (checker.getPropertiesOfType(type).some((property) => property.getName() === "rejectUnauthorized")) {
+              return { enabled: false, setting_resolution: "unknown" };
+            }
+          } catch (_) {}
+        }
+        return null;
       };
       const requestMetadata = () => {
         const options = node.arguments && node.arguments[1];
@@ -538,7 +571,7 @@ function main() {
           const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
-          if (ts.isCallExpression(node)) {
+          {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
             if (operation) {
@@ -546,7 +579,8 @@ function main() {
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);
-            } else if (target.resolution === "external") {
+              if (operation.kind === "security.tls_certificate_verification" && operation.setting_resolution !== "exact") addDiagnostic("security_tls_configuration_unknown", "security_configuration", fn.file, position.line + 1);
+            } else if (target.resolution === "external" && ts.isCallExpression(node)) {
               addDiagnostic("semantic_external_call_unclassified", "semantic_operations", fn.file, position.line + 1);
             }
           }
