@@ -590,8 +590,8 @@ func TestSEC09FromGoSource(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "go.mod", "module example.test/app\\n\\ngo 1.23\\n")
-			writeReferenceSource(t, root, "credentials.go", "package app\\nconst "+test.variable+" = \"fixture-secret\"\\nfunc use() string { return "+test.variable+" }\\n")
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "credentials.go", "package app\nconst "+test.variable+" = \"fixture-secret\"\nfunc use() string { return "+test.variable+" }\n")
 			var declarations []map[string]any
 			if test.classified {
 				declarations = append(declarations, map[string]any{
@@ -632,7 +632,7 @@ func TestSEC09FromTypeScriptSource(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
-			writeReferenceSource(t, root, "src/credentials.ts", "export const "+test.variable+" = \"fixture-secret\";\\nexport function use(): string { return "+test.variable+"; }\\n")
+			writeReferenceSource(t, root, "src/credentials.ts", "export const "+test.variable+" = \"fixture-secret\";\nexport function use(): string { return "+test.variable+"; }\n")
 			var declarations []map[string]any
 			if test.classified {
 				declarations = append(declarations, map[string]any{
