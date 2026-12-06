@@ -1,0 +1,11 @@
+id: API-07
+title: Prohibit database writes from selected HTTP methods
+query: data.codepolicy.api.api07.result
+model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete
+  - feature: call_graph
+    scope: repository
+    coverage: complete
