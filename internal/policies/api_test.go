@@ -39,6 +39,7 @@ func TestAPI01FromGoSource(t *testing.T) {
 		{name: "matching route passes", route: "mux.HandleFunc(\"GET /health\", health)", contract: apiHealthContract, want: evaluator.StatusPass},
 		{name: "route absent from contract fails", route: "mux.HandleFunc(\"GET /internal\", health)", contract: apiHealthContract, want: evaluator.StatusFail},
 		{name: "dynamic route remains unknown", route: "mux.HandleFunc(pattern, health)", contract: apiHealthContract, want: evaluator.StatusUnknown},
+		{name: "malformed named contract remains unknown", route: "mux.HandleFunc(\"GET /health\", health)", contract: "openapi: [\\n", want: evaluator.StatusUnknown},
 		{
 			name:  "declared request schema remains unknown",
 			route: "mux.HandleFunc(\"POST /health\", health)",
