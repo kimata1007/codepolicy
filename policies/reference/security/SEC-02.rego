@@ -168,7 +168,8 @@ reachable_avoiding(from, to, excluded) if {
 			control_flow_edge(candidate)
 		}
 	}
-	to in remaining_graph.reachable({from})
+	reachable_nodes := graph.reachable(remaining_graph, {from})
+	to in reachable_nodes
 }
 
 control_flow_edge(edge) if {
