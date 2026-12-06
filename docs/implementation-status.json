@@ -166,9 +166,9 @@
     },
     {
       "id": "I18",
-      "status": "in_progress",
-      "branch": "codex/i18-api06-deprecated-api",
-      "pull_request": 162,
+      "status": "review_waiting",
+      "branch": "codex/i18-api01-schema-acceptance",
+      "pull_request": 166,
       "stacked_pull_requests": [
         147,
         148,
@@ -185,7 +185,11 @@
         159,
         160,
         161,
-        162
+        162,
+        163,
+        164,
+        165,
+        166
       ]
     },
     {
@@ -1287,7 +1291,7 @@
     },
     {
       "id": "API-01",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
           "pass": "verified",
@@ -1301,7 +1305,9 @@
           "unknown": "verified",
           "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i18-api01-schema-acceptance",
+      "pull_request": 166
     },
     {
       "id": "API-02",
