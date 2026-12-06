@@ -58,7 +58,7 @@ request_schema_unknowns := [finding |
 	object.get(route_attributes, "resolution", object.get(route_attributes, "request_resolution", "")) == "exact"
 	object.get(route_attributes, "method", "") == method
 	object.get(route_attributes, "path", "") == path
-	object.get(route_attributes, "request_schema_resolution", "") != "exact"
+	not request_schema_supported(contract_attributes, route_attributes)
 	finding := {"message": "request schema consistency cannot be proven for this route", "subject": contract.id, "reason": "the handler request schema is absent, unresolved, or unsupported", "evidence": array.concat(contract_fact.evidence_ids, route_fact.evidence_ids)}
 ]
 
@@ -77,7 +77,7 @@ response_schema_unknowns := [finding |
 	object.get(route_attributes, "resolution", object.get(route_attributes, "request_resolution", "")) == "exact"
 	object.get(route_attributes, "method", "") == method
 	object.get(route_attributes, "path", "") == path
-	object.get(route_attributes, "response_schema_resolution", "") != "exact"
+	not response_schema_supported(contract_attributes, route_attributes)
 	finding := {"message": "response schema consistency cannot be proven for this route", "subject": contract.id, "reason": "the handler response schema is absent, unresolved, or unsupported", "evidence": array.concat(contract_fact.evidence_ids, route_fact.evidence_ids)}
 ]
 
@@ -120,9 +120,20 @@ response_schema_mismatches := [finding |
 	object.get(route_attributes, "method", "") == method
 	object.get(route_attributes, "path", "") == path
 	object.get(route_attributes, "response_schema_resolution", "") == "exact"
-	object.get(route_attributes, "response_schema", null) != object.get(contract_attributes.response_schemas[0], "schema", null)
+	contract_schema := object.get(contract_attributes, "response_schemas", [])[0]\n\tobject.get(route_attributes, "response_schema", null) != contract_schema
 	finding := {"message": "handler response schema does not match the OpenAPI contract", "subject": route.id, "related": [contract.id], "evidence": array.concat(array.concat(contract_fact.evidence_ids, route_fact.evidence_ids), object.get(route_attributes, "response_schema_evidence", []))}
 ]
+
+request_schema_supported(contract_attributes, route_attributes) if {
+	object.get(contract_attributes, "request_schema_resolution", "") == "inline_subset"
+	object.get(route_attributes, "request_schema_resolution", "") == "exact"
+}
+
+response_schema_supported(contract_attributes, route_attributes) if {
+	object.get(contract_attributes, "response_schema_resolution", "") == "inline_subset"
+	count(object.get(contract_attributes, "response_schemas", [])) == 1
+	object.get(route_attributes, "response_schema_resolution", "") == "exact"
+}
 
 has_contract(method, path) if {
 	some fact in input.facts
