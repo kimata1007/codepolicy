@@ -1033,14 +1033,13 @@ func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
 	}
 }
 
-
 func TestSEC10FromGoSource(t *testing.T) {
 	policy := loadSecurityReferencePolicy(t, "SEC-10")
 	tests := []struct {
-		name        string
-		body        string
-		classified  bool
-		want        string
+		name       string
+		body       string
+		classified bool
+		want       string
 	}{
 		{name: "no command operation passes", body: "func Run() {}\n", want: evaluator.StatusPass},
 		{name: "untrusted parameter passed to command fails", body: "func Run(input string) error { return exec.Command(\"sh\", \"-c\", input).Run() }\n", classified: true, want: evaluator.StatusFail},
