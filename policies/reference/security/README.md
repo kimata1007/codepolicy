@@ -19,4 +19,4 @@ authorization functions use `security_role: "authorization"`. A preceding call
 whose purpose is unclassified, or incomplete call or operation evidence,
 produces UNKNOWN. When the authorization function returns an `error`, the error
 branch must return before the update and the nil branch must reach the update;
-an unchecked result produces UNKNOWN. TypeScript source evaluation proves PASS when a classified synchronous `void` authorization call dominates the update in the modeled control-flow graph. A conditional authorization call that can be bypassed remains UNKNOWN. TypeScript does not yet prove error-returning authorization result guards; those cases remain UNKNOWN.
+an unchecked result produces UNKNOWN. TypeScript source evaluation proves PASS when a classified synchronous `void` call or an awaited `Promise<void>` authorization call dominates the update in the modeled control-flow graph. A conditional authorization call that can be bypassed remains UNKNOWN. TypeScript does not yet prove error-returning authorization result guards; those cases remain UNKNOWN.
