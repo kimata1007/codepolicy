@@ -102,8 +102,10 @@ concrete third `Request<Params, ResponseBody, RequestBody>` type argument and
 `Response.json(value)` calls with an inferable static payload type. Dynamic
 schemas, multiple response schemas that cannot be reduced to one comparable
 shape, unsupported frameworks, and handlers outside the modeled route catalog
-remain UNKNOWN. API-01 stays in progress until the schema subset is fully
-validated and the remaining API policies are implemented.
+remain UNKNOWN. API-01 is verified for the supported schema subset: Go and TypeScript
+source-to-evaluation fixtures cover route matching and primitive, object, and
+array schemas, including PASS, FAIL, UNKNOWN, and evidence. Unsupported schema
+constraints and unresolved references remain UNKNOWN as described above.
 
 
 API-04 currently recognizes Go `net/http.Error` and `net/http.NotFound`
