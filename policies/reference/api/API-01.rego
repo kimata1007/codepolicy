@@ -15,10 +15,11 @@ violations := [finding |
 	method != ""
 	path != ""
 	not has_contract(method, path)
+	not contract_scan_is_partial
 	finding := {"message": "implemented API route is not declared in an OpenAPI contract", "subject": route.id, "evidence": fact.evidence_ids}
 ]
 
-unknowns := array.concat(unresolved_routes, array.concat(unmatched_contracts, schema_contracts))
+unknowns := array.concat(array.concat(unresolved_routes, unmatched_contracts), array.concat(schema_contracts, partial_contract_coverage))
 
 unresolved_routes := [finding |
 	some fact in input.facts
@@ -83,4 +84,20 @@ has_route(method, path) if {
 	object.get(attributes, "resolution", "") == "exact"
 	object.get(attributes, "method", "") == method
 	object.get(attributes, "path", "") == path
+}
+
+
+partial_contract_coverage := [finding |
+	some coverage in input.coverage
+	coverage.feature == "api_contracts"
+	coverage.scope == "repository"
+	coverage.status != "complete"
+	finding := {"message": "OpenAPI contract coverage is incomplete", "reason": object.get(coverage, "reason", "one or more OpenAPI documents could not be analyzed"), "evidence": object.get(coverage, "evidence_ids", [])}
+]
+
+contract_scan_is_partial if {
+	some coverage in input.coverage
+	coverage.feature == "api_contracts"
+	coverage.scope == "repository"
+	coverage.status != "complete"
 }
