@@ -22,7 +22,7 @@ violations := [finding |
 	response_format := object.get(route_attributes, "response_format", "")
 	response_format != ""
 	response_media_types := {media_type |
-		some entry in object.get(contract_attributes, "response_schemas", [])
+		some entry in object.get(contract_attributes, "response_media_types", [])
 		media_type := object.get(entry, "media_type", "")
 		media_type != ""
 	}
@@ -92,7 +92,7 @@ ambiguous_contract_formats := [finding |
 	object.get(route_attributes, "method", "") == method
 	object.get(route_attributes, "path", "") == path
 	response_media_types := {media_type |
-		some entry in object.get(contract_attributes, "response_schemas", [])
+		some entry in object.get(contract_attributes, "response_media_types", [])
 		media_type := object.get(entry, "media_type", "")
 		media_type != ""
 	}
