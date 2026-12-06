@@ -309,6 +309,9 @@ func extractRequestSchema(pathItem, operation map[string]any) (map[string]any, s
 		if !isJSONMediaType(mediaType) {
 			return nil, "unsupported"
 		}
+		if containsSchemaReference(rawSchema) {
+			return nil, "unresolved"
+		}
 		normalized, supported := normalizeSchema(rawSchema)
 		if !supported {
 			return nil, "unsupported"
@@ -357,6 +360,9 @@ func extractResponseSchemas(operation map[string]any) ([]map[string]any, string)
 				resolution = "unsupported"
 				continue
 			}
+			if containsSchemaReference(rawSchema) {
+				return nil, "unresolved"
+			}
 			normalized, supported := normalizeSchema(rawSchema)
 			if !supported {
 				resolution = "unsupported"
@@ -374,6 +380,27 @@ func extractResponseSchemas(operation map[string]any) ([]map[string]any, string)
 func isJSONMediaType(mediaType string) bool {
 	mediaType = strings.ToLower(strings.TrimSpace(strings.Split(mediaType, ";")[0]))
 	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
+}
+
+func containsSchemaReference(value any) bool {
+	switch value := value.(type) {
+	case map[string]any:
+		if _, exists := value["$ref"]; exists {
+			return true
+		}
+		for _, nested := range value {
+			if containsSchemaReference(nested) {
+				return true
+			}
+		}
+	case []any:
+		for _, nested := range value {
+			if containsSchemaReference(nested) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // normalizeSchema keeps a conservative JSON Schema subset. Unknown constraints
