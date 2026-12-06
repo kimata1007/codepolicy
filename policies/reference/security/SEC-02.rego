@@ -125,6 +125,7 @@ has_authorization_success_before(function_id, operation) if {
 	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
 	call_attributes := object.get(edge.attributes, "typescript", {})
 	call_attributes.result_status == "discarded_void"
+	not typescript_control_flow_is_incomplete
 	call_node := typescript_control_flow_node(call_attributes.control_flow_block)
 	operation_attributes := object.get(operation.attributes, "codepolicy", {})
 	operation_node := typescript_control_flow_node(operation_attributes.control_flow_block)
@@ -136,6 +137,13 @@ has_authorization_success_before(function_id, operation) if {
 	not reachable_avoiding(entry.to, operation_node.id, call_node.id)
 }
 
+typescript_control_flow_is_incomplete if {
+	some coverage in input.coverage
+	coverage.feature == "control_flow"
+	coverage.scope == "repository"
+	coverage.status != "complete"
+}
+
 typescript_control_flow_node(block_id) := node if {
 	block_id != ""
 	some node in input.nodes
@@ -144,7 +152,7 @@ typescript_control_flow_node(block_id) := node if {
 }
 
 reachable_avoiding(from, to, excluded) if {
-	graph := {source: destinations |
+	remaining_graph := {source: destinations |
 		some edge in input.edges
 		edge.kind == "flows_to"
 		edge.from != excluded
@@ -160,7 +168,7 @@ reachable_avoiding(from, to, excluded) if {
 			control_flow_edge(candidate)
 		}
 	}
-	to in graph.reachable({from})
+	to in remaining_graph.reachable({from})
 }
 
 control_flow_edge(edge) if {
