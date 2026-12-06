@@ -16,7 +16,7 @@ func TestAPI08FromGoSource(t *testing.T) {
 		{name: "classified implementation passes", source: `type Store interface { Find(string) string }
 type MemoryStore struct{}
 func (MemoryStore) Find(key string) string { return key }
-`, implementation: `,"implementer":{"kind":"type","name":"MemoryStore"}`, want: evaluator.StatusPass},
+`, implementation: `,{"selector":{"kind":"type","name":"MemoryStore"},"values":{"implements_api_interface":"example.test/api.Store"}}`, want: evaluator.StatusPass},
 		{name: "missing implementation fails", source: `type Store interface { Find(string) string }
 type MemoryStore struct{}
 `, want: evaluator.StatusFail},
@@ -56,7 +56,7 @@ func TestAPI08FromTypeScriptSource(t *testing.T) {
 	}{
 		{name: "classified implementation passes", source: `interface Store { find(key: string): string }
 class MemoryStore implements Store { find(key: string): string { return key; } }
-`, implementation: `,"implementer":{"kind":"type","name":"MemoryStore"}`, want: evaluator.StatusPass},
+`, implementation: `,{"selector":{"kind":"type","name":"MemoryStore"},"values":{"implements_api_interface":"src.Store"}}`, want: evaluator.StatusPass},
 		{name: "missing implementation fails", source: `interface Store { find(key: string): string }
 class MemoryStore {}
 `, want: evaluator.StatusFail},
