@@ -85,6 +85,9 @@ func TestLoadPreservesPartialCoverageForMalformedNamedDocument(t *testing.T) {
 	if len(got.Coverage) != 1 || got.Coverage[0].Status != "partial" {
 		t.Fatalf("coverage = %#v, want partial api_contracts coverage", got.Coverage)
 	}
+	if len(got.Coverage[0].EvidenceIDs) == 0 {
+		t.Fatal("partial coverage has no evidence IDs")
+	}
 	if len(got.Diagnostics) != 1 || got.Diagnostics[0].Code != "openapi_document_invalid" {
 		t.Fatalf("diagnostics = %#v, want openapi_document_invalid", got.Diagnostics)
 	}
