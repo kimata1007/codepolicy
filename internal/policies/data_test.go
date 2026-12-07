@@ -695,3 +695,62 @@ func TestDATA05FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDATA06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "DATA-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-06 policy is missing")
+	}
+	tests := []struct {
+		name, body, want        string
+		allowed, classifyPackage bool
+	}{
+		{name: "function without sensitive access passes", body: "export async function read(path: string): Promise<Uint8Array> { void path; return new Uint8Array(); }", want: evaluator.StatusPass},
+		{name: "allowed component access passes", body: "export async function read(path: string): Promise<Uint8Array> { return readFile(path); }", allowed: true, classifyPackage: true, want: evaluator.StatusPass},
+		{name: "disallowed component access fails", body: "export async function read(path: string): Promise<Uint8Array> { return readFile(path); }", classifyPackage: true, want: evaluator.StatusFail},
+		{name: "unclassified component access is unknown", body: "export async function read(path: string): Promise<Uint8Array> { return readFile(path); }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			writeReferenceSource(t, root, "node_modules/fs/promises/index.d.ts", "export function readFile(path: string): Promise<Uint8Array>;\n")
+			writeReferenceSource(t, root, "src/storage.ts", "import { readFile } from \"fs/promises\";\n"+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "read", "path": "src/storage.ts"},
+				"values":   map[string]string{"sensitive_data_access": "true"},
+			}}
+			if test.classifyPackage {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "package", "name": "tsconfig.json"},
+					"values":   map[string]string{"component": "finance", "sensitive_data_access_allowed": strconv.FormatBool(test.allowed)},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DATA-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
