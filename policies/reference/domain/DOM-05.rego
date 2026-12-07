@@ -60,6 +60,7 @@ unresolved_write_transactions := [finding |
 	transfer := input.nodes[transfer_id]
 	transfer.kind == "method"
 	object.get(object.get(transfer.attributes, "codepolicy", {}), "transfer_operation", "") == "true"
+	object.get(object.get(transfer.attributes, "go", {}), "declaration_id", "") != ""
 	some edge in input.edges
 	edge.kind == "contains"
 	edge.from == transfer.id
@@ -118,6 +119,24 @@ typescript_successful_transaction_for(write, transfer_id) if {
 	object.get(begin_attributes, "outcome_attempt_guarantee", "") == "all_success_paths"
 	begin_node := input.nodes[begin.subject]
 	object.get(object.get(begin_node.attributes, "typescript", {}), "caller", "") == writer_id
+	begin_block_id := object.get(object.get(begin_node.attributes, "codepolicy", {}), "control_flow_block", "")
+	write_block_id := object.get(write_attributes, "control_flow_block", "")
+	some begin_block_node_id
+	begin_block_node := input.nodes[begin_block_node_id]
+	object.get(object.get(begin_block_node.attributes, "typescript", {}), "block_id", "") == begin_block_id
+	some write_block_node_id
+	write_block_node := input.nodes[write_block_node_id]
+	object.get(object.get(write_block_node.attributes, "typescript", {}), "block_id", "") == write_block_id
+	typescript_transaction_block_dominates(begin_block_node.id, write_block_node.id)
+}
+
+typescript_transaction_block_dominates(block_id, block_id)
+
+typescript_transaction_block_dominates(from, to) if {
+	some dominance in input.edges
+	dominance.kind == "control_flow_dominates"
+	dominance.from == from
+	dominance.to == to
 }
 
 
