@@ -782,7 +782,7 @@ func TestDATA07FromTypeScriptSource(t *testing.T) {
 	}{
 		{"function without cache storage passes", "export async function store(data: string): Promise<void> { void data; }", evaluator.StatusPass},
 		{"sensitive data written to Redis cache fails", "const client = createClient(); export async function store(data: string): Promise<void> { await client.set(\"key\", data); }", evaluator.StatusFail},
-		{"unresolved cache helper is unknown", "let cachePut: any; export function store(data: string): void { cachePut(data); }", evaluator.StatusUnknown},
+		{"unresolved cache helper is unknown", "export function store(data: string): void { cachePut(data); }", evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
