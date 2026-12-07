@@ -1073,7 +1073,9 @@ func TestHandlerArchitecturePoliciesFromTypeScriptSource(t *testing.T) {
 
 		{"ARCH-08", "side-effect-free code passes", []sourceFile{{"src/pure.ts", "export function calculate(): number { return 1; }"}}, []map[string]any{fileClass("src/pure.ts", map[string]string{"side_effects": "forbidden"})}, evaluator.StatusPass},
 		{"ARCH-08", "side-effect-free code logging fails", []sourceFile{{"src/pure.ts", "export function calculate(): void { console.log('value'); }"}}, []map[string]any{fileClass("src/pure.ts", map[string]string{"side_effects": "forbidden"})}, evaluator.StatusFail},
-		{"ARCH-08", "unresolved effect is unknown", []sourceFile{{"src/pure.ts", "export async function calculate(getURL: () => string): Promise<void> { await fetch(getURL()); }"}}, []map[string]any{fileClass("src/pure.ts", map[string]string{"side_effects": "forbidden"})}, evaluator.StatusUnknown},
+		{"ARCH-08", "unresolved effect is unknown", []sourceFile{{"src/pure.ts", "import { mystery } from 'unmodeled-library'; export function calculate(): void { mystery(); }"},
+			{"node_modules/unmodeled-library/package.json", "{\"types\":\"index.d.ts\"}"},
+			{"node_modules/unmodeled-library/index.d.ts", "export declare function mystery(): void;"}}, []map[string]any{fileClass("src/pure.ts", map[string]string{"side_effects": "forbidden"})}, evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.id+"/"+test.name, func(t *testing.T) {
