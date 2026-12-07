@@ -229,7 +229,7 @@ function main() {
       const target = symbol && (functionIDsBySymbol.get(symbol) || declarationIDsBySymbol.get(symbol));
       if (target) return { target, resolution: "exact" };
       if (symbol) {
-        const internal = (symbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName));
+        const internal = (symbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName) && !declarationFile.test(declaration.getSourceFile().fileName));
         return { target: internal ? "" : externalName(symbol.getName()), resolution: internal ? "unknown" : "external" };
       }
       return { target: "", resolution: "unknown" };
