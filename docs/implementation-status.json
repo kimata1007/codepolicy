@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-07",
+  "updated_at": "2026-12-08",
   "source_of_truth": "docs/implementation-plan.md",
   "work_items": [
     {
@@ -1125,19 +1125,19 @@
     },
     {
       "id": "DATA-06",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       },
       "branch": "codex/i19-data06-allowed-access",
