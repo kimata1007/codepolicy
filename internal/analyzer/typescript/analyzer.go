@@ -91,19 +91,19 @@ type Diagnostic struct {
 }
 
 type Call struct {
-	Caller           string `json:"caller"`
-	Target           string `json:"target"`
-	Kind             string `json:"kind"`
-	DispatchKind     string `json:"dispatch_kind"`
-	Interface        string `json:"interface_name"`
-	ControlFlowBlock    string `json:"control_flow_block"`
-	GuardResolution     string `json:"guard_resolution,omitempty"`
-	GuardSuccessBranch  string `json:"guard_success_branch,omitempty"`
-	ResultStatus        string `json:"result_status"`
-	Resolution       string `json:"resolution"`
-	File             string `json:"file"`
-	Line             int    `json:"line"`
-	Column           int    `json:"column"`
+	Caller             string `json:"caller"`
+	Target             string `json:"target"`
+	Kind               string `json:"kind"`
+	DispatchKind       string `json:"dispatch_kind"`
+	Interface          string `json:"interface_name"`
+	ControlFlowBlock   string `json:"control_flow_block"`
+	GuardResolution    string `json:"guard_resolution,omitempty"`
+	GuardSuccessBranch string `json:"guard_success_branch,omitempty"`
+	ResultStatus       string `json:"result_status"`
+	Resolution         string `json:"resolution"`
+	File               string `json:"file"`
+	Line               int    `json:"line"`
+	Column             int    `json:"column"`
 }
 
 type ControlFunction struct {
