@@ -294,6 +294,15 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			attributes["field"] = operation.Field
 			attributes["writer"] = operation.Writer
 		}
+		if operation.DatabaseHandleResolution != "" {
+			attributes["database_handle_id"] = operation.DatabaseHandle
+			attributes["database_handle_resolution"] = operation.DatabaseHandleResolution
+			attributes["database_handle_type"] = operation.DatabaseHandleType
+			attributes["database_handle_type_resolution"] = operation.DatabaseHandleTypeResolution
+		}
+		if operation.OutcomeAttemptGuarantee != "" {
+			attributes["outcome_attempt_guarantee"] = operation.OutcomeAttemptGuarantee
+		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution
@@ -392,7 +401,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) ||
 			(operation.Kind == "security.tls_certificate_verification" && operation.SettingResolution != "exact") ||
 			(operation.Kind == "domain.monetary_arithmetic" && operation.TypeResolution != "exact") ||
-			(operation.Kind == "domain.state_write" && (operation.OwnerTypeResolution != "exact" || operation.Field == "" || operation.Writer == "")) {
+			(operation.Kind == "domain.state_write" && (operation.OwnerTypeResolution != "exact" || operation.Field == "" || operation.Writer == "")) ||
+			((operation.Kind == "database.write" || strings.HasPrefix(operation.Kind, "transaction.")) && operation.DatabaseHandleResolution != "exact") {
 			certainty = "unknown"
 		}
 		related := []string{}
