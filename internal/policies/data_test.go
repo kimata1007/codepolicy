@@ -809,7 +809,6 @@ func TestDATA07FromTypeScriptSource(t *testing.T) {
 	}
 }
 
-
 func TestDATA08FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
@@ -853,7 +852,7 @@ func TestDATA08FromTypeScriptSource(t *testing.T) {
 			}
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "send", "path": "src/analytics.ts"},
-				"values": values,
+				"values":   values,
 			}}
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
