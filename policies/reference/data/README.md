@@ -13,7 +13,7 @@
 
 DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. Go support recognizes standard log operations and `log/slog` calls; TypeScript support recognizes `console.log`. A direct function-parameter value passed to a log operation is FAIL. Aliases, transformations, and values hidden inside formatted strings remain UNKNOWN when a logging operation is present.
 
-DATA-02 classifies functions receiving passwords or tokens with `credential_input: "true"`. It uses the same conservative Go `log.write` and direct-parameter flow model as DATA-01. The analyzer does not inspect secret formats or indirect transformations.
+DATA-02 classifies functions receiving passwords or tokens with `credential_input: "true"`. Go support recognizes standard log operations and `log/slog`; TypeScript support recognizes `console.log`. A direct function-parameter value passed to a log operation is FAIL. The analyzer does not inspect secret formats, aliases, or indirect transformations; these cases remain UNKNOWN when a log operation is present.
 
 DATA-03 classifies functions that handle sensitive data and make external requests with `sensitive_external_input: "true"`. The first Go slice detects direct input use as an HTTP request URL. Request bodies and other transformed or indirect payloads are not yet proven and remain UNKNOWN where a request is recognized.
 
