@@ -1004,7 +1004,7 @@ export function processUnknown(callback: () => void) { callback(); }
 	}
 }
 
-func TestArchitectureReferencePoliciesFromTypeScriptSource(t *testing.T) {
+func TestHandlerArchitecturePoliciesFromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
 	}
