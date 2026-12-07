@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -96,7 +96,7 @@ func TestDOM01FromTypeScriptSource(t *testing.T) {
 			writeReferenceSource(t, root, "src/money.ts", test.source+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "calculate", "path": "src/money.ts"},
-				"values": map[string]string{"monetary_calculation": "true"},
+				"values":   map[string]string{"monetary_calculation": "true"},
 			}}
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
