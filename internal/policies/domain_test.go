@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"os/exec"
 	"runtime"
 	"strings"
-	"os/exec"
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
