@@ -106,7 +106,7 @@ typescript_payment_write(operation, writer) if {
 	some edge in input.edges
 	edge.kind == "contains"
 	edge.to == operation.id
-	writer := input.nodes[edge.from]
+	writer == input.nodes[edge.from]
 	writer.kind == "method"
 	object.get(object.get(operation.attributes, "typescript", {}), "caller", "") == object.get(object.get(writer.attributes, "typescript", {}), "declaration_id", "")
 	object.get(object.get(writer.attributes, "codepolicy", {}), "payment_operation", "") == "true"
