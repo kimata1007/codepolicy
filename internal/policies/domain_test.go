@@ -870,6 +870,56 @@ func TestDOM09FromGoSource(t *testing.T) {
 	}
 }
 
+func TestDOM09FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-09" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-09 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-09: %v", err)
+	}
+	tests := []struct{ name, source, factoryMethods, want string }{
+		{name: "designated factory owns object construction", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } }`, factoryMethods: "create", want: evaluator.StatusPass},
+		{name: "direct construction outside factory fails", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } } export function process(): Refund { return new Refund(100); }`, factoryMethods: "create", want: evaluator.StatusFail},
+		{name: "missing factory declaration is unknown", source: `export class Refund { constructor(public amount:number) {} }`, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/refund.ts", test.source+"\n")
+			values := map[string]string{"domain_object_type": "true"}
+			if test.factoryMethods != "" {
+				values["domain_object_factory_methods"] = test.factoryMethods
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "type", "name": "Refund", "path": "src/refund.ts"}, "values": values}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-09 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func TestDOM03FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
