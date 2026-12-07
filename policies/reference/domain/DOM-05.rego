@@ -98,7 +98,7 @@ typescript_unresolved_write_transactions := [finding |
 	object.get(object.get(write.attributes, "codepolicy", {}), "module", "") == "pg"
 	not typescript_successful_transaction_for(write, transfer.id)
 	write_attributes := object.get(write.attributes, "codepolicy", {})
-	not (object.get(write_attributes, "database_handle_type_resolution", "") == "exact" and contains(object.get(write_attributes, "database_handle_type", ""), "Pool"))
+	not typescript_resolved_pool_write(write_attributes)
 	finding := {"message": "database write could not be proven to use the transfer transaction", "subject": write.subject, "related": [transfer.id], "reason": "the write needs a resolved transaction connection with a successful commit or rollback on every normal path", "evidence": write.evidence_ids}
 ]
 
@@ -160,4 +160,10 @@ successful_transaction_for(write, transfer_id) if {
 	edge.kind == "contains"
 	edge.from == transfer_id
 	edge.to == begin.subject
+}
+
+
+typescript_resolved_pool_write(attributes) if {
+	object.get(attributes, "database_handle_type_resolution", "") == "exact"
+	contains(object.get(attributes, "database_handle_type", ""), "Pool")
 }
