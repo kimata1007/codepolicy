@@ -47,6 +47,7 @@ type Analysis struct {
 	DataFlowValues       []DataFlowValue     `json:"data_flow_values"`
 	DataFlowEdges        []DataFlowEdge      `json:"data_flow_edges"`
 	SemanticOperations   []SemanticOperation `json:"semantic_operations"`
+	ObjectConstructions []ObjectConstruction `json:"object_constructions"`
 	CredentialLiterals   []CredentialLiteral `json:"credential_literals"`
 	Diagnostics          []Diagnostic        `json:"diagnostics"`
 	Syntax               string              `json:"syntax_coverage"`
@@ -104,6 +105,20 @@ type Call struct {
 	File               string `json:"file"`
 	Line               int    `json:"line"`
 	Column             int    `json:"column"`
+}
+
+type ObjectConstruction struct {
+	Caller            string `json:"caller"`
+	TypeDeclarationID string `json:"type_declaration_id"`
+	TypeName          string `json:"type_name"`
+	Operation         string `json:"operation"`
+	Kind              string `json:"kind"`
+	Creator           string `json:"creator"`
+	FactoryTarget     string `json:"factory_target"`
+	Resolution        string `json:"resolution"`
+	File              string `json:"file"`
+	Line              int    `json:"line"`
+	Column            int    `json:"column"`
 }
 
 type ControlFunction struct {

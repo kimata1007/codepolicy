@@ -163,6 +163,39 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}
 		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}})
 	}
+	for _, construction := range analysis.ObjectConstructions {
+		caller := symbols[construction.Caller]
+		if caller == "" {
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:%s:%s", construction.File, construction.Line, construction.Column, construction.Operation, construction.TypeName)
+		evidence := addEvidence("source.object_construction", construction.File, construction.Line, construction.Column)
+		location := &model.Location{Path: construction.File, StartLine: construction.Line, StartColumn: construction.Column}
+		attributes := map[string]any{
+			"operation":         construction.Operation,
+			"construction_kind": construction.Kind,
+			"type_name":         construction.TypeName,
+			"creator":           construction.Creator,
+			"factory_target":    construction.FactoryTarget,
+			"resolution":        construction.Resolution,
+		}
+		operationNode := addNode("operation", construction.Operation, "typescript", source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"typescript": {"caller": construction.Caller, "resolution": construction.Resolution},
+		}, evidence)
+		addEdge("contains", caller, operationNode, construction.Resolution, "construction:"+source, []string{evidence}, nil)
+		related := []string{}
+		if typeNode := symbols[construction.TypeDeclarationID]; typeNode != "" {
+			related = append(related, typeNode)
+			addEdge("references", operationNode, typeNode, construction.Resolution, "construction-type:"+source, []string{evidence}, nil)
+		}
+		id, _ := model.StableID("fact", construction.Operation, operationNode, source)
+		result.Facts = append(result.Facts, model.Fact{
+			ID: id, Kind: construction.Operation, Subject: operationNode, Related: related,
+			Provenance: "extracted", Certainty: construction.Resolution, EvidenceIDs: []string{evidence},
+			Attributes: map[string]map[string]any{"codepolicy": attributes},
+		})
+	}
 	controlFlowBlocks := make(map[string]string, len(analysis.ControlFlowBlocks))
 	for _, block := range analysis.ControlFlowBlocks {
 		function := symbols[block.Function]

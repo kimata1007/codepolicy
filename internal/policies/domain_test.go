@@ -896,9 +896,9 @@ func TestDOM09FromTypeScriptSource(t *testing.T) {
 		t.Fatalf("compile DOM-09: %v", err)
 	}
 	tests := []struct{ name, source, factoryMethods, want string }{
-		{name: "designated factory owns object construction", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } }`, factoryMethods: "create", want: evaluator.StatusPass},
+		{name: "designated factory owns object construction", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } } export function process(): Refund { return Refund.create(100); }`, factoryMethods: "create", want: evaluator.StatusPass},
 		{name: "direct construction outside factory fails", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } } export function process(): Refund { return new Refund(100); }`, factoryMethods: "create", want: evaluator.StatusFail},
-		{name: "missing factory declaration is unknown", source: `export class Refund { constructor(public amount:number) {} }`, want: evaluator.StatusUnknown},
+		{name: "missing factory declaration is unknown", source: `export class Refund { constructor(public amount:number) {} } export function process(): Refund { return new Refund(100); }`, want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
