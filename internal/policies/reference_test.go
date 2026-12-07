@@ -1004,6 +1004,79 @@ export function processUnknown(callback: () => void) { callback(); }
 	}
 }
 
+
+func TestArchitectureReferencePoliciesFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil { t.Skip("Node.js is not installed") }
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil { t.Skip("TypeScript compiler API is not installed locally") }
+
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil { t.Fatalf("LoadDirectory() error = %v", err) }
+	policies := make(map[string]manifest.Policy, len(loaded))
+	for _, policy := range loaded { policies[policy.Manifest.ID] = policy }
+
+	type sourceFile struct { path, content string }
+	type testCase struct { id, name string; files []sourceFile; classify []map[string]any; want string }
+	fileClass := func(path string, values map[string]string) map[string]any {
+		return map[string]any{"selector": map[string]string{"kind":"file","path":path}, "values":values}
+	}
+	functionClass := func(name, path string, values map[string]string) map[string]any {
+		return map[string]any{"selector": map[string]string{"kind":"function","name":name,"path":path}, "values":values}
+	}
+	tests := []testCase{
+		{"ARCH-02","use case call passes",[]sourceFile{
+			{"src/handler.ts","import { run } from './usecase'; export function handle(): void { run(); }"},
+			{"src/usecase.ts","export function run(): void {}"},
+		},[]map[string]any{functionClass("handle","src/handler.ts",map[string]string{"role":"handler"}),functionClass("run","src/usecase.ts",map[string]string{"role":"use_case"})},evaluator.StatusPass},
+		{"ARCH-02","repository call fails",[]sourceFile{
+			{"src/handler.ts","import { save } from './repository'; export function handle(): void { save(); }"},
+			{"src/repository.ts","export function save(): void {}"},
+		},[]map[string]any{functionClass("handle","src/handler.ts",map[string]string{"role":"handler"}),functionClass("save","src/repository.ts",map[string]string{"role":"repository"})},evaluator.StatusFail},
+		{"ARCH-02","unclassified target is unknown",[]sourceFile{
+			{"src/handler.ts","import { run } from './target'; export function handle(): void { run(); }"},
+			{"src/target.ts","export function run(): void {}"},
+		},[]map[string]any{functionClass("handle","src/handler.ts",map[string]string{"role":"handler"})},evaluator.StatusUnknown},
+
+		{"ARCH-03","handler calls use case",[]sourceFile{
+			{"src/handler.ts","import { run } from './usecase'; export function handle(): void { run(); }"},
+			{"src/usecase.ts","export function run(): void {}"},
+		},[]map[string]any{functionClass("handle","src/handler.ts",map[string]string{"role":"handler"}),functionClass("run","src/usecase.ts",map[string]string{"role":"use_case"})},evaluator.StatusPass},
+		{"ARCH-03","handler missing use case fails",[]sourceFile{{"src/handler.ts","export function handle(): void {}"}},[]map[string]any{functionClass("handle","src/handler.ts",map[string]string{"role":"handler"})},evaluator.StatusFail},
+		{"ARCH-03","unresolved handler callback is unknown",[]sourceFile{{"src/handler.ts","export function handle(callback: () => void): void { callback(); }"}},[]map[string]any{functionClass("handle","src/handler.ts",map[string]string{"role":"handler"})},evaluator.StatusUnknown},
+
+		{"ARCH-04","domain without network passes",[]sourceFile{{"src/domain.ts","export function calculate(): number { return 1; }"}},[]map[string]any{fileClass("src/domain.ts",map[string]string{"layer":"domain"})},evaluator.StatusPass},
+		{"ARCH-04","domain fetch fails",[]sourceFile{{"src/domain.ts","export async function load(): Promise<void> { await fetch('https://example.test'); }"}},[]map[string]any{fileClass("src/domain.ts",map[string]string{"layer":"domain"})},evaluator.StatusFail},
+		{"ARCH-04","unclassified network owner is unknown",[]sourceFile{{"src/domain.ts","export async function load(): Promise<void> { await fetch('https://example.test'); }"}},nil,evaluator.StatusUnknown},
+
+		{"ARCH-05","domain without file operation passes",[]sourceFile{{"src/domain.ts","export function calculate(): number { return 1; }"}},[]map[string]any{fileClass("src/domain.ts",map[string]string{"layer":"domain"})},evaluator.StatusPass},
+		{"ARCH-05","domain file write fails",[]sourceFile{
+			{"src/node-fs.d.ts","declare module 'node:fs' { export function writeFileSync(path: string, data: string): void; }"},
+			{"src/domain.ts","import { writeFileSync } from 'node:fs'; export function save(): void { writeFileSync('state.txt', 'value'); }"},
+		},[]map[string]any{fileClass("src/domain.ts",map[string]string{"layer":"domain"})},evaluator.StatusFail},
+		{"ARCH-05","unclassified file owner is unknown",[]sourceFile{
+			{"src/node-fs.d.ts","declare module 'node:fs' { export function writeFileSync(path: string, data: string): void; }"},
+			{"src/domain.ts","import { writeFileSync } from 'node:fs'; export function save(): void { writeFileSync('state.txt', 'value'); }"},
+		},nil,evaluator.StatusUnknown},
+
+		{"ARCH-08","side-effect-free code passes",[]sourceFile{{"src/pure.ts","export function calculate(): number { return 1; }"}},[]map[string]any{fileClass("src/pure.ts",map[string]string{"side_effects":"forbidden"})},evaluator.StatusPass},
+		{"ARCH-08","side-effect-free code logging fails",[]sourceFile{{"src/pure.ts","export function calculate(): void { console.log('value'); }"}},[]map[string]any{fileClass("src/pure.ts",map[string]string{"side_effects":"forbidden"})},evaluator.StatusFail},
+		{"ARCH-08","unresolved effect is unknown",[]sourceFile{{"src/pure.ts","export function calculate(effect: any): void { effect.execute(); }"}},[]map[string]any{fileClass("src/pure.ts",map[string]string{"side_effects":"forbidden"})},evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.id+"/"+test.name, func(t *testing.T) {
+			policy, ok := policies[test.id]
+			if !ok { t.Fatalf("policy %s is missing",test.id) }
+			root := t.TempDir()
+			writeReferenceSource(t,root,"tsconfig.json","{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"ESNext\",\"moduleResolution\":\"bundler\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			for _, file := range test.files { writeReferenceSource(t,root,file.path,file.content) }
+			result := evaluateArchitectureSource(t,policy,root,test.classify)
+			if result.Status != test.want { t.Fatalf("%s from TypeScript source = %s, want %s; result: %#v",test.id,result.Status,test.want,result) }
+			if test.want != evaluator.StatusPass { assertSecurityResultEvidence(t,result) }
+		})
+	}
+}
+
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
 	args := []string{"analyze"}
