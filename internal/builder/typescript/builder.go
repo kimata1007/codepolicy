@@ -193,7 +193,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if from == "" || to == "" {
 			continue
 		}
-		addEdge("flows_to", from, to, "exact", edge.Kind+":"+edge.Condition, nil, map[string]map[string]any{"typescript": {"control_flow_kind": edge.Kind, "control_flow_condition": edge.Condition}})
+		edgeKind := "flows_to"
+		if edge.Kind == "dominates" {
+			edgeKind = "control_flow_dominates"
+		}
+		addEdge(edgeKind, from, to, "exact", edge.Kind+":"+edge.Condition, nil, map[string]map[string]any{"typescript": {"control_flow_kind": edge.Kind, "control_flow_condition": edge.Condition}})
 	}
 	dataValues := make(map[string]string, len(analysis.DataFlowValues))
 	for _, value := range analysis.DataFlowValues {
