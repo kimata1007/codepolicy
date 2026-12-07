@@ -779,12 +779,12 @@ function main() {
           ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken,
           ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken,
         ].includes(node.operator)) {
-          appendMonetaryArithmetic(node, node.operatorToken.getText(), node.operand, null);
+          appendMonetaryArithmetic(node, ts.tokenToString(node.operator), node.operand, null);
         }
         if (ts.isPostfixUnaryExpression(node) && [
           ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken,
         ].includes(node.operator)) {
-          appendMonetaryArithmetic(node, node.operatorToken.getText(), node.operand, null);
+          appendMonetaryArithmetic(node, ts.tokenToString(node.operator), node.operand, null);
         }
         if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
           const sourceID = valueIDForExpression(node.right);
