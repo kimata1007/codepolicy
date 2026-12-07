@@ -8,7 +8,7 @@ DOM-01 classifies each monetary calculation function with `monetary_calculation:
 
 | DOM-02 | State field writes on classified types must occur inside the configured method set. Missing method configuration or unresolved writer identity is UNKNOWN. |
 
-For DOM-02, classify the state-owning type with `domain_state_type: "true"` and list its approved receiver methods in `domain_state_change_methods`, as a comma-separated exact method-name list. The Go slice checks direct SSA field writes on the classified type. Writes through memory aliases that cannot be attributed to a concrete field remain outside this initial slice and must not be used to claim broader coverage.
+For DOM-02, classify the state-owning type with `domain_state_type: "true"` and list its approved methods in `domain_state_change_methods`, as a comma-separated exact method-name list. The Go slice checks direct SSA field writes on the classified type. The TypeScript slice recognizes direct class property writes in methods and functions, including assignments, compound assignments, and increment/decrement operators. Computed property names, writes through aliases that cannot be resolved to a class field, and inherited/dynamic dispatch remain outside this slice and must not be used to claim broader coverage.
 
 | DOM-03 | Require a successful designated validation before each domain state field write. Unsupported validation result/guard patterns return UNKNOWN. |
 
