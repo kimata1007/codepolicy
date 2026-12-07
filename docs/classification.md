@@ -99,6 +99,9 @@ For DATA-06, mark sensitive-data access functions and the packages allowed to pe
 ```
 
 
+For DATA-01, classify functions that receive personal data with `personal_data_input: "true"`. For DATA-02, use `credential_input: "true"` for password or token parameters. For DATA-03, use `sensitive_external_input: "true"` for functions that may send designated sensitive values to external services. Direct parameter flows are checked in Go and TypeScript for the documented log and request patterns; aliases and transformations remain UNKNOWN.
+
+
 For DATA-08, classify functions that receive personal data with `personal_data_input: "true"`. Set `analytics_service: "true"` when requests in the function target an analytics service; use `analytics_service: "false"` only when the function's request destinations are known not to be analytics services. A missing service value leaves requests UNKNOWN because the destination service cannot be inferred from a hostname. The initial Go policy slice recognizes direct parameter flow to `net/http` request calls and treats indirect or unresolved flows as UNKNOWN.
 
 
