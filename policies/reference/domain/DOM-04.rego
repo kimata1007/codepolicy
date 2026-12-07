@@ -229,6 +229,7 @@ unobserved_payment_effects := [finding |
 	writer.kind == "method"
 	object.get(object.get(writer.attributes, "codepolicy", {}), "payment_operation", "") == "true"
 	function_id := object.get(object.get(writer.attributes, "go", {}), "declaration_id", "")
+	function_id != ""
 	not has_state_write(function_id)
 	finding := {"message": "payment method has no directly analyzable state write to protect", "subject": writer.id, "related": [], "reason": "this Go slice proves the check guards direct field writes; indirect effects require additional data-flow support"}
 ]
