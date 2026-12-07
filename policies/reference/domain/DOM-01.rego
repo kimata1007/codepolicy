@@ -21,7 +21,7 @@ violations := [finding |
 	finding := {"message": "monetary calculation uses a floating-point value", "subject": value.id, "related": [owner.id], "evidence": value.evidence_ids}
 ]
 
-unknowns := array.concat(custom_numeric_operations, missing_type_information, typescript_unknown_operations)
+unknowns := array.concat(array.concat(custom_numeric_operations, missing_type_information), typescript_unknown_operations)
 
 typescript_monetary_operations := [finding |
 	some owner_id
