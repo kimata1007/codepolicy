@@ -12,33 +12,33 @@ violations := array.concat(array.concat(missing_inventory_check, unguarded_inven
 typescript_inventory_violations := array.concat(typescript_missing_inventory_check, typescript_inventory_not_dominating)
 
 typescript_missing_inventory_check := [finding |
-\tsome operation_id
-\toperation := input.nodes[operation_id]
-\toperation.kind == "operation"
-\tattributes := object.get(operation.attributes, "codepolicy", {})
-\tobject.get(attributes, "operation", "") == "domain.state_write"
-\twriter := typescript_inventory_writer_for(operation)
-\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
-\tmethods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
-\tmethods != ""
-\tnot typescript_inventory_call_exists(writer.id, methods)
-\tfinding := {"message": "order state is changed without calling a designated inventory check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_inventory_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+	methods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
+	methods != ""
+	not typescript_inventory_call_exists(writer.id, methods)
+	finding := {"message": "order state is changed without calling a designated inventory check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
 ]
 
 typescript_inventory_not_dominating := [finding |
-\tsome operation_id
-\toperation := input.nodes[operation_id]
-\toperation.kind == "operation"
-\tattributes := object.get(operation.attributes, "codepolicy", {})
-\tobject.get(attributes, "operation", "") == "domain.state_write"
-\twriter := typescript_inventory_writer_for(operation)
-\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
-\tmethods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
-\tmethods != ""
-\ttypescript_inventory_call_exists(writer.id, methods)
-\ttypescript_inventory_guard_exists(writer.id, methods)
-\tnot typescript_inventory_success_dominates(writer.id, methods, operation)
-\tfinding := {"message": "order confirmation is reachable without a successful inventory check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_inventory_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+	methods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
+	methods != ""
+	typescript_inventory_call_exists(writer.id, methods)
+	typescript_inventory_guard_exists(writer.id, methods)
+	not typescript_inventory_success_dominates(writer.id, methods, operation)
+	finding := {"message": "order confirmation is reachable without a successful inventory check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
 ]
 
 missing_inventory_check := [finding |
@@ -80,30 +80,30 @@ unknowns := array.concat(array.concat(missing_inventory_check_configuration, arr
 typescript_inventory_unknowns := array.concat(typescript_missing_inventory_configuration, typescript_unrecognized_inventory_guard)
 
 typescript_missing_inventory_configuration := [finding |
-\tsome operation_id
-\toperation := input.nodes[operation_id]
-\toperation.kind == "operation"
-\tattributes := object.get(operation.attributes, "codepolicy", {})
-\tobject.get(attributes, "operation", "") == "domain.state_write"
-\twriter := typescript_inventory_writer_for(operation)
-\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
-\tobject.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "") == ""
-\tfinding := {"message": "order confirmation inventory check methods are not configured", "subject": operation.id, "related": [writer.id], "reason": "declare inventory_check_methods on the classified order confirmation method", "evidence": operation.evidence_ids}
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_inventory_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+	object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "") == ""
+	finding := {"message": "order confirmation inventory check methods are not configured", "subject": operation.id, "related": [writer.id], "reason": "declare inventory_check_methods on the classified order confirmation method", "evidence": operation.evidence_ids}
 ]
 
 typescript_unrecognized_inventory_guard := [finding |
-\tsome operation_id
-\toperation := input.nodes[operation_id]
-\toperation.kind == "operation"
-\tattributes := object.get(operation.attributes, "codepolicy", {})
-\tobject.get(attributes, "operation", "") == "domain.state_write"
-\twriter := typescript_inventory_writer_for(operation)
-\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
-\tmethods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
-\tmethods != ""
-\ttypescript_inventory_call_exists(writer.id, methods)
-\tnot typescript_inventory_guard_exists(writer.id, methods)
-\tfinding := {"message": "inventory check has no recognized successful boolean guard", "subject": operation.id, "related": [writer.id], "reason": "the TypeScript slice recognizes a direct boolean inventory check in an if condition", "evidence": operation.evidence_ids}
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_inventory_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+	methods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
+	methods != ""
+	typescript_inventory_call_exists(writer.id, methods)
+	not typescript_inventory_guard_exists(writer.id, methods)
+	finding := {"message": "inventory check has no recognized successful boolean guard", "subject": operation.id, "related": [writer.id], "reason": "the TypeScript slice recognizes a direct boolean inventory check in an if condition", "evidence": operation.evidence_ids}
 ]
 
 missing_inventory_check_configuration := [finding |
