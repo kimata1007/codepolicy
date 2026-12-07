@@ -14,7 +14,7 @@ typescript_violations := array.concat(typescript_missing_check, typescript_ungua
 typescript_missing_check := [finding |
 	some operation_id
 	operation := input.nodes[operation_id]
-	typescript_payment_write(operation, writer)
+	writer := typescript_payment_writer(operation)
 	check_methods := object.get(object.get(writer.attributes, "codepolicy", {}), "idempotency_check_methods", "")
 	check_methods != ""
 	not typescript_idempotency_call_exists(writer.id, check_methods)
@@ -24,7 +24,7 @@ typescript_missing_check := [finding |
 typescript_unguarded_check := [finding |
 	some operation_id
 	operation := input.nodes[operation_id]
-	typescript_payment_write(operation, writer)
+	writer := typescript_payment_writer(operation)
 	check_methods := object.get(object.get(writer.attributes, "codepolicy", {}), "idempotency_check_methods", "")
 	check_methods != ""
 	typescript_idempotency_guard_exists(writer.id, check_methods)
@@ -74,7 +74,7 @@ unknowns := array.concat(array.concat(array.concat(array.concat(missing_check_co
 typescript_check_unknowns := [finding |
 	some operation_id
 	operation := input.nodes[operation_id]
-	typescript_payment_write(operation, writer)
+	writer := typescript_payment_writer(operation)
 	object.get(object.get(writer.attributes, "codepolicy", {}), "idempotency_check_methods", "") == ""
 	finding := {"message": "payment idempotency check methods are not configured", "subject": operation.id, "related": [writer.id], "reason": "declare idempotency_check_methods on the classified payment method", "evidence": operation.evidence_ids}
 ]
@@ -82,7 +82,7 @@ typescript_check_unknowns := [finding |
 typescript_guard_unknowns := [finding |
 	some operation_id
 	operation := input.nodes[operation_id]
-	typescript_payment_write(operation, writer)
+	writer := typescript_payment_writer(operation)
 	check_methods := object.get(object.get(writer.attributes, "codepolicy", {}), "idempotency_check_methods", "")
 	check_methods != ""
 	typescript_idempotency_call_exists(writer.id, check_methods)
@@ -100,7 +100,7 @@ typescript_unobserved_effects := [finding |
 	finding := {"message": "payment method has no directly analyzable state write to protect", "subject": writer.id, "related": [], "reason": "this TypeScript slice proves the check guards direct class-field writes; indirect effects require additional data-flow support"}
 ]
 
-typescript_payment_write(operation, writer) if {
+typescript_payment_writer(operation) := writer if {
 	operation.kind == "operation"
 	object.get(object.get(operation.attributes, "codepolicy", {}), "operation", "") == "domain.state_write"
 	some edge in input.edges
