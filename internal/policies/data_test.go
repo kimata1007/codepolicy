@@ -754,3 +754,58 @@ func TestDATA06FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDATA07FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "DATA-07" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-07 policy is missing")
+	}
+	tests := []struct {
+		name, body, want string
+	}{
+		{"function without cache storage passes", "export async function store(data: string): Promise<void> { void data; }", evaluator.StatusPass},
+		{"sensitive data written to Redis cache fails", "const client = createClient(); export async function store(data: string): Promise<void> { await client.set(\"key\", data); }", evaluator.StatusFail},
+		{"unresolved cache helper is unknown", "let cachePut: any; export function store(data: string): void { cachePut(data); }", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", "{\\"compilerOptions\\":{\\"target\\":\\"ES2022\\",\\"module\\":\\"NodeNext\\",\\"moduleResolution\\":\\"NodeNext\\",\\"strict\\":true,\\"skipLibCheck\\":true},\\"include\\":[\\"src/**/*.ts\\"]}")
+			writeReferenceSource(t, root, "node_modules/redis/index.d.ts", "export interface RedisClient { set(key: string, value: string): Promise<void>; }\\nexport function createClient(): RedisClient;\\n")
+			body := test.body
+			if test.want == evaluator.StatusFail {
+				body = "import { createClient } from \\"redis\\"; " + body
+			}
+			writeReferenceSource(t, root, "src/cache.ts", body+"\\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "store", "path": "src/cache.ts"},
+				"values": map[string]string{"sensitive_cache_data": "true"},
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DATA-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
