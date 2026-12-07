@@ -51,3 +51,13 @@ has_direct_parameter_flow(operation) if {
 	value := input.nodes[edge.from]
 	object.get(object.get(value.attributes, "go", {}), "value_kind", "") == "parameter"
 }
+
+has_direct_parameter_flow(operation) if {
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.to == operation.id
+	edge.certainty == "exact"
+	object.get(object.get(edge.attributes, "typescript", {}), "data_flow_kind", "") == "direct_call_argument"
+	value := input.nodes[edge.from]
+	object.get(object.get(value.attributes, "typescript", {}), "value_kind", "") == "parameter"
+}
