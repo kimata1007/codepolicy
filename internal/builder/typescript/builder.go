@@ -172,12 +172,16 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.object_construction", construction.File, construction.Line, construction.Column)
 		location := &model.Location{Path: construction.File, StartLine: construction.Line, StartColumn: construction.Column}
 		attributes := map[string]any{
-			"operation":         construction.Operation,
-			"construction_kind": construction.Kind,
-			"type_name":         construction.TypeName,
-			"creator":           construction.Creator,
-			"factory_target":    construction.FactoryTarget,
-			"resolution":        construction.Resolution,
+			"operation":          construction.Operation,
+			"construction_kind":  construction.Kind,
+			"type_name":          construction.TypeName,
+			"creator":            construction.Creator,
+			"factory_target":     construction.FactoryTarget,
+			"creator_owner_type": symbols[construction.CreatorOwnerTypeDeclarationID],
+			"creator_static":     construction.CreatorStatic,
+			"factory_owner_type": symbols[construction.FactoryOwnerTypeDeclarationID],
+			"factory_static":     construction.FactoryStatic,
+			"resolution":         construction.Resolution,
 		}
 		operationNode := addNode("operation", construction.Operation, "typescript", source, location, map[string]map[string]any{
 			"codepolicy": attributes,

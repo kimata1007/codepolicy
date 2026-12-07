@@ -898,6 +898,8 @@ func TestDOM09FromTypeScriptSource(t *testing.T) {
 	tests := []struct{ name, source, factoryMethods, want string }{
 		{name: "designated factory owns object construction", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } } export function process(): Refund { return Refund.create(100); }`, factoryMethods: "create", want: evaluator.StatusPass},
 		{name: "direct construction outside factory fails", source: `export class Refund { constructor(public amount:number) {} static create(amount:number): Refund { return new Refund(amount); } } export function process(): Refund { return new Refund(100); }`, factoryMethods: "create", want: evaluator.StatusFail},
+		{name: "same named top-level function is not a factory", source: `export class Refund { constructor(public amount:number) {} } export function create(): Refund { return new Refund(100); }`, factoryMethods: "create", want: evaluator.StatusFail},
+		{name: "instance method is not a designated static factory", source: `export class Refund { constructor(public amount:number) {} create(): Refund { return new Refund(100); } }`, factoryMethods: "create", want: evaluator.StatusFail},
 		{name: "missing factory declaration is unknown", source: `export class Refund { constructor(public amount:number) {} } export function process(): Refund { return new Refund(100); }`, want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {

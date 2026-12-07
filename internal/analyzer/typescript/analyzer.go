@@ -115,6 +115,10 @@ type ObjectConstruction struct {
 	Kind              string `json:"kind"`
 	Creator           string `json:"creator"`
 	FactoryTarget     string `json:"factory_target"`
+	CreatorOwnerTypeDeclarationID string `json:"creator_owner_type_declaration_id"`
+	CreatorStatic     bool   `json:"creator_static"`
+	FactoryOwnerTypeDeclarationID string `json:"factory_owner_type_declaration_id"`
+	FactoryStatic     bool   `json:"factory_static"`
 	Resolution        string `json:"resolution"`
 	File              string `json:"file"`
 	Line              int    `json:"line"`

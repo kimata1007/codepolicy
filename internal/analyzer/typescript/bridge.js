@@ -793,6 +793,13 @@ function main() {
           if (objectType) {
             const isConstruction = ts.isNewExpression(node);
             const factorySymbol = unwrapSymbol(checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null));
+            const creatorClass = fn.node.parent && ts.isClassLike(fn.node.parent) ? fn.node.parent : null;
+            const creatorClassSymbol = creatorClass && creatorClass.name ? checker.getSymbolAtLocation(creatorClass.name) : null;
+            const creatorModifiers = ts.canHaveModifiers(fn.node) ? ts.getModifiers(fn.node) || [] : [];
+            const factoryDeclaration = factorySymbol && (factorySymbol.declarations || []).find((declaration) => ts.isMethodDeclaration(declaration) && ts.isClassLike(declaration.parent));
+            const factoryClass = factoryDeclaration ? factoryDeclaration.parent : null;
+            const factoryClassSymbol = factoryClass && factoryClass.name ? checker.getSymbolAtLocation(factoryClass.name) : null;
+            const factoryModifiers = factoryDeclaration && ts.canHaveModifiers(factoryDeclaration) ? ts.getModifiers(factoryDeclaration) || [] : [];
             objectConstructions.push({
               caller: fn.id,
               type_declaration_id: objectType.id,
@@ -801,6 +808,10 @@ function main() {
               kind: isConstruction ? "constructor" : "factory_call",
               creator: fn.name,
               factory_target: isConstruction || !factorySymbol ? "" : factorySymbol.getName(),
+              creator_owner_type_declaration_id: creatorClassSymbol ? (declarationIDsBySymbol.get(creatorClassSymbol) || "") : "",
+              creator_static: creatorModifiers.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword),
+              factory_owner_type_declaration_id: factoryClassSymbol ? (declarationIDsBySymbol.get(factoryClassSymbol) || "") : "",
+              factory_static: factoryModifiers.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword),
               resolution: !isConstruction && target.resolution === "unknown" ? "unknown" : "exact",
               file: fn.file,
               line: position.line + 1,
