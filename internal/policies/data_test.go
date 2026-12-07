@@ -720,7 +720,7 @@ func TestDATA06FromTypeScriptSource(t *testing.T) {
 		t.Fatal("DATA-06 policy is missing")
 	}
 	tests := []struct {
-		name, body, want        string
+		name, body, want         string
 		allowed, classifyPackage bool
 	}{
 		{name: "function without sensitive access passes", body: "export function read(path: string): void { void path; }", want: evaluator.StatusPass},
