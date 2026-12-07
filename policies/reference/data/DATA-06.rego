@@ -52,7 +52,7 @@ package_for_owner(owner, component_package) if {
 	some package_edge in input.edges
 	package_edge.kind == "contains"
 	package_edge.to == owner.id
-	component_package := input.nodes[package_edge.from]
+	component_package = input.nodes[package_edge.from]
 	component_package.kind == "package"
 }
 
@@ -65,6 +65,6 @@ package_for_owner(owner, component_package) if {
 	some package_edge in input.edges
 	package_edge.kind == "contains"
 	package_edge.to == file.id
-	component_package := input.nodes[package_edge.from]
+	component_package = input.nodes[package_edge.from]
 	component_package.kind == "package"
 }
