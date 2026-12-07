@@ -183,8 +183,13 @@ type SemanticOperation struct {
 	OwnerType                string         `json:"owner_type,omitempty"`
 	OwnerTypeResolution      string         `json:"owner_type_resolution,omitempty"`
 	Field                    string         `json:"field,omitempty"`
-	Writer                   string         `json:"writer,omitempty"`
-	File                     string         `json:"file"`
+	Writer                       string         `json:"writer,omitempty"`
+	DatabaseHandle              string         `json:"database_handle,omitempty"`
+	DatabaseHandleResolution    string         `json:"database_handle_resolution,omitempty"`
+	DatabaseHandleType          string         `json:"database_handle_type,omitempty"`
+	DatabaseHandleTypeResolution string         `json:"database_handle_type_resolution,omitempty"`
+	OutcomeAttemptGuarantee     string         `json:"outcome_attempt_guarantee,omitempty"`
+	File                         string         `json:"file"`
 	Line                     int            `json:"line"`
 	Column                   int            `json:"column"`
 }
