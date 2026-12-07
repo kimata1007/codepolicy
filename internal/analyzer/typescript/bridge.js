@@ -917,7 +917,7 @@ function main() {
       if (ownerConfig(source.fileName, configRel) !== configRel) continue;
       const inspectModuleScope = (node) => {
         if (isFunctionNode(node)) return;
-        if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && !(ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "TransferService")) {
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
           const position = source.getLineAndCharacterOfPosition(node.getStart(source));
           callPartial = true;
           controlFlowPartial = true;
