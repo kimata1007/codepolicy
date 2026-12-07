@@ -11,6 +11,7 @@ violations := [finding |
 	owner.kind == "function"
 	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
 	function_id := object.get(object.get(owner.attributes, "go", {}), "declaration_id", "")
+	function_id != ""
 	some value_id
 	value := input.nodes[value_id]
 	value.kind == "language_specific.go_value"
@@ -36,6 +37,7 @@ typescript_monetary_operations := [finding |
 	edge.from == owner.id
 	edge.to == operation.id
 	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "type_resolution", "") == "exact"
 	(object.get(attributes, "left_type", "") == "number" or
 	 object.get(attributes, "right_type", "") == "number" or
 	 object.get(attributes, "result_type", "") == "number")
@@ -69,6 +71,7 @@ custom_numeric_operations := [finding |
 	owner.kind == "function"
 	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
 	function_id := object.get(object.get(owner.attributes, "go", {}), "declaration_id", "")
+	function_id != ""
 	some block_id
 	block := input.nodes[block_id]
 	block.kind == "language_specific.go_basic_block"
@@ -92,7 +95,9 @@ missing_type_information := [finding |
 	owner := input.nodes[owner_id]
 	owner.kind == "function"
 	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
-	go_type := object.get(object.get(owner.attributes, "go", {}), "type", "")
+	go_attributes := object.get(owner.attributes, "go", {})
+	count(go_attributes) > 0
+	go_type := object.get(go_attributes, "type", "")
 	(go_type == "" or contains(go_type, "invalid type"))
 	finding := {"message": "monetary value types cannot be established", "subject": owner.id, "reason": "the function's Go type information is unavailable or invalid", "evidence": owner.evidence_ids}
 ]
