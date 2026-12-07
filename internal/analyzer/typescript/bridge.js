@@ -469,6 +469,8 @@ function main() {
         if (/^(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)$/.test(name)) return { kind: "file.delete", module, symbol: name, ...resourceMetadata() };
       }
       if (["node:child_process", "child_process"].includes(module) && /^(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)$/.test(name)) return { kind: "process.exec", module, symbol: name };
+      if (baseModule === "pg" && name === "connect") return { kind: "database.connection.acquire", module, symbol: name };
+      if (baseModule === "pg" && name === "release") return { kind: "database.connection.release", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
         const sql = node.arguments && node.arguments.length ? literal(node.arguments[0]) : "";
         if (/^(begin|start transaction)\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
