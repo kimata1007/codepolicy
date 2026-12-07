@@ -738,6 +738,36 @@ function main() {
             dataFlowPartial = true;
           }
         }
+        if (ts.isBinaryExpression(node) && [
+          ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken,
+          ts.SyntaxKind.SlashToken, ts.SyntaxKind.PercentToken, ts.SyntaxKind.AsteriskAsteriskToken,
+        ].includes(node.operatorToken.kind)) {
+          const arithmeticType = (expression) => {
+            try {
+              const type = checker.getTypeAtLocation(expression);
+              const normalized = checker.getBaseTypeOfLiteralType(type);
+              if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return "unknown";
+              if (normalized.flags & ts.TypeFlags.NumberLike) return "number";
+              if (normalized.flags & ts.TypeFlags.BigIntLike) return "bigint";
+              return "non_numeric";
+            } catch (_) {
+              return "unknown";
+            }
+          };
+          const leftType = arithmeticType(node.left);
+          const rightType = arithmeticType(node.right);
+          const resultType = arithmeticType(node);
+          const position = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart(node.getSourceFile()));
+          const unresolved = [leftType, rightType, resultType].includes("unknown");
+          semanticOperations.push({
+            kind: "domain.monetary_arithmetic", caller: fn.id, target: "",
+            module: "", symbol: "", resolution: "exact",
+            operator: node.operatorToken.getText(), left_type: leftType, right_type: rightType,
+            result_type: resultType, type_resolution: unresolved ? "unknown" : "exact",
+            control_flow_block: controlBlockForNode(node), input_values: [],
+            file: fn.file, line: position.line + 1, column: position.character + 1,
+          });
+        }
         if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
           const sourceID = valueIDForExpression(node.right);
           const targetSymbol = ts.isIdentifier(node.left) ? unwrapSymbol(checker.getSymbolAtLocation(node.left)) : null;
