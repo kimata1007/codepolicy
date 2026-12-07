@@ -738,13 +738,11 @@ function main() {
             dataFlowPartial = true;
           }
         }
-        if (ts.isBinaryExpression(node) && [
-          ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken,
-          ts.SyntaxKind.SlashToken, ts.SyntaxKind.PercentToken, ts.SyntaxKind.AsteriskAsteriskToken,
-        ].includes(node.operatorToken.kind)) {
-          const arithmeticType = (expression) => {
+        const appendMonetaryArithmetic = (expression, operator, left, right) => {
+          const arithmeticType = (operand) => {
+            if (!operand) return "not_applicable";
             try {
-              const type = checker.getTypeAtLocation(expression);
+              const type = checker.getTypeAtLocation(operand);
               const normalized = checker.getBaseTypeOfLiteralType(type);
               if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return "unknown";
               if (normalized.flags & ts.TypeFlags.NumberLike) return "number";
@@ -754,19 +752,39 @@ function main() {
               return "unknown";
             }
           };
-          const leftType = arithmeticType(node.left);
-          const rightType = arithmeticType(node.right);
-          const resultType = arithmeticType(node);
-          const position = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart(node.getSourceFile()));
+          const leftType = arithmeticType(left);
+          const rightType = arithmeticType(right);
+          const resultType = arithmeticType(expression);
+          const position = expression.getSourceFile().getLineAndCharacterOfPosition(expression.getStart(expression.getSourceFile()));
           const unresolved = [leftType, rightType, resultType].includes("unknown");
           semanticOperations.push({
             kind: "domain.monetary_arithmetic", caller: fn.id, target: "",
             module: "", symbol: "", resolution: "exact",
-            operator: node.operatorToken.getText(), left_type: leftType, right_type: rightType,
+            operator, left_type: leftType, right_type: rightType,
             result_type: resultType, type_resolution: unresolved ? "unknown" : "exact",
-            control_flow_block: controlBlockForNode(node), input_values: [],
+            control_flow_block: controlBlockForNode(expression), input_values: [],
             file: fn.file, line: position.line + 1, column: position.character + 1,
           });
+        };
+        if (ts.isBinaryExpression(node) && [
+          ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken,
+          ts.SyntaxKind.SlashToken, ts.SyntaxKind.PercentToken, ts.SyntaxKind.AsteriskAsteriskToken,
+          ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken,
+          ts.SyntaxKind.AsteriskEqualsToken, ts.SyntaxKind.SlashEqualsToken,
+          ts.SyntaxKind.PercentEqualsToken, ts.SyntaxKind.AsteriskAsteriskEqualsToken,
+        ].includes(node.operatorToken.kind)) {
+          appendMonetaryArithmetic(node, node.operatorToken.getText(), node.left, node.right);
+        }
+        if (ts.isPrefixUnaryExpression(node) && [
+          ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken,
+          ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken,
+        ].includes(node.operator)) {
+          appendMonetaryArithmetic(node, node.operatorToken.getText(), node.operand, null);
+        }
+        if (ts.isPostfixUnaryExpression(node) && [
+          ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken,
+        ].includes(node.operator)) {
+          appendMonetaryArithmetic(node, node.operatorToken.getText(), node.operand, null);
         }
         if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
           const sourceID = valueIDForExpression(node.right);
