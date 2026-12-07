@@ -676,6 +676,33 @@ function main() {
       addControlEdge(entry, bodyEntry || exit, "entry");
 
       const returnID = returnValuesByFunction.get(fn.id);
+      const validationGuard = (callNode, signature) => {
+        let ifStatement = null;
+        for (let current = callNode.parent; current && current !== body; current = current.parent) {
+          if (ts.isIfStatement(current)) { ifStatement = current; break; }
+          if (ts.isFunctionNode && ts.isFunctionNode(current)) break;
+        }
+        if (!ifStatement) return { guard_resolution: "absent", guard_success_branch: "" };
+        let containsCall = false;
+        for (let current = callNode; current; current = current.parent) {
+          if (current === ifStatement.expression) { containsCall = true; break; }
+          if (current === ifStatement) break;
+        }
+        if (!containsCall) return { guard_resolution: "unknown", guard_success_branch: "" };
+        let condition = ifStatement.expression;
+        let negated = false;
+        while (condition && (ts.isParenthesizedExpression(condition) || ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken)) {
+          if (ts.isPrefixUnaryExpression(condition)) negated = !negated;
+          condition = ts.isParenthesizedExpression(condition) ? condition.expression : condition.operand;
+        }
+        if (condition !== callNode || !signature) return { guard_resolution: "unknown", guard_success_branch: "" };
+        try {
+          if (checker.typeToString(signature.getReturnType()) !== "boolean") return { guard_resolution: "unknown", guard_success_branch: "" };
+        } catch (_) {
+          return { guard_resolution: "unknown", guard_success_branch: "" };
+        }
+        return { guard_resolution: "exact", guard_success_branch: negated ? "false" : "true" };
+      };
       const appendDomainStateWrite = (expression, target) => {
         const property = ts.isPropertyAccessExpression(target);
         const element = ts.isElementAccessExpression(target);
@@ -736,7 +763,8 @@ function main() {
               if (awaitedType && checker.typeToString(awaitedType) === "void") resultStatus = "awaited_discarded_void";
             } catch (_) {}
           }
-          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          const guard = validationGuard(node, signature);
+          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
           {
@@ -882,6 +910,60 @@ function main() {
       else typeErrors++;
       const file = diagnostic.file && insideRoot(diagnostic.file.fileName) ? relative(diagnostic.file.fileName) : configRel;
       addDiagnostic(`${isSyntax ? "syntax" : "type"}_${diagnostic.code}`, isSyntax ? "syntax" : "types", file, diagnostic.file ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start || 0).line + 1 : 0);
+    }
+  }
+
+  const maxDominanceBlocks = 128;
+  for (const fn of controlFlowFunctions) {
+    const blocks = controlFlowBlocks.filter((block) => block.function === fn.id);
+    const blockIDs = blocks.map((block) => block.id);
+    if (blocks.length > maxDominanceBlocks) {
+      controlFlowPartial = true;
+      const declaration = functionNodes.find((item) => item.id === fn.id);
+      addDiagnostic("control_flow_dominance_limit_exceeded", "control_flow", fn.id.split(":")[0], declaration ? declaration.line : 0);
+      continue;
+    }
+    const blockSet = new Set(blockIDs);
+    const predecessors = new Map(blockIDs.map((id) => [id, []]));
+    for (const edge of controlFlowEdges) {
+      if (edge.kind !== "dominates" && blockSet.has(edge.to) && blockSet.has(edge.from)) predecessors.get(edge.to).push(edge.from);
+    }
+    const dominators = new Map();
+    for (const id of blockIDs) dominators.set(id, id === fn.entry_block ? new Set([id]) : new Set(blockIDs));
+    let changed = true;
+    let rounds = 0;
+    while (changed && rounds++ <= maxDominanceBlocks) {
+      changed = false;
+      for (const id of blockIDs) {
+        if (id === fn.entry_block) continue;
+        const preds = predecessors.get(id) || [];
+        let next;
+        if (preds.length === 0) next = new Set();
+        else {
+          next = new Set(dominators.get(preds[0]) || []);
+          for (const pred of preds.slice(1)) {
+            const predDominators = dominators.get(pred) || new Set();
+            for (const candidate of [...next]) if (!predDominators.has(candidate)) next.delete(candidate);
+          }
+        }
+        next.add(id);
+        const previous = dominators.get(id) || new Set();
+        if (next.size !== previous.size || [...next].some((candidate) => !previous.has(candidate))) {
+          dominators.set(id, next);
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      controlFlowPartial = true;
+      const declaration = functionNodes.find((item) => item.id === fn.id);
+      addDiagnostic("control_flow_dominance_convergence_limit", "control_flow", fn.id.split(":")[0], declaration ? declaration.line : 0);
+      continue;
+    }
+    for (const id of blockIDs) {
+      for (const dominator of dominators.get(id) || []) {
+        if (dominator !== id) controlFlowEdges.push({ from: dominator, to: id, kind: "dominates", condition: "" });
+      }
     }
   }
 
