@@ -771,7 +771,7 @@ function main() {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
             if (operation) {
-              const databaseOperation = /^(database\\.(read|write|query)|transaction\\.(begin|commit|rollback))$/.test(operation.kind);
+              const databaseOperation = /^(database\.(read|write|query)|transaction\.(begin|commit|rollback))$/.test(operation.kind);
               const receiverExpression = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression : null;
               let databaseHandle = "";
               let databaseHandleType = "";
