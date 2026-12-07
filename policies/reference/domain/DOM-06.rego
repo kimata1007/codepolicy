@@ -154,6 +154,7 @@ unobserved_order_effects := [finding |
 	writer.kind == "method"
 	object.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
 	function_id := object.get(object.get(writer.attributes, "go", {}), "declaration_id", "")
+	function_id != ""
 	not has_order_state_write(function_id)
 	finding := {"message": "order confirmation method has no directly analyzable order state write to protect", "subject": writer.id, "related": [], "reason": "this Go slice proves the check guards direct field writes; indirect effects require additional data-flow support"}
 ]
