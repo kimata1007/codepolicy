@@ -87,6 +87,7 @@ func TestDOM01FromTypeScriptSource(t *testing.T) {
 	tests := []struct{ name, source, want string }{
 		{name: "bigint monetary arithmetic passes", source: "export function calculate(amount: bigint): bigint { return amount + 1n; }", want: evaluator.StatusPass},
 		{name: "number monetary arithmetic fails", source: "export function calculate(amount: number): number { return amount * 1.1; }", want: evaluator.StatusFail},
+		{name: "unary number monetary arithmetic fails", source: "export function calculate(amount: number): number { return -amount; }", want: evaluator.StatusFail},
 		{name: "any monetary arithmetic is unknown", source: "export function calculate(amount: any): any { return amount * 2; }", want: evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
