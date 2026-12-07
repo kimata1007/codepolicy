@@ -771,7 +771,39 @@ function main() {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
             if (operation) {
-              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", control_flow_block: controlBlockForNode(node), input_values: (node.arguments || []).flatMap(directValueIDsForExpression), file: fn.file, line: position.line + 1, column: position.character + 1 });
+              const databaseOperation = /^(database\\.(read|write|query)|transaction\\.(begin|commit|rollback))$/.test(operation.kind);
+              const receiverExpression = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression : null;
+              let databaseHandle = "";
+              let databaseHandleType = "";
+              let databaseHandleResolution = "unknown";
+              let databaseHandleTypeResolution = "unknown";
+              if (databaseOperation && receiverExpression && ts.isIdentifier(receiverExpression)) {
+                const receiverSymbol = unwrapSymbol(checker.getSymbolAtLocation(receiverExpression));
+                databaseHandle = receiverSymbol ? (declarationIDsBySymbol.get(receiverSymbol) || "") : "";
+                if (databaseHandle) databaseHandleResolution = "exact";
+                try {
+                  const receiverType = checker.getTypeAtLocation(receiverExpression);
+                  if (!(receiverType.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) {
+                    databaseHandleType = checker.typeToString(receiverType);
+                    databaseHandleTypeResolution = "exact";
+                  }
+                } catch (_) {}
+              }
+              semanticOperations.push({
+                ...operation,
+                caller: fn.id,
+                target: target.target,
+                resolution: "exact",
+                control_flow_block: controlBlockForNode(node),
+                input_values: (node.arguments || []).flatMap(directValueIDsForExpression),
+                database_handle: databaseHandle,
+                database_handle_resolution: databaseHandleResolution,
+                database_handle_type: databaseHandleType,
+                database_handle_type_resolution: databaseHandleTypeResolution,
+                file: fn.file,
+                line: position.line + 1,
+                column: position.character + 1,
+              });
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);
@@ -963,6 +995,17 @@ function main() {
     for (const id of blockIDs) {
       for (const dominator of dominators.get(id) || []) {
         if (dominator !== id) controlFlowEdges.push({ from: dominator, to: id, kind: "dominates", condition: "" });
+      }
+    }
+  }
+
+  const blockDominates = (from, to) => from === to || controlFlowEdges.some((edge) => edge.kind === "dominates" && edge.from === from && edge.to === to);
+  for (const fn of controlFlowFunctions) {
+    const beginOperations = semanticOperations.filter((operation) => operation.caller === fn.id && operation.kind === "transaction.begin" && operation.database_handle_resolution === "exact");
+    const outcomes = semanticOperations.filter((operation) => operation.caller === fn.id && (operation.kind === "transaction.commit" || operation.kind === "transaction.rollback") && operation.database_handle_resolution === "exact");
+    for (const begin of beginOperations) {
+      if (outcomes.some((outcome) => outcome.database_handle === begin.database_handle && blockDominates(outcome.control_flow_block, fn.exit_block))) {
+        begin.outcome_attempt_guarantee = "all_success_paths";
       }
     }
   }
