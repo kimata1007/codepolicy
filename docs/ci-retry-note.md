@@ -1,0 +1,1 @@
+This change triggers a fresh CI run for the existing DOM-06 policy and TypeScript test implementation after GitHub cancelled the previous macOS arm64 jobs.
