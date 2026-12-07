@@ -645,3 +645,54 @@ func TestDATA04FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDATA05FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "DATA-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-05 policy is missing")
+	}
+	tests := []struct {
+		name, body, want string
+	}{
+		{"sensitive input is not stored", "export async function store(data: Uint8Array): Promise<void> { void data; }", evaluator.StatusPass},
+		{"sensitive input is written directly", "export async function store(data: Uint8Array): Promise<void> { await writeFile(\"data.bin\", data); }", evaluator.StatusFail},
+		{"aliased storage value is unknown", "export async function store(data: Uint8Array): Promise<void> { const alias = data; await writeFile(\"data.bin\", alias); }", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			writeReferenceSource(t, root, "node_modules/fs/promises/index.d.ts", "export function writeFile(path: string, data: string | Uint8Array): Promise<void>;\n")
+			writeReferenceSource(t, root, "src/storage.ts", "import { writeFile } from \"fs/promises\";\n"+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "store", "path": "src/storage.ts"},
+				"values":   map[string]string{"sensitive_storage_input": "true"},
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DATA-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
