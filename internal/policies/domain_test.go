@@ -425,6 +425,59 @@ func TestDOM05FromGoSource(t *testing.T) {
 	}
 }
 
+func TestDOM05FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-05 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-05: %v", err)
+	}
+	tests := []struct{ name, source, want string }{
+		{name: "same connection transaction covers transfer write", source: `import { Pool } from "pg";
+export class TransferService { async transfer(pool: Pool): Promise<void> { const client=await pool.connect(); await client.query("BEGIN"); await client.query("UPDATE accounts SET balance = balance - 1"); await client.query("COMMIT"); client.release(); } }`, want: evaluator.StatusPass},
+		{name: "direct pool write fails transfer transaction requirement", source: `import { Pool } from "pg";
+export class TransferService { async transfer(pool: Pool): Promise<void> { await pool.query("UPDATE accounts SET balance = balance - 1"); } }`, want: evaluator.StatusFail},
+		{name: "write before transaction begin is unknown", source: `import { Pool } from "pg";
+export class TransferService { async transfer(pool: Pool): Promise<void> { const client=await pool.connect(); await client.query("UPDATE accounts SET balance = balance - 1"); await client.query("BEGIN"); await client.query("COMMIT"); } }`, want: evaluator.StatusUnknown},
+		{name: "caller supplied transaction connection is unknown", source: `import { PoolClient } from "pg";
+export class TransferService { async transfer(client: PoolClient): Promise<void> { await client.query("UPDATE accounts SET balance = balance - 1"); } }`, want: evaluator.StatusUnknown},
+	}
+	moduleDecl := `declare module "pg" { export interface PoolClient { query(sql:string):Promise<unknown>; release():void; } export class Pool { query(sql:string):Promise<unknown>; connect():Promise<PoolClient>; } }`
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", moduleDecl)
+			writeReferenceSource(t, root, "src/transfer.ts", test.source)
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "method", "name": "transfer", "path": "src/transfer.ts"}, "values": map[string]string{"transfer_operation": "true"}}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func TestDOM06FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
@@ -819,3 +872,4 @@ func TestDOM04FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
