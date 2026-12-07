@@ -1097,6 +1097,82 @@ func TestHandlerArchitecturePoliciesFromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDependencyArchitecturePoliciesFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	policies := make(map[string]manifest.Policy, len(loaded))
+	for _, policy := range loaded {
+		policies[policy.Manifest.ID] = policy
+	}
+	type sourceFile struct{ path, content string }
+	type testCase struct {
+		id, name string
+		files    []sourceFile
+		classify []map[string]any
+		want     string
+	}
+	fileClass := func(path string, values map[string]string) map[string]any {
+		return map[string]any{"selector": map[string]string{"kind": "file", "path": path}, "values": values}
+	}
+	tests := []testCase{
+		{"ARCH-07", "internal import within package passes", []sourceFile{
+			{"src/packageA/consumer.ts", "import { secret } from './internal/secret'; export const value = secret;"},
+			{"src/packageA/internal/secret.ts", "export const secret = 'ok';"},
+		}, nil, evaluator.StatusPass},
+		{"ARCH-07", "cross-package internal import fails", []sourceFile{
+			{"src/packageB/consumer.ts", "import { secret } from '../packageA/internal/secret'; export const value = secret;"},
+			{"src/packageA/internal/secret.ts", "export const secret = 'ok';"},
+		}, nil, evaluator.StatusFail},
+		{"ARCH-07", "unresolved internal import is unknown", []sourceFile{
+			{"src/packageB/consumer.ts", "import { secret } from '../packageA/internal/missing'; export const value = secret;"},
+		}, nil, evaluator.StatusUnknown},
+		{"ARCH-09", "permitted dependency passes", []sourceFile{
+			{"src/app.ts", "import { run } from './legacy'; export function handle(): void { run(); }"},
+			{"src/legacy.ts", "export function run(): void {}"},
+		}, nil, evaluator.StatusPass},
+		{"ARCH-09", "forbidden dependency fails", []sourceFile{
+			{"src/app.ts", "import { run } from './legacy'; export function handle(): void { run(); }"},
+			{"src/legacy.ts", "export function run(): void {}"},
+		}, []map[string]any{fileClass("src/legacy.ts", map[string]string{"policy": "forbidden"})}, evaluator.StatusFail},
+		{"ARCH-09", "unresolved forbidden dependency is unknown", []sourceFile{
+			{"src/app.ts", "import { run } from './internal/missing'; export function handle(): void { run(); }"},
+		}, []map[string]any{{
+			"selector": map[string]string{"kind": "package", "name": "external:./internal/missing"},
+			"values":   map[string]string{"policy": "forbidden"},
+		}}, evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.id+"/"+test.name, func(t *testing.T) {
+			policy, ok := policies[test.id]
+			if !ok {
+				t.Fatalf("policy %s is missing", test.id)
+			}
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"ESNext\",\"moduleResolution\":\"bundler\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			for _, file := range test.files {
+				writeReferenceSource(t, root, file.path, file.content)
+			}
+			result := evaluateArchitectureSource(t, policy, root, test.classify)
+			if result.Status != test.want {
+				t.Fatalf("%s from TypeScript source = %s, want %s; result: %#v", test.id, result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
 	args := []string{"analyze"}
