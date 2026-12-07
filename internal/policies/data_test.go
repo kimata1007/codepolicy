@@ -646,7 +646,6 @@ func TestDATA04FromTypeScriptSource(t *testing.T) {
 	}
 }
 
-
 func TestDATA05FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
