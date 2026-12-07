@@ -636,8 +636,6 @@ export = express;
 			writeReferenceSource(t, root, "src/contacts.ts", `import express = require("express");
 function mask(value: string): string { return value.trim(); }
 `+test.body+`
-const app = express();
-app.get("/contact", (response) => handle(response, "classified"));
 `)
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "handle", "path": "src/contacts.ts"},
