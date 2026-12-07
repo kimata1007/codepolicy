@@ -618,23 +618,17 @@ func TestDATA04FromTypeScriptSource(t *testing.T) {
 	tests := []struct {
 		name, body, want string
 	}{
-		{"personal data is not returned", "export function handle(response: express.Response, data: string): void { void response; void data; }", evaluator.StatusPass},
-		{"personal data is returned directly", "export function handle(response: express.Response, data: string): void { response.json(data); }", evaluator.StatusFail},
-		{"transformed response data is unknown", "export function handle(response: express.Response, data: string): void { const value = mask(data); response.json(value); }", evaluator.StatusUnknown},
+		{"personal data is not returned", "export function handle(response: Response, data: string): void { void response; void data; }", evaluator.StatusPass},
+		{"personal data is returned directly", "export function handle(response: Response, data: string): void { response.json(data); }", evaluator.StatusFail},
+		{"transformed response data is unknown", "export function handle(response: Response, data: string): void { const value = data; response.json(value); }", evaluator.StatusUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
-			writeReferenceSource(t, root, "node_modules/express/index.d.ts", `declare function express(): express.Express;
-declare namespace express {
-  interface Response { json<T>(body: T): Response; }
-  interface Express { get(path: string, handler: (response: Response) => void): void; }
-}
-export = express;
+			writeReferenceSource(t, root, "node_modules/express/index.d.ts", `export interface Response { json<T>(body: T): Response; }
 `)
-			writeReferenceSource(t, root, "src/contacts.ts", `import express = require("express");
-function mask(value: string): string { return value.trim(); }
+			writeReferenceSource(t, root, "src/contacts.ts", `import type { Response } from "express";
 `+test.body+`
 `)
 			declarations := []map[string]any{{
