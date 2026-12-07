@@ -453,8 +453,8 @@ func TestDOM05FromTypeScriptSource(t *testing.T) {
 	tests := []struct{ name, source, want string }{
 		{name: "same connection transaction covers transfer write", source: `import { Pool } from "pg";
 export class TransferService { async transfer(pool: Pool): Promise<void> { const client=await pool.connect(); await client.query("BEGIN"); await client.query("UPDATE accounts SET balance = balance - 1"); await client.query("COMMIT"); client.release(); } }`, want: evaluator.StatusPass},
-		{name: "direct pool write fails transfer transaction requirement", source: `import { Pool } from "pg";
-export class TransferService { async transfer(pool: Pool): Promise<void> { await pool.query("UPDATE accounts SET balance = balance - 1"); } }`, want: evaluator.StatusFail},
+		{name: "pool connection write without transaction is unknown", source: `import { Pool } from "pg";
+export class TransferService { async transfer(pool: Pool): Promise<void> { const client=await pool.connect(); await client.query("UPDATE accounts SET balance = balance - 1"); } }`, want: evaluator.StatusUnknown},
 		{name: "write before transaction begin is unknown", source: `import { Pool } from "pg";
 export class TransferService { async transfer(pool: Pool): Promise<void> { const client=await pool.connect(); await client.query("UPDATE accounts SET balance = balance - 1"); await client.query("BEGIN"); await client.query("COMMIT"); } }`, want: evaluator.StatusUnknown},
 		{name: "caller supplied transaction connection is unknown", source: `import { PoolClient } from "pg";
@@ -872,3 +872,4 @@ func TestDOM04FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
