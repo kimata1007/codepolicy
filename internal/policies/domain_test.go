@@ -662,7 +662,6 @@ func TestDOM09FromGoSource(t *testing.T) {
 	}
 }
 
-
 func TestDOM03FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
@@ -692,29 +691,29 @@ func TestDOM03FromTypeScriptSource(t *testing.T) {
 		name, source, want string
 	}{
 		{
-			name: "successful boolean validation dominates state update",
+			name:   "successful boolean validation dominates state update",
 			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number): boolean { if (!this.validateBalance(value)) return false; this.balance = value; return true; } }",
-			want: evaluator.StatusPass,
+			want:   evaluator.StatusPass,
 		},
 		{
-			name: "state update without validation fails",
+			name:   "state update without validation fails",
 			source: "export class Account { private balance = 0; setBalance(value: number): boolean { this.balance = value; return true; } }",
-			want: evaluator.StatusFail,
+			want:   evaluator.StatusFail,
 		},
 		{
-			name: "validation call without recognized guard is unknown",
+			name:   "validation call without recognized guard is unknown",
 			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number): boolean { this.validateBalance(value); this.balance = value; return true; } }",
-			want: evaluator.StatusUnknown,
+			want:   evaluator.StatusUnknown,
 		},
 		{
-			name: "direct boolean success branch dominates state update",
+			name:   "direct boolean success branch dominates state update",
 			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number): boolean { if (this.validateBalance(value)) { this.balance = value; return true; } return false; } }",
-			want: evaluator.StatusPass,
+			want:   evaluator.StatusPass,
 		},
 		{
-			name: "validation in unrelated branch does not dominate state update",
+			name:   "validation in unrelated branch does not dominate state update",
 			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number, enforce: boolean): boolean { if (enforce && this.validateBalance(value)) return true; this.balance = value; return true; } }",
-			want: evaluator.StatusUnknown,
+			want:   evaluator.StatusUnknown,
 		},
 	}
 	for _, test := range tests {
