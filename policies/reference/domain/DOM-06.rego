@@ -7,7 +7,39 @@ result := {"violations": violations, "unknowns": unknowns}
 
 successful_branch_pairs := {["error_nil", "branch.true"], ["error_non_nil", "branch.false"]}
 
-violations := array.concat(missing_inventory_check, unguarded_inventory_check)
+violations := array.concat(array.concat(missing_inventory_check, unguarded_inventory_check), typescript_inventory_violations)
+
+typescript_inventory_violations := array.concat(typescript_missing_inventory_check, typescript_inventory_not_dominating)
+
+typescript_missing_inventory_check := [finding |
+\tsome operation_id
+\toperation := input.nodes[operation_id]
+\toperation.kind == "operation"
+\tattributes := object.get(operation.attributes, "codepolicy", {})
+\tobject.get(attributes, "operation", "") == "domain.state_write"
+\twriter := typescript_inventory_writer_for(operation)
+\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+\tmethods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
+\tmethods != ""
+\tnot typescript_inventory_call_exists(writer.id, methods)
+\tfinding := {"message": "order state is changed without calling a designated inventory check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
+]
+
+typescript_inventory_not_dominating := [finding |
+\tsome operation_id
+\toperation := input.nodes[operation_id]
+\toperation.kind == "operation"
+\tattributes := object.get(operation.attributes, "codepolicy", {})
+\tobject.get(attributes, "operation", "") == "domain.state_write"
+\twriter := typescript_inventory_writer_for(operation)
+\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+\tmethods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
+\tmethods != ""
+\ttypescript_inventory_call_exists(writer.id, methods)
+\ttypescript_inventory_guard_exists(writer.id, methods)
+\tnot typescript_inventory_success_dominates(writer.id, methods, operation)
+\tfinding := {"message": "order confirmation is reachable without a successful inventory check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
+]
 
 missing_inventory_check := [finding |
 	some edge in input.edges
@@ -43,7 +75,36 @@ unguarded_inventory_check := [finding |
 	finding := {"message": "order confirmation is reachable without a successful inventory check", "subject": field.id, "related": [writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unknowns := array.concat(missing_inventory_check_configuration, array.concat(unrecognized_inventory_guard, array.concat(missing_store_operation, unobserved_order_effects)))
+unknowns := array.concat(array.concat(missing_inventory_check_configuration, array.concat(unrecognized_inventory_guard, array.concat(missing_store_operation, unobserved_order_effects))), typescript_inventory_unknowns)
+
+typescript_inventory_unknowns := array.concat(typescript_missing_inventory_configuration, typescript_unrecognized_inventory_guard)
+
+typescript_missing_inventory_configuration := [finding |
+\tsome operation_id
+\toperation := input.nodes[operation_id]
+\toperation.kind == "operation"
+\tattributes := object.get(operation.attributes, "codepolicy", {})
+\tobject.get(attributes, "operation", "") == "domain.state_write"
+\twriter := typescript_inventory_writer_for(operation)
+\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+\tobject.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "") == ""
+\tfinding := {"message": "order confirmation inventory check methods are not configured", "subject": operation.id, "related": [writer.id], "reason": "declare inventory_check_methods on the classified order confirmation method", "evidence": operation.evidence_ids}
+]
+
+typescript_unrecognized_inventory_guard := [finding |
+\tsome operation_id
+\toperation := input.nodes[operation_id]
+\toperation.kind == "operation"
+\tattributes := object.get(operation.attributes, "codepolicy", {})
+\tobject.get(attributes, "operation", "") == "domain.state_write"
+\twriter := typescript_inventory_writer_for(operation)
+\tobject.get(object.get(writer.attributes, "codepolicy", {}), "order_confirmation", "") == "true"
+\tmethods := object.get(object.get(writer.attributes, "codepolicy", {}), "inventory_check_methods", "")
+\tmethods != ""
+\ttypescript_inventory_call_exists(writer.id, methods)
+\tnot typescript_inventory_guard_exists(writer.id, methods)
+\tfinding := {"message": "inventory check has no recognized successful boolean guard", "subject": operation.id, "related": [writer.id], "reason": "the TypeScript slice recognizes a direct boolean inventory check in an if condition", "evidence": operation.evidence_ids}
+]
 
 missing_inventory_check_configuration := [finding |
 	some edge in input.edges
@@ -202,4 +263,72 @@ writer_exists(function_id) if {
 approved_method(methods, name) if {
 	names := split(methods, ",")
 	names[_] == name
+}
+
+
+typescript_inventory_writer_for(operation) := writer if {
+	some edge in input.edges
+	edge.kind == "contains"
+	edge.to == operation.id
+	writer := input.nodes[edge.from]
+	writer.kind == "method"
+	object.get(object.get(operation.attributes, "typescript", {}), "caller", "") == object.get(object.get(writer.attributes, "typescript", {}), "declaration_id", "")
+}
+
+typescript_inventory_call_exists(writer_id, methods) if {
+	some call in input.edges
+	call.kind == "calls"
+	call.from == writer_id
+	object.get(object.get(call.attributes, "typescript", {}), "resolution", "") == "exact"
+	target := input.nodes[call.to]
+	target.kind == "method"
+	approved_method(methods, target.name)
+}
+
+typescript_inventory_guard_exists(writer_id, methods) if {
+	some call in input.edges
+	call.kind == "calls"
+	call.from == writer_id
+	object.get(object.get(call.attributes, "typescript", {}), "resolution", "") == "exact"
+	target := input.nodes[call.to]
+	target.kind == "method"
+	approved_method(methods, target.name)
+	object.get(object.get(call.attributes, "typescript", {}), "guard_resolution", "") == "exact"
+	object.get(object.get(call.attributes, "typescript", {}), "guard_success_branch", "") != ""
+	object.get(object.get(call.attributes, "typescript", {}), "control_flow_block", "") != ""
+}
+
+typescript_inventory_success_dominates(writer_id, methods, operation) if {
+	some call in input.edges
+	call.kind == "calls"
+	call.from == writer_id
+	object.get(object.get(call.attributes, "typescript", {}), "resolution", "") == "exact"
+	target := input.nodes[call.to]
+	target.kind == "method"
+	approved_method(methods, target.name)
+	object.get(object.get(call.attributes, "typescript", {}), "guard_resolution", "") == "exact"
+	call_block_id := object.get(object.get(call.attributes, "typescript", {}), "control_flow_block", "")
+	success_branch := object.get(object.get(call.attributes, "typescript", {}), "guard_success_branch", "")
+	some branch_id
+	branch := input.nodes[branch_id]
+	object.get(object.get(branch.attributes, "typescript", {}), "block_id", "") == call_block_id
+	object.get(object.get(branch.attributes, "typescript", {}), "control_flow_kind", "") == "branch"
+	some success_edge in input.edges
+	success_edge.kind == "flows_to"
+	success_edge.from == branch.id
+	object.get(object.get(success_edge.attributes, "typescript", {}), "control_flow_condition", "") == success_branch
+	write_block_id := object.get(object.get(operation.attributes, "codepolicy", {}), "control_flow_block", "")
+	some write_block_id_node
+	write_block := input.nodes[write_block_id_node]
+	object.get(object.get(write_block.attributes, "typescript", {}), "block_id", "") == write_block_id
+	typescript_inventory_block_dominates(success_edge.to, write_block.id)
+}
+
+typescript_inventory_block_dominates(block_id, block_id)
+
+typescript_inventory_block_dominates(from, to) if {
+	some dominance in input.edges
+	dominance.kind == "control_flow_dominates"
+	dominance.from == from
+	dominance.to == to
 }
