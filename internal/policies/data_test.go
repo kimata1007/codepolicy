@@ -808,3 +808,60 @@ func TestDATA07FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDATA08FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "DATA-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-08 policy is missing")
+	}
+	tests := []struct {
+		name, body, service, want string
+	}{
+		{"personal data function without a request passes", `export function send(email: string): void { void email; }`, "true", evaluator.StatusPass},
+		{"personal data sent to analytics service fails", `export async function send(email: string): Promise<void> { await fetch(email); }`, "true", evaluator.StatusFail},
+		{"request without service classification is unknown", `export async function send(email: string): Promise<void> { await fetch(email); }`, "", evaluator.StatusUnknown},
+		{"indirect personal data flow to analytics service is unknown", `export async function send(email: string): Promise<void> { const value = email; await fetch(value); }`, "true", evaluator.StatusUnknown},
+		{"known non-analytics request passes", `export async function send(email: string): Promise<void> { await fetch("https://service.example.test"); }`, "false", evaluator.StatusPass},
+		{"unresolved call in analytics function is unknown", `export function send(email: string): void { analyticsSend(email); }`, "true", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/analytics.ts", test.body+"\n")
+			values := map[string]string{"personal_data_input": "true"}
+			if test.service != "" {
+				values["analytics_service"] = test.service
+			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "send", "path": "src/analytics.ts"},
+				"values": values,
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DATA-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
