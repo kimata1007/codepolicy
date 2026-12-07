@@ -1167,7 +1167,7 @@
     },
     {
       "id": "DATA-08",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
           "pass": "verified",
@@ -1176,10 +1176,10 @@
           "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       },
       "branch": "codex/i19-data08-analytics",
