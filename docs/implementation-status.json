@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-data05-sensitive-storage",
-      "pull_request": 172,
+      "branch": "codex/i19-data06-allowed-access",
+      "pull_request": 173,
       "stacked_pull_requests": [
         99,
         100,
@@ -252,7 +252,8 @@
         169,
         170,
         171,
-        172
+        172,
+        173
       ]
     },
     {
@@ -1124,7 +1125,7 @@
     },
     {
       "id": "DATA-06",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -1138,7 +1139,9 @@
           "unknown": "not_run",
           "evidence": "not_run"
         }
-      }
+      },
+      "branch": "codex/i19-data06-allowed-access",
+      "pull_request": 173
     },
     {
       "id": "DATA-07",
