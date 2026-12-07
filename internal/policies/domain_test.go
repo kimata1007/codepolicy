@@ -101,6 +101,16 @@ func TestDOM01FromTypeScriptSource(t *testing.T) {
 			system := analyzeSecuritySource(t, root, declarations)
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
+				for _, node := range system.Nodes {
+					if node.Kind == "function" || node.Kind == "operation" {
+						t.Logf("DOM-01 model node: kind=%s name=%s attributes=%#v", node.Kind, node.Name, node.Attributes)
+					}
+				}
+				for _, edge := range system.Edges {
+					if edge.Kind == "contains" {
+						t.Logf("DOM-01 contains edge: %#v", edge)
+					}
+				}
 				t.Fatalf("DOM-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 			assertSecurityResultEvidence(t, result)
