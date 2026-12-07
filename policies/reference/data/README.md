@@ -11,7 +11,7 @@
 | DATA-07 | Classified sensitive data written to a recognized cache is FAIL; uncertain or unresolved cache writes are UNKNOWN. |
 | DATA-08 | Personal data sent to a classified analytics service is FAIL; unknown service identity or unproven transmission is UNKNOWN. |
 
-DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. The initial Go implementation recognizes standard log operations and `log/slog` calls represented as `log.write` facts. It does not inspect data schemas, aliases, transformations, or values hidden inside formatted strings. These cases remain UNKNOWN when a logging operation is present.
+DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. Go support recognizes standard log operations and `log/slog` calls; TypeScript support recognizes `console.log`. A direct function-parameter value passed to a log operation is FAIL. Aliases, transformations, and values hidden inside formatted strings remain UNKNOWN when a logging operation is present.
 
 DATA-02 classifies functions receiving passwords or tokens with `credential_input: "true"`. It uses the same conservative Go `log.write` and direct-parameter flow model as DATA-01. The analyzer does not inspect secret formats or indirect transformations.
 
