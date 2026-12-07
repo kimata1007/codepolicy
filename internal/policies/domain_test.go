@@ -661,3 +661,81 @@ func TestDOM09FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+
+func TestDOM03FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-03 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-03: %v", err)
+	}
+	tests := []struct {
+		name, source, want string
+	}{
+		{
+			name: "successful boolean validation dominates state update",
+			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number): boolean { if (!this.validateBalance(value)) return false; this.balance = value; return true; } }",
+			want: evaluator.StatusPass,
+		},
+		{
+			name: "state update without validation fails",
+			source: "export class Account { private balance = 0; setBalance(value: number): boolean { this.balance = value; return true; } }",
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "validation call without recognized guard is unknown",
+			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number): boolean { this.validateBalance(value); this.balance = value; return true; } }",
+			want: evaluator.StatusUnknown,
+		},
+		{
+			name: "direct boolean success branch dominates state update",
+			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number): boolean { if (this.validateBalance(value)) { this.balance = value; return true; } return false; } }",
+			want: evaluator.StatusPass,
+		},
+		{
+			name: "validation in unrelated branch does not dominate state update",
+			source: "export class Account { private balance = 0; private validateBalance(value: number): boolean { return value >= 0; } setBalance(value: number, enforce: boolean): boolean { if (enforce && this.validateBalance(value)) return true; this.balance = value; return true; } }",
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/account.ts", test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "type", "name": "Account", "path": "src/account.ts"},
+				"values": map[string]string{
+					"domain_state_type":               "true",
+					"domain_state_change_methods":     "setBalance",
+					"domain_state_validation_methods": "validateBalance",
+				},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
