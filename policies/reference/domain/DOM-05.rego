@@ -38,7 +38,7 @@ typescript_direct_pool_writes := [finding |
 	write_module == "pg"
 	write_attributes := object.get(write.attributes, "codepolicy", {})
 	object.get(write_attributes, "database_handle_type_resolution", "") == "exact"
-	contains(object.get(write_attributes, "database_handle_type", ""), "Pool")
+	object.get(write_attributes, "database_handle_type", "") == "Pool"
 	not typescript_successful_transaction_for(write, transfer.id)
 	finding := {"message": "money transfer writes through a TypeScript connection pool without a proven transaction", "subject": write.subject, "related": [transfer.id], "evidence": write.evidence_ids}
 ]
@@ -165,5 +165,5 @@ successful_transaction_for(write, transfer_id) if {
 
 typescript_resolved_pool_write(attributes) if {
 	object.get(attributes, "database_handle_type_resolution", "") == "exact"
-	contains(object.get(attributes, "database_handle_type", ""), "Pool")
+	object.get(attributes, "database_handle_type", "") == "Pool"
 }
