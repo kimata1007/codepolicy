@@ -219,7 +219,37 @@
     },
     {
       "id": "I19",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i19-data01-personal-data-logs",
+      "pull_request": 168,
+      "stacked_pull_requests": [
+        99,
+        100,
+        145,
+        146,
+        147,
+        148,
+        149,
+        150,
+        151,
+        152,
+        153,
+        154,
+        155,
+        156,
+        157,
+        158,
+        159,
+        160,
+        161,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        168
+      ]
     },
     {
       "id": "I27",
@@ -992,19 +1022,19 @@
     },
     {
       "id": "DATA-01",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       }
     },
