@@ -4,7 +4,7 @@
 | --- | --- |
 | DOM-01 | Floating-point values in classified monetary calculations are FAIL; unsupported custom numeric representations are UNKNOWN. |
 
-DOM-01 classifies each monetary calculation function with `monetary_calculation: "true"`. The Go slice recognizes `float32` and `float64` values in the function's SSA model. Arithmetic over a custom named numeric type is UNKNOWN because the shared System Model does not expose the underlying representation. The TypeScript slice extracts `+`, `-`, `*`, `/`, `%`, and `**` expressions with compiler-resolved operand and result types: `number` arithmetic is FAIL, `bigint` arithmetic is allowed, and `any`/`unknown` type information is UNKNOWN. It does not infer monetary meaning from variable names or schemas.
+DOM-01 classifies each monetary calculation function with `monetary_calculation: "true"`. The Go slice recognizes `float32` and `float64` values in the function's SSA model. Arithmetic over a custom named numeric type is UNKNOWN because the shared System Model does not expose the underlying representation. The TypeScript slice extracts binary arithmetic and compound assignments (`+`, `-`, `*`, `/`, `%`, `**`) plus unary `+`, `-`, `++`, and `--` with compiler-resolved operand and result types: `number` arithmetic is FAIL, `bigint` arithmetic is allowed, and `any`/`unknown` type information is UNKNOWN. It does not infer monetary meaning from variable names or schemas.
 
 | DOM-02 | State field writes on classified types must occur inside the configured method set. Missing method configuration or unresolved writer identity is UNKNOWN. |
 
