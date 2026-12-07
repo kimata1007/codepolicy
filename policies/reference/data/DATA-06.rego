@@ -16,10 +16,7 @@ violations := [finding |
 	owner_edge.to == operation.id
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "sensitive_data_access", "") == "true"
-	some package_edge in input.edges
-	package_edge.kind == "contains"
-	package_edge.to == owner.id
-	component_package := input.nodes[package_edge.from]
+	package_for_owner(owner, component_package)
 	object.get(object.get(component_package.attributes, "codepolicy", {}), "component", "") != ""
 	object.get(object.get(component_package.attributes, "codepolicy", {}), "sensitive_data_access_allowed", "false") != "true"
 	finding := {"message": "sensitive data access occurs outside an allowed component", "subject": operation.id, "related": [owner.id, component_package.id], "evidence": fact.evidence_ids}
@@ -47,9 +44,27 @@ unproven_component_access(_, owner) if {
 }
 
 has_classified_component(owner) if {
+	package_for_owner(owner, component_package)
+	object.get(object.get(component_package.attributes, "codepolicy", {}), "component", "") != ""
+}
+
+package_for_owner(owner, component_package) if {
 	some package_edge in input.edges
 	package_edge.kind == "contains"
 	package_edge.to == owner.id
 	component_package := input.nodes[package_edge.from]
-	object.get(object.get(component_package.attributes, "codepolicy", {}), "component", "") != ""
+	component_package.kind == "package"
+}
+
+package_for_owner(owner, component_package) if {
+	some file_edge in input.edges
+	file_edge.kind == "contains"
+	file_edge.to == owner.id
+	file := input.nodes[file_edge.from]
+	file.kind == "file"
+	some package_edge in input.edges
+	package_edge.kind == "contains"
+	package_edge.to == file.id
+	component_package := input.nodes[package_edge.from]
+	component_package.kind == "package"
 }
