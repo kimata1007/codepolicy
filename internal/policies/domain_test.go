@@ -756,6 +756,57 @@ func TestDOM08FromGoSource(t *testing.T) {
 	}
 }
 
+func TestDOM08FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-08 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-08: %v", err)
+	}
+	tests := []struct{ name, source, auditMethods, want string }{
+		{name: "successful boolean audit dominates critical operation", source: `export class Payment { private captured=false; private audit():boolean { return true; } capturePayment():boolean { if (!this.audit()) return false; this.captured=true; return true; } }`, auditMethods: "audit", want: evaluator.StatusPass},
+		{name: "critical operation without audit fails", source: `export class Payment { private captured=false; capturePayment():boolean { this.captured=true; return true; } }`, auditMethods: "audit", want: evaluator.StatusFail},
+		{name: "audit call without a guard is unknown", source: `export class Payment { private captured=false; private audit():boolean { return true; } capturePayment():boolean { this.audit(); this.captured=true; return true; } }`, auditMethods: "audit", want: evaluator.StatusUnknown},
+		{name: "missing audit configuration is unknown", source: `export class Payment { private captured=false; capturePayment():boolean { this.captured=true; return true; } }`, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/payment.ts", test.source+"\n")
+			values := map[string]string{"critical_business_operation": "true"}
+			if test.auditMethods != "" {
+				values["audit_methods"] = test.auditMethods
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "method", "name": "capturePayment", "path": "src/payment.ts"}, "values": values}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func TestDOM09FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
