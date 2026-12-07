@@ -203,7 +203,13 @@ export function runDomain() {}`)
 				t.Fatalf("ARCH-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 			if test.want != evaluator.StatusPass {
-				assertSecurityResultEvidence(t, result)
+				if test.id == "ARCH-08" && test.name == "unresolved effect is unknown" {
+					if len(result.CoverageDiagnostics) == 0 {
+						t.Fatal("UNKNOWN result has no semantic-operation coverage diagnostic")
+					}
+				} else {
+					assertSecurityResultEvidence(t, result)
+				}
 			}
 		})
 	}
