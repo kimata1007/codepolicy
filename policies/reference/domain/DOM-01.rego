@@ -5,7 +5,7 @@ import future.keywords.or
 
 result := {"violations": violations, "unknowns": unknowns}
 
-violations := [finding |
+go_violations := [finding |
 	some owner_id
 	owner := input.nodes[owner_id]
 	owner.kind == "function"
@@ -20,6 +20,8 @@ violations := [finding |
 	contains(value_type, "float32") or contains(value_type, "float64")
 	finding := {"message": "monetary calculation uses a floating-point value", "subject": value.id, "related": [owner.id], "evidence": value.evidence_ids}
 ]
+
+violations := array.concat(go_violations, typescript_monetary_operations)
 
 unknowns := array.concat(array.concat(custom_numeric_operations, missing_type_information), typescript_unknown_operations)
 
