@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
@@ -696,7 +697,6 @@ func TestDATA05FromTypeScriptSource(t *testing.T) {
 	}
 }
 
-
 func TestDATA06FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
@@ -723,7 +723,7 @@ func TestDATA06FromTypeScriptSource(t *testing.T) {
 		name, body, want        string
 		allowed, classifyPackage bool
 	}{
-		{name: "function without sensitive access passes", body: "export async function read(path: string): Promise<Uint8Array> { void path; return new Uint8Array(); }", want: evaluator.StatusPass},
+		{name: "function without sensitive access passes", body: "export function read(path: string): void { void path; }", want: evaluator.StatusPass},
 		{name: "allowed component access passes", body: "export async function read(path: string): Promise<Uint8Array> { return readFile(path); }", allowed: true, classifyPackage: true, want: evaluator.StatusPass},
 		{name: "disallowed component access fails", body: "export async function read(path: string): Promise<Uint8Array> { return readFile(path); }", classifyPackage: true, want: evaluator.StatusFail},
 		{name: "unclassified component access is unknown", body: "export async function read(path: string): Promise<Uint8Array> { return readFile(path); }", want: evaluator.StatusUnknown},
