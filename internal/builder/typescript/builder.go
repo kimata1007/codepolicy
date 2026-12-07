@@ -380,7 +380,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		factID, _ := model.StableID("fact", factKind, operationNode, site)
 		certainty := "exact"
 		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) ||
-			(operation.Kind == "security.tls_certificate_verification" && operation.SettingResolution != "exact") {
+			(operation.Kind == "security.tls_certificate_verification" && operation.SettingResolution != "exact") ||
+			(operation.Kind == "domain.monetary_arithmetic" && operation.TypeResolution != "exact") {
 			certainty = "unknown"
 		}
 		related := []string{}
