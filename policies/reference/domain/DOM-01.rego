@@ -20,7 +20,48 @@ violations := [finding |
 	finding := {"message": "monetary calculation uses a floating-point value", "subject": value.id, "related": [owner.id], "evidence": value.evidence_ids}
 ]
 
-unknowns := array.concat(custom_numeric_operations, missing_type_information)
+unknowns := array.concat(custom_numeric_operations, missing_type_information, typescript_unknown_operations)
+
+typescript_monetary_operations := [finding |
+	some owner_id
+	owner := input.nodes[owner_id]
+	owner.kind == "function"
+	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	object.get(object.get(operation.attributes, "codepolicy", {}), "operation", "") == "domain.monetary_arithmetic"
+	some edge in input.edges
+	edge.kind == "contains"
+	edge.from == owner.id
+	edge.to == operation.id
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	(object.get(attributes, "left_type", "") == "number" or
+	 object.get(attributes, "right_type", "") == "number" or
+	 object.get(attributes, "result_type", "") == "number")
+	finding := {"message": "monetary calculation uses TypeScript number arithmetic", "subject": operation.id, "related": [owner.id], "evidence": operation.evidence_ids}
+]
+
+typescript_unknown_operations := [finding |
+	some owner_id
+	owner := input.nodes[owner_id]
+	owner.kind == "function"
+	object.get(object.get(owner.attributes, "codepolicy", {}), "monetary_calculation", "") == "true"
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	object.get(object.get(operation.attributes, "codepolicy", {}), "operation", "") == "domain.monetary_arithmetic"
+	some edge in input.edges
+	edge.kind == "contains"
+	edge.from == owner.id
+	edge.to == operation.id
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	(object.get(attributes, "type_resolution", "") != "exact" or
+	 object.get(attributes, "left_type", "") == "unknown" or
+	 object.get(attributes, "right_type", "") == "unknown" or
+	 object.get(attributes, "result_type", "") == "unknown")
+	finding := {"message": "monetary arithmetic operand types cannot be established", "subject": operation.id, "related": [owner.id], "reason": "TypeScript inferred any or unknown for an arithmetic operand or result", "evidence": operation.evidence_ids}
+]
 
 custom_numeric_operations := [finding |
 	some owner_id
