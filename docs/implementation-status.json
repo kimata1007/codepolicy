@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-dom03-validation-typescript",
-      "pull_request": 178,
+      "branch": "codex/i19-dom04-idempotency-typescript",
+      "pull_request": 179,
       "stacked_pull_requests": [
         99,
         100,
@@ -258,7 +258,8 @@
         175,
         176,
         177,
-        178
+        178,
+        179
       ]
     },
     {
@@ -1676,6 +1677,26 @@
     },
     {
       "id": "DOM-03",
+      "status": "verified",
+      "cases": {
+        "go": {
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
+        },
+        "typescript": {
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
+        }
+      },
+      "branch": "codex/i19-dom03-validation-typescript",
+      "pull_request": 178
+    },
+    {
+      "id": "DOM-04",
       "status": "in_progress",
       "cases": {
         "go": {
@@ -1691,26 +1712,8 @@
           "evidence": "not_run"
         }
       },
-      "branch": "codex/i19-dom03-validation-typescript",
-      "pull_request": 178
-    },
-    {
-      "id": "DOM-04",
-      "status": "not_started",
-      "cases": {
-        "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
-        },
-        "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
-        }
-      }
+      "branch": "codex/i19-dom04-idempotency-typescript",
+      "pull_request": 179
     },
     {
       "id": "DOM-05",
