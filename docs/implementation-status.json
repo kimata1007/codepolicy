@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-data01-personal-data-logs",
-      "pull_request": 168,
+      "branch": "codex/i19-data04-api-response",
+      "pull_request": 171,
       "stacked_pull_requests": [
         99,
         100,
@@ -248,7 +248,10 @@
         165,
         166,
         167,
-        168
+        168,
+        169,
+        170,
+        171
       ]
     },
     {
@@ -1040,43 +1043,47 @@
     },
     {
       "id": "DATA-02",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i19-data02-credential-logs",
+      "pull_request": 169
     },
     {
       "id": "DATA-03",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i19-data03-sensitive-external-requests",
+      "pull_request": 170
     },
     {
       "id": "DATA-04",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -1090,7 +1097,9 @@
           "unknown": "not_run",
           "evidence": "not_run"
         }
-      }
+      },
+      "branch": "codex/i19-data04-api-response",
+      "pull_request": 171
     },
     {
       "id": "DATA-05",
