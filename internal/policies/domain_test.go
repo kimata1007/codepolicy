@@ -874,4 +874,3 @@ func TestDOM04FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
-
