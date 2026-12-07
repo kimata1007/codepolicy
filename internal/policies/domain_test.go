@@ -156,6 +156,60 @@ func TestDOM02FromGoSource(t *testing.T) {
 	}
 }
 
+func TestDOM02FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-02" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-02 policy is missing")
+	}
+	tests := []struct{ name, method, allowedMethods, want string }{
+		{name: "designated TypeScript state method passes", method: "setBalance", allowedMethods: "setBalance", want: evaluator.StatusPass},
+		{name: "state write outside designated TypeScript method fails", method: "reset", allowedMethods: "setBalance", want: evaluator.StatusFail},
+		{name: "missing TypeScript method configuration is unknown", method: "update", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/account.ts", `export class Account {
+  private balance = 0;
+  `+test.method+`(value: number): void { this.balance = value; }
+}
+`)
+			values := map[string]string{"domain_state_type": "true"}
+			if test.allowedMethods != "" {
+				values["domain_state_change_methods"] = test.allowedMethods
+			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "type", "name": "Account", "path": "src/account.ts"},
+				"values":   values,
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-02 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func TestDOM03FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
