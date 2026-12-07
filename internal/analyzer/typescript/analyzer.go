@@ -322,4 +322,3 @@ func childEnvironment(environment []string, heapMiB int) []string {
 	}
 	return append(result, fmt.Sprintf("NODE_OPTIONS=--max-old-space-size=%d", heapMiB))
 }
-
