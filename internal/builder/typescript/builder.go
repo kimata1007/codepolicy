@@ -340,6 +340,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			}
 		}
 		if operation.Kind == "api.response" {
+			attributes["body_write"] = true
 			attributes["response_schema_resolution"] = operation.ResponseSchemaResolution
 			if operation.ResponseSchema != nil {
 				attributes["response_schema"] = operation.ResponseSchema
