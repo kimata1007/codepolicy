@@ -30,7 +30,7 @@ unknowns := [finding |
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "personal_data_input", "") == "true"
 	unproven_response_flow(operation, fact)
-	finding := {"message": "personal data may be returned by the API", "subject": operation.id, "reason": "response body association, masking, or indirect data flow is not proven by the current Go analysis", "evidence": fact.evidence_ids}
+	finding := {"message": "personal data may be returned by the API", "subject": operation.id, "reason": "response body association, masking, or indirect data flow is not proven by the current analyzers", "evidence": fact.evidence_ids}
 ]
 
 unproven_response_flow(operation, fact) if {
