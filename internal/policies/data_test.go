@@ -755,7 +755,6 @@ func TestDATA06FromTypeScriptSource(t *testing.T) {
 	}
 }
 
-
 func TestDATA07FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
@@ -797,7 +796,7 @@ func TestDATA07FromTypeScriptSource(t *testing.T) {
 			writeReferenceSource(t, root, "src/cache.ts", body+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "store", "path": "src/cache.ts"},
-				"values": map[string]string{"sensitive_cache_data": "true"},
+				"values":   map[string]string{"sensitive_cache_data": "true"},
 			}}
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
