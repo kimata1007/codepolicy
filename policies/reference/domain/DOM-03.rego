@@ -54,7 +54,7 @@ typescript_success_not_dominating := [finding |
 	approved_method(allowed_methods, object.get(attributes, "writer", ""))
 	writer := typescript_writer_for(operation)
 	typescript_validation_guard_exists(writer.id, validation_methods)
-	typescript_successful_validation_dominates(writer.id, validation_methods, operation)
+	not typescript_successful_validation_dominates(writer.id, validation_methods, operation)
 	finding := {"message": "state update is reachable without a successful validation guard", "subject": operation.id, "related": [state.id, writer.id], "evidence": operation.evidence_ids}
 ]
 
@@ -153,7 +153,16 @@ typescript_successful_validation_dominates(writer_id, methods, operation) if {
 	some write_block_id_node
 	write_block := input.nodes[write_block_id_node]
 	object.get(object.get(write_block.attributes, "typescript", {}), "block_id", "") == write_block_id
-	success_edge.to == write_block.id or some dominance in input.edges; dominance.kind == "control_flow_dominates"; dominance.from == success_edge.to; dominance.to == write_block.id
+	typescript_block_dominates(success_edge.to, write_block.id)
+}
+
+typescript_block_dominates(block_id, block_id)
+
+typescript_block_dominates(from, to) if {
+	some dominance in input.edges
+	dominance.kind == "control_flow_dominates"
+	dominance.from == from
+	dominance.to == to
 }
 
 missing_validation := [finding |
@@ -210,7 +219,7 @@ unguarded_validation := [finding |
 	finding := {"message": "state update is reachable without a successful validation guard", "subject": field.id, "related": [state.id, writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unknowns := array.concat(array.concat(missing_validation_configuration, array.concat(unrecognized_validation_guard, array.concat(missing_store_operation, unresolved_writers))), typescript_validation_unknowns)
+unknowns := array.concat(array.concat(array.concat(missing_validation_configuration, array.concat(unrecognized_validation_guard, array.concat(missing_store_operation, unresolved_writers))), typescript_validation_unknowns), typescript_guard_unknowns)
 
 missing_validation_configuration := [finding |
 	some edge in input.edges
