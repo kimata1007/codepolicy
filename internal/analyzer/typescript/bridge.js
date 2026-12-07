@@ -676,6 +676,47 @@ function main() {
       addControlEdge(entry, bodyEntry || exit, "entry");
 
       const returnID = returnValuesByFunction.get(fn.id);
+      const appendDomainStateWrite = (expression, target) => {
+        const property = ts.isPropertyAccessExpression(target);
+        const element = ts.isElementAccessExpression(target);
+        if (!property && !element) return;
+        let fieldSymbol = null;
+        try {
+          if (property) fieldSymbol = checker.getSymbolAtLocation(target.name);
+          else if (target.argumentExpression && ts.isStringLiteralLike(target.argumentExpression)) {
+            fieldSymbol = checker.getPropertyOfType(checker.getTypeAtLocation(target.expression), target.argumentExpression.text);
+          }
+        } catch (_) {}
+        let ownerType = "";
+        if (fieldSymbol) {
+          for (const declaration of fieldSymbol.declarations || []) {
+            const parent = declaration.parent;
+            if ((ts.isClassDeclaration(parent) || ts.isInterfaceDeclaration(parent)) && parent.name) {
+              ownerType = parent.name.text;
+              break;
+            }
+          }
+        }
+        if (!ownerType) {
+          try {
+            const receiverType = checker.getTypeAtLocation(target.expression);
+            const ownerSymbol = receiverType.aliasSymbol || receiverType.getSymbol();
+            if (ownerSymbol && ownerSymbol.flags & ts.SymbolFlags.Class) ownerType = ownerSymbol.getName();
+          } catch (_) {}
+        }
+        const field = fieldSymbol ? fieldSymbol.getName() :
+          (element && target.argumentExpression && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression.text : "");
+        const position = expression.getSourceFile().getLineAndCharacterOfPosition(expression.getStart(expression.getSourceFile()));
+        const input = ts.isBinaryExpression(expression) ? valueIDForExpression(expression.right) : "";
+        semanticOperations.push({
+          kind: "domain.state_write", caller: fn.id, target: "", module: "", symbol: "",
+          resolution: "exact", owner_type: ownerType,
+          owner_type_resolution: ownerType ? "exact" : "unknown",
+          field, writer: fn.name, input_values: input ? [input] : [],
+          control_flow_block: controlBlockForNode(expression),
+          file: fn.file, line: position.line + 1, column: position.character + 1,
+        });
+      };
       const walk = (node) => {
         if (node !== body && isFunctionNode(node)) return;
         if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
@@ -785,6 +826,17 @@ function main() {
           ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken,
         ].includes(node.operator)) {
           appendMonetaryArithmetic(node, ts.tokenToString(node.operator), node.operand, null);
+        }
+        if (ts.isBinaryExpression(node) && [
+          ts.SyntaxKind.EqualsToken, ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken,
+          ts.SyntaxKind.AsteriskEqualsToken, ts.SyntaxKind.SlashEqualsToken,
+          ts.SyntaxKind.PercentEqualsToken, ts.SyntaxKind.AsteriskAsteriskEqualsToken,
+        ].includes(node.operatorToken.kind)) {
+          appendDomainStateWrite(node, node.left);
+        }
+        if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+            [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator)) {
+          appendDomainStateWrite(node, node.operand);
         }
         if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
           const sourceID = valueIDForExpression(node.right);
