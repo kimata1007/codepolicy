@@ -277,6 +277,13 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if operation.ControlFlowBlock != "" {
 			attributes["control_flow_block"] = operation.ControlFlowBlock
 		}
+		if operation.Kind == "domain.monetary_arithmetic" {
+			attributes["operator"] = operation.Operator
+			attributes["left_type"] = operation.LeftType
+			attributes["right_type"] = operation.RightType
+			attributes["result_type"] = operation.ResultType
+			attributes["type_resolution"] = operation.TypeResolution
+		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution
