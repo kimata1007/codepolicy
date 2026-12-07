@@ -788,13 +788,13 @@ func TestDATA07FromTypeScriptSource(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeReferenceSource(t, root, "tsconfig.json", "{\\"compilerOptions\\":{\\"target\\":\\"ES2022\\",\\"module\\":\\"NodeNext\\",\\"moduleResolution\\":\\"NodeNext\\",\\"strict\\":true,\\"skipLibCheck\\":true},\\"include\\":[\\"src/**/*.ts\\"]}")
-			writeReferenceSource(t, root, "node_modules/redis/index.d.ts", "export interface RedisClient { set(key: string, value: string): Promise<void>; }\\nexport function createClient(): RedisClient;\\n")
+			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			writeReferenceSource(t, root, "node_modules/redis/index.d.ts", "export interface RedisClient { set(key: string, value: string): Promise<void>; }\nexport function createClient(): RedisClient;\n")
 			body := test.body
 			if test.want == evaluator.StatusFail {
-				body = "import { createClient } from \\"redis\\"; " + body
+				body = "import { createClient } from \"redis\"; " + body
 			}
-			writeReferenceSource(t, root, "src/cache.ts", body+"\\n")
+			writeReferenceSource(t, root, "src/cache.ts", body+"\n")
 			declarations := []map[string]any{{
 				"selector": map[string]string{"kind": "function", "name": "store", "path": "src/cache.ts"},
 				"values": map[string]string{"sensitive_cache_data": "true"},
