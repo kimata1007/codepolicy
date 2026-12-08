@@ -1403,21 +1403,23 @@
     },
     {
       "id": "API-07",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i18-api07-no-db-write",
+      "pull_request": 164
     },
     {
       "id": "API-08",

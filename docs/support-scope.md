@@ -131,3 +131,14 @@ and the shared call graph to detect exact calls from Go and TypeScript. Possible
 dispatch and incomplete call-graph coverage remain UNKNOWN. Language-specific
 documentation annotations such as `@deprecated` are not yet extracted
 automatically.
+
+
+API-07 uses the `db_write_forbidden_methods` classification on an extracted
+route handler. For exact routes with a restricted method, it follows exact call
+edges and fails if a reachable source operation is classified
+`database.write`. Unresolved routes, unresolved calls, possible dispatch, and
+dynamic database queries remain UNKNOWN. The rule does not infer which methods
+are semantically read-only; project owners choose the restricted method set.
+Go uses the current `database/sql`, `sqlx`, and GORM operation catalog.
+TypeScript uses the documented `pg`, `mysql`, `mysql2`, `sequelize`,
+`knex`, and Prisma operation catalog.
