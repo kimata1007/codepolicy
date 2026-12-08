@@ -98,11 +98,16 @@ For DATA-06, mark sensitive-data access functions and the packages allowed to pe
 }
 ```
 
+For TypeScript, classify the project package by its relative `tsconfig` path, such as `tsconfig.json`; this package contains the source files in that project. Add `sensitive_data_access_allowed` and `component` to the package, then classify each access function with `sensitive_data_access: "true"`.
+
+For Go, the package selector is the module-qualified package name shown in the System Model.
 
 For DATA-01, classify functions that receive personal data with `personal_data_input: "true"`. For DATA-02, use `credential_input: "true"` for password or token parameters. For DATA-03, use `sensitive_external_input: "true"` for functions that may send designated sensitive values to external services. Direct parameter flows are checked in Go and TypeScript for the documented log and request patterns; aliases and transformations remain UNKNOWN.
 
 
-For DATA-04, classify response handlers with `personal_data_input: "true"`. Go support recognizes standard HTTP response body writes; TypeScript support recognizes Express `response.json`. Direct parameter data is FAIL, while transformed values remain UNKNOWN when the response operation is recognized.\n\nFor DATA-08, classify functions that receive personal data with `personal_data_input: "true"`. Set `analytics_service: "true"` when requests in the function target an analytics service; use `analytics_service: "false"` only when the function's request destinations are known not to be analytics services. A missing service value leaves requests UNKNOWN because the destination service cannot be inferred from a hostname. The initial Go policy slice recognizes direct parameter flow to `net/http` request calls and treats indirect or unresolved flows as UNKNOWN.
+For DATA-04, classify response handlers with `personal_data_input: "true"`. Go support recognizes standard HTTP response body writes; TypeScript support recognizes Express `response.json`. Direct parameter data is FAIL, while transformed values remain UNKNOWN when the response operation is recognized.
+
+For DATA-08, classify functions that receive personal data with `personal_data_input: "true"`. Set `analytics_service: "true"` when requests in the function target an analytics service; use `analytics_service: "false"` only when the function's request destinations are known not to be analytics services. A missing service value leaves requests UNKNOWN because the destination service cannot be inferred from a hostname. The initial Go policy slice recognizes direct parameter flow to `net/http` request calls and treats indirect or unresolved flows as UNKNOWN.
 
 
 For DOM-01, mark each function that performs a monetary calculation with `monetary_calculation: "true"`. Go source analysis reports FAIL when a floating-point value type occurs in that function's SSA values. Arithmetic on a custom named type whose underlying numeric type is unavailable in the language-independent model is UNKNOWN.
