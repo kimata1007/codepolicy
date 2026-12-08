@@ -592,3 +592,56 @@ func TestDATA03FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA04FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "DATA-04" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-04 policy is missing")
+	}
+	tests := []struct {
+		name, body, want string
+	}{
+		{"personal data is not returned", "export function handle(response: Response, data: string): void { void response; void data; }", evaluator.StatusPass},
+		{"personal data is returned directly", "export function handle(response: Response, data: string): void { response.json(data); }", evaluator.StatusFail},
+		{"transformed response data is unknown", "export function handle(response: Response, data: string): void { const value = data; response.json(value); }", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			writeReferenceSource(t, root, "node_modules/express/index.d.ts", `export interface Response { json<T>(body: T): Response; }
+`)
+			writeReferenceSource(t, root, "src/contacts.ts", `import type { Response } from "express";
+`+test.body+`
+`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "handle", "path": "src/contacts.ts"},
+				"values":   map[string]string{"personal_data_input": "true"},
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DATA-04 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}

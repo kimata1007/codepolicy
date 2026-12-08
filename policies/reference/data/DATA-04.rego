@@ -30,7 +30,7 @@ unknowns := [finding |
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "personal_data_input", "") == "true"
 	unproven_response_flow(operation, fact)
-	finding := {"message": "personal data may be returned by the API", "subject": operation.id, "reason": "response body association, masking, or indirect data flow is not proven by the current Go analysis", "evidence": fact.evidence_ids}
+	finding := {"message": "personal data may be returned by the API", "subject": operation.id, "reason": "response body association, masking, or indirect data flow is not proven by the current analyzers", "evidence": fact.evidence_ids}
 ]
 
 unproven_response_flow(operation, fact) if {
@@ -50,4 +50,14 @@ has_direct_parameter_flow(operation) if {
 	call_block.name == ssa_id
 	value := input.nodes[edge.from]
 	object.get(object.get(value.attributes, "go", {}), "value_kind", "") == "parameter"
+}
+
+has_direct_parameter_flow(operation) if {
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.to == operation.id
+	edge.certainty == "exact"
+	object.get(object.get(edge.attributes, "typescript", {}), "data_flow_kind", "") == "direct_call_argument"
+	value := input.nodes[edge.from]
+	object.get(object.get(value.attributes, "typescript", {}), "value_kind", "") == "parameter"
 }
