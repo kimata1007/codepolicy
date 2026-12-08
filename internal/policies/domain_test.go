@@ -538,6 +538,57 @@ func TestDOM06FromGoSource(t *testing.T) {
 	}
 }
 
+func TestDOM06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-06 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-06: %v", err)
+	}
+	tests := []struct{ name, source, checkMethods, want string }{
+		{name: "successful boolean inventory guard dominates confirmation", source: `export class Order { private confirmed=false; private checkInventory(sku:string):boolean { return sku.length > 0; } confirmOrder(sku:string):boolean { if (!this.checkInventory(sku)) return false; this.confirmed=true; return true; } }`, checkMethods: "checkInventory", want: evaluator.StatusPass},
+		{name: "confirmation without inventory check fails", source: `export class Order { private confirmed=false; confirmOrder(sku:string):boolean { this.confirmed=true; return true; } }`, checkMethods: "checkInventory", want: evaluator.StatusFail},
+		{name: "inventory check without a guard is unknown", source: `export class Order { private confirmed=false; private checkInventory(sku:string):boolean { return sku.length > 0; } confirmOrder(sku:string):boolean { this.checkInventory(sku); this.confirmed=true; return true; } }`, checkMethods: "checkInventory", want: evaluator.StatusUnknown},
+		{name: "missing inventory method configuration is unknown", source: `export class Order { private confirmed=false; confirmOrder(sku:string):boolean { this.confirmed=true; return true; } }`, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/order.ts", test.source+"\n")
+			values := map[string]string{"order_confirmation": "true"}
+			if test.checkMethods != "" {
+				values["inventory_check_methods"] = test.checkMethods
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "method", "name": "confirmOrder", "path": "src/order.ts"}, "values": values}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func TestDOM07FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")

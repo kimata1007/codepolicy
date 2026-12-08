@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-dom05-transaction-typescript",
-      "pull_request": 180,
+      "branch": "codex/i19-dom06-inventory-typescript",
+      "pull_request": 181,
       "stacked_pull_requests": [
         99,
         100,
@@ -260,7 +260,8 @@
         177,
         178,
         179,
-        180
+        180,
+        181
       ]
     },
     {
@@ -1718,31 +1719,33 @@
     },
     {
       "id": "DOM-05",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i19-dom05-transaction-typescript",
+      "pull_request": 180
     },
     {
       "id": "DOM-06",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
           "pass": "not_run",
@@ -1750,7 +1753,9 @@
           "unknown": "not_run",
           "evidence": "not_run"
         }
-      }
+      },
+      "branch": "codex/i19-dom06-inventory-typescript",
+      "pull_request": 181
     },
     {
       "id": "DOM-07",
