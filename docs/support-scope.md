@@ -104,3 +104,13 @@ schemas, multiple response schemas that cannot be reduced to one comparable
 shape, unsupported frameworks, and handlers outside the modeled route catalog
 remain UNKNOWN. API-01 stays in progress until the schema subset is fully
 validated and the remaining API policies are implemented.
+
+
+API-04 currently recognizes Go `net/http.Error` and `net/http.NotFound`
+responses as `text/plain`, and Express `Response.status(code).json(value)`
+when the status is a numeric literal in the 4xx/5xx range. The loader preserves
+response content media types independently of schema support. The check matches
+exact status codes, `4XX`/`5XX` ranges, or `default` entries. Dynamic statuses,
+unsupported error writers, ambiguous media types, and routes without a recognized
+error response remain UNKNOWN. It checks status and media type only; payload
+schema validation and complete runtime error-path coverage remain unresolved.

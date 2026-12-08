@@ -423,7 +423,23 @@ function main() {
       };
       if ((module === "@types/express" || module === "@types/express-serve-static-core" || module === "express") && name === "json" && node.arguments && node.arguments.length) {
         const schema = jsonSchemaForType(checker.getTypeAtLocation(node.arguments[0]));
-        return { kind: "api.response", module, symbol: name, response_schema: schema, response_schema_resolution: schema ? "exact" : "unsupported" };
+        let response_status = 0;
+        let response_status_resolution = "absent";
+        const receiver = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression : null;
+        if (receiver && ts.isCallExpression(receiver) && ts.isPropertyAccessExpression(receiver.expression) && receiver.expression.name.text.toLowerCase() === "status") {
+          const statusArgument = receiver.arguments && receiver.arguments[0];
+          if (statusArgument && ts.isNumericLiteral(statusArgument)) {
+            response_status = Number(statusArgument.text);
+            response_status_resolution = Number.isInteger(response_status) && response_status >= 100 && response_status <= 599 ? "exact" : "unsupported";
+          } else {
+            response_status_resolution = "unknown";
+          }
+        }
+        return {
+          kind: "api.response", module, symbol: name,
+          response_schema: schema, response_schema_resolution: schema ? "exact" : "unsupported",
+          response_status, response_status_resolution
+        };
       }
       if (["express", "@types/express", "@types/express-serve-static-core"].includes(module) && /^(get|post|put|patch|delete|head|options|all)$/.test(name.toLowerCase()) && (node.arguments || []).length >= 2) {
         const routePath = node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : "";
