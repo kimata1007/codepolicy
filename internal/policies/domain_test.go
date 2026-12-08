@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -55,6 +56,53 @@ func TestDOM01FromGoSource(t *testing.T) {
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("DOM-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestDOM01FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-01" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-01 policy is missing")
+	}
+	tests := []struct{ name, source, want string }{
+		{name: "bigint monetary arithmetic passes", source: "export function calculate(amount: bigint): bigint { return amount + 1n; }", want: evaluator.StatusPass},
+		{name: "number monetary arithmetic fails", source: "export function calculate(amount: number): number { return amount * 1.1; }", want: evaluator.StatusFail},
+		{name: "unary number monetary arithmetic fails", source: "export function calculate(amount: number): number { return -amount; }", want: evaluator.StatusFail},
+		{name: "any monetary arithmetic is unknown", source: "export function calculate(amount: any): any { return amount * 2; }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/money.ts", test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "calculate", "path": "src/money.ts"},
+				"values":   map[string]string{"monetary_calculation": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 			assertSecurityResultEvidence(t, result)
 		})

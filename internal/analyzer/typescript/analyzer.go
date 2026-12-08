@@ -173,6 +173,11 @@ type SemanticOperation struct {
 	SettingResolution        string         `json:"setting_resolution"`
 	ControlFlowBlock         string         `json:"control_flow_block"`
 	InputValues              []string       `json:"input_values"`
+	Operator                 string         `json:"operator,omitempty"`
+	LeftType                 string         `json:"left_type,omitempty"`
+	RightType                string         `json:"right_type,omitempty"`
+	ResultType               string         `json:"result_type,omitempty"`
+	TypeResolution           string         `json:"type_resolution,omitempty"`
 	File                     string         `json:"file"`
 	Line                     int            `json:"line"`
 	Column                   int            `json:"column"`
