@@ -1,0 +1,264 @@
+package policies
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/cli"
+	"github.com/kimata1007/codepolicy/internal/evaluator"
+	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/kimata1007/codepolicy/pkg/model"
+	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/open-policy-agent/opa/v1/rego"
+)
+
+func TestSEC01FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-01" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-01 policy is missing")
+	}
+	tests := []struct {
+		name         string
+		body         string
+		classifyAuth bool
+		want         string
+	}{
+		{name: "protected route calls authentication", body: "func Authenticate(*http.Request) bool { return true }\nfunc Handle(w http.ResponseWriter, r *http.Request) { _ = Authenticate(r) }", classifyAuth: true, want: evaluator.StatusPass},
+		{name: "protected route omits authentication", body: "func Handle(w http.ResponseWriter, r *http.Request) {}", want: evaluator.StatusFail},
+		{name: "protected route has unresolved call", body: "var callback func(*http.Request) bool\nfunc Handle(w http.ResponseWriter, r *http.Request) { _ = callback(r) }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package httpapi\nimport \"net/http\"\n" + test.body + "\nfunc Register() { http.HandleFunc(\"GET /orders\", Handle) }\n"
+			writeReferenceSource(t, root, "internal/httpapi/http.go", contents)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/httpapi/http.go"},
+				"values":   map[string]string{"authentication_required": "true"},
+			}}
+			if test.classifyAuth {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Authenticate", "path": "internal/httpapi/http.go"},
+					"values":   map[string]string{"security_role": "authentication"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-01 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestSEC02FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-02" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-02 policy is missing")
+	}
+	if _, err := rego.New(
+		rego.Query(policy.Manifest.Query),
+		rego.Module(policy.Path, policy.Module),
+		rego.Capabilities(ast.CapabilitiesForThisVersion()),
+	).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-02: %v", err)
+	}
+	tests := []struct {
+		name         string
+		body         string
+		classifyAuth bool
+		want         string
+	}{
+		{
+			name: "authorization precedes database update",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	if err := Authorize(); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			classifyAuth: true,
+			want:         evaluator.StatusPass,
+		},
+		{
+			name: "database update without authorization is rejected",
+			body: "func Update(db *sql.DB, ctx context.Context) error { _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unchecked authorization error is unknown",
+			body: `func Authorize() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	_ = Authorize()
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			classifyAuth: true,
+			want:         evaluator.StatusUnknown,
+		},
+		{
+			name: "unclassified preceding call is unknown",
+			body: `func Check() error { return nil }
+func Update(db *sql.DB, ctx context.Context) error {
+	if err := Check(); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package updates\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
+			writeReferenceSource(t, root, "internal/updates/updates.go", contents)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/updates/updates.go"},
+				"values":   map[string]string{"authorization_required": "true"},
+			}}
+			if test.classifyAuth {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Authorize", "path": "internal/updates/updates.go"},
+					"values":   map[string]string{"security_role": "authorization"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-02 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func analyzeSecuritySource(t *testing.T, root string, declarations []map[string]any) model.Model {
+	t.Helper()
+	config, err := json.Marshal(map[string]any{"version": "1", "classifications": declarations})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "classifications.json")
+	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run(context.Background(), []string{"analyze", "--classifications", configPath, root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("analyze source: exit=%d stderr=%q", code, stderr.String())
+	}
+	system, err := model.DecodeJSON(stdout.Bytes())
+	if err != nil {
+		t.Fatalf("decode analyzed System Model: %v", err)
+	}
+	return system
+}
+
+func securityFlowDebug(system model.Model) string {
+	type summary struct {
+		AuthorizationCalls []model.Edge `json:"authorization_calls"`
+		Writes             []model.Node `json:"writes"`
+		RelevantNodes      []model.Node `json:"relevant_nodes"`
+		RelevantEdges      []model.Edge `json:"relevant_edges"`
+	}
+	out := summary{}
+	authorizationCallIDs := map[string]bool{}
+	writeCallIDs := map[string]bool{}
+	for _, edge := range system.Edges {
+		if edge.Kind != "calls" {
+			continue
+		}
+		target := system.Nodes[edge.To]
+		if target.Attributes["codepolicy"]["security_role"] == "authorization" {
+			out.AuthorizationCalls = append(out.AuthorizationCalls, edge)
+			if id, ok := edge.Attributes["go"]["ssa_operation_id"].(string); ok {
+				authorizationCallIDs[id] = true
+			}
+		}
+	}
+	for _, fact := range system.Facts {
+		if fact.Kind != "database.write" {
+			continue
+		}
+		operation := system.Nodes[fact.Subject]
+		out.Writes = append(out.Writes, operation)
+		if id, ok := operation.Attributes["codepolicy"]["ssa_operation_id"].(string); ok {
+			writeCallIDs[id] = true
+		}
+	}
+	for _, node := range system.Nodes {
+		kind, _ := node.Attributes["go"]["kind"].(string)
+		if authorizationCallIDs[node.Name] || writeCallIDs[node.Name] || kind == "ssa.BinOp" || kind == "ssa.If" {
+			out.RelevantNodes = append(out.RelevantNodes, node)
+		}
+	}
+	for _, edge := range system.Edges {
+		from, to := system.Nodes[edge.From], system.Nodes[edge.To]
+		fromKind, _ := from.Attributes["go"]["kind"].(string)
+		toKind, _ := to.Attributes["go"]["kind"].(string)
+		if authorizationCallIDs[from.Name] || writeCallIDs[from.Name] || writeCallIDs[to.Name] ||
+			fromKind == "ssa.BinOp" || fromKind == "ssa.If" || toKind == "ssa.BinOp" || toKind == "ssa.If" {
+			out.RelevantEdges = append(out.RelevantEdges, edge)
+		}
+	}
+	encoded, _ := json.Marshal(out)
+	return string(encoded)
+}
+
+func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
+	t.Helper()
+	findings := append(append([]evaluator.Finding(nil), result.Violations...), result.Unknowns...)
+	if result.Status == evaluator.StatusPass && len(findings) != 0 {
+		t.Fatalf("PASS result has findings: %#v", findings)
+	}
+	if result.Status != evaluator.StatusPass && len(findings) == 0 {
+		t.Fatalf("%s result has no findings", result.Status)
+	}
+	for _, finding := range findings {
+		if len(finding.Evidence) == 0 {
+			t.Fatalf("finding has no evidence: %#v", finding)
+		}
+		hasSourceLocation := false
+		for _, evidence := range finding.Evidence {
+			if evidence.Location != nil && evidence.Location.Path != "" && evidence.Location.StartLine > 0 {
+				hasSourceLocation = true
+				break
+			}
+		}
+		if !hasSourceLocation {
+			t.Fatalf("finding has no source-location evidence: %#v", finding)
+		}
+	}
+}

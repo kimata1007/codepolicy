@@ -215,6 +215,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if call.Interface != "" {
 			callAttributes["interface"] = call.Interface
 		}
+		if call.SSAOperationID != "" {
+			callAttributes["ssa_operation_id"] = call.SSAOperationID
+		}
 		addEdge("calls", caller, target, "extracted", certainty,
 			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
 			map[string]map[string]any{"go": callAttributes})
@@ -239,6 +242,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			location = &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		}
 		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
+		if operation.SSAOperationID != "" {
+			codepolicyAttributes["ssa_operation_id"] = operation.SSAOperationID
+		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			codepolicyAttributes["destination_resolution"] = operation.DestinationResolution
 			if operation.Destination != "" {

@@ -1,0 +1,22 @@
+# Security reference policies
+
+This directory contains the security reference policies from I18 as they are implemented.
+
+| ID | Rule |
+| --- | --- |
+| SEC-01 | API routes whose handlers are classified as authentication-required must call a classified authentication function. |
+| SEC-02 | Data updates in classified protected functions must follow an authorization call. |
+
+Classify protected handler functions with `authentication_required: "true"`
+and authentication functions with `security_role: "authentication"`. Exact
+routes and direct calls can be evaluated. Missing or incomplete call evidence
+produces UNKNOWN.
+
+`classifications.example.json` shows the expected declarations. The Go source
+tests cover PASS, FAIL, and UNKNOWN outcomes for both policies. SEC-02 requires
+functions that protect data updates to use `authorization_required: "true"`;
+authorization functions use `security_role: "authorization"`. A preceding call
+whose purpose is unclassified, or incomplete call or operation evidence,
+produces UNKNOWN. When the authorization function returns an `error`, the error
+branch must return before the update and the nil branch must reach the update;
+an unchecked result produces UNKNOWN.

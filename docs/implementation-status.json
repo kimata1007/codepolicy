@@ -283,7 +283,13 @@
     },
     {
       "id": "I18",
-      "status": "not_started"
+      "status": "in_progress",
+      "pull_request": 101,
+      "branch": "codex/i18-security-reference-policies",
+      "stacked_pull_requests": [
+        100,
+        101
+      ]
     },
     {
       "id": "I19",
@@ -819,13 +825,13 @@
     },
     {
       "id": "SEC-01",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
+          "evidence": "passed"
         },
         "typescript": {
           "pass": "not_run",
@@ -837,13 +843,13 @@
     },
     {
       "id": "SEC-02",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "passed",
+          "fail": "passed",
+          "unknown": "passed",
+          "evidence": "passed"
         },
         "typescript": {
           "pass": "not_run",
