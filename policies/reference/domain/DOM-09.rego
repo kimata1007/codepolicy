@@ -87,6 +87,7 @@ unresolved_factory_target := [finding |
 typescript_unowned_direct_construction := [finding |
 	some operation_id
 	operation := input.nodes[operation_id]
+		operation.language == "typescript"
 	object.get(object.get(operation.attributes, "codepolicy", {}), "operation", "") == "domain.object.create"
 	some relation in input.edges
 	relation.kind == "references"
@@ -100,12 +101,13 @@ typescript_unowned_direct_construction := [finding |
 	creator_owner := object.get(codepolicy, "creator_owner_type", "")
 	creator_static := object.get(codepolicy, "creator_static", false)
 	creator_owner != type_node.id or creator_static != true
-	finding := {"message": "TypeScript domain object construction is not inside a static factory on the classified type", "subject": operation.id, "related": [type_node.id], "reason": "the designated factory must be a static method owned by the constructed class", "evidence": array.concat(object.get(operation, "evidence_ids", []), object.get(type_node, "evidence_ids", []))}
+		finding := {"message": "TypeScript domain object construction is not inside a static factory on the classified type", "subject": operation.id, "related": [type_node.id], "evidence": array.concat(object.get(operation, "evidence_ids", []), object.get(type_node, "evidence_ids", []))}
 ]
 
 typescript_unowned_factory_call := [finding |
 	some operation_id
 	operation := input.nodes[operation_id]
+		operation.language == "typescript"
 	object.get(object.get(operation.attributes, "codepolicy", {}), "operation", "") == "domain.object.factory_call"
 	some relation in input.edges
 	relation.kind == "references"
@@ -119,7 +121,7 @@ typescript_unowned_factory_call := [finding |
 	factory_owner := object.get(codepolicy, "factory_owner_type", "")
 	factory_static := object.get(codepolicy, "factory_static", false)
 	factory_owner != type_node.id or factory_static != true
-	finding := {"message": "TypeScript domain object factory call does not target a static factory on the classified type", "subject": operation.id, "related": [type_node.id], "reason": "the designated factory must be a static method declared by the constructed class", "evidence": array.concat(object.get(operation, "evidence_ids", []), object.get(type_node, "evidence_ids", []))}
+		finding := {"message": "TypeScript domain object factory call does not target a static factory on the classified type", "subject": operation.id, "related": [type_node.id], "evidence": array.concat(object.get(operation, "evidence_ids", []), object.get(type_node, "evidence_ids", []))}
 ]
 
 allowed_factory(methods, name) if {
