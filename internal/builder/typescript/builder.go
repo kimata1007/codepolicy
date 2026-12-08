@@ -198,6 +198,71 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}
 		addEdge("flows_to", from, to, certainty, edge.Kind, nil, map[string]map[string]any{"typescript": {"data_flow_kind": edge.Kind}})
 	}
+	semanticOperationSites := make(map[string]bool, len(analysis.SemanticOperations))
+	for _, operation := range analysis.SemanticOperations {
+		caller := symbols[operation.Caller]
+		if caller == "" {
+			continue
+		}
+		site := fmt.Sprintf("%s:%d:%d:%s", operation.File, operation.Line, operation.Column, operation.Target)
+		semanticOperationSites[site] = true
+		evidence := addEvidence("source.operation", operation.File, operation.Line, operation.Column)
+		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
+		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
+		if strings.HasPrefix(operation.Kind, "network.") {
+			attributes["destination_resolution"] = operation.DestinationResolution
+			attributes["request_resolution"] = operation.RequestResolution
+			if operation.Destination != "" {
+				attributes["destination"] = operation.Destination
+			}
+			if operation.RequestMethod != "" {
+				attributes["request_method"] = operation.RequestMethod
+			}
+		}
+		if operation.Kind == "reliability.timeout" {
+			attributes["duration_resolution"] = operation.DurationResolution
+			if operation.DurationResolution == "exact" {
+				attributes["duration_ns"] = operation.DurationNanos
+			}
+		}
+		if operation.Kind == "api.route" {
+			attributes["request_resolution"] = operation.RequestResolution
+			if operation.RequestMethod != "" {
+				attributes["method"] = operation.RequestMethod
+			}
+			if operation.RequestPath != "" {
+				attributes["path"] = operation.RequestPath
+			}
+		}
+		if strings.HasPrefix(operation.Kind, "file.") || operation.Kind == "resource.acquire" {
+			attributes["path_resolution"] = operation.ResourceResolution
+			if operation.ResourcePath != "" {
+				attributes["path"] = operation.ResourcePath
+			}
+		}
+		operationNode := addNode("operation", operation.Kind, "typescript", operation.Kind+":"+site, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"typescript": {"caller": operation.Caller, "resolution": operation.Resolution},
+		}, evidence)
+		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)
+		factKind := operation.Kind
+		if operation.Kind == "api.route" {
+			factKind = "api.route"
+		}
+		factID, _ := model.StableID("fact", factKind, operationNode, site)
+		certainty := "exact"
+		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) {
+			certainty = "unknown"
+		}
+		related := []string{}
+		if handler := symbols[operation.Handler]; handler != "" {
+			related = append(related, handler)
+		}
+		result.Facts = append(result.Facts, model.Fact{ID: factID, Kind: factKind, Subject: operationNode, Related: related, Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"codepolicy": attributes}})
+		if target := symbols[operation.Target]; target != "" {
+			addEdge("references", operationNode, target, "exact", site+":target", []string{evidence}, nil)
+		}
+	}
 	for _, diagnostic := range analysis.Diagnostics {
 		evidence := addEvidence("source.diagnostic", diagnostic.Path, diagnostic.Line, 1)
 		id, _ := model.StableID("diagnostic", diagnostic.Code, diagnostic.Path, fmt.Sprint(diagnostic.Line))
@@ -222,9 +287,76 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	addCoverage("call_graph", coverageStatus(analysis.CallCoverage), "call_graph_incomplete", "one or more TypeScript call targets could not be resolved", countUnknownCalls(analysis.Calls))
 	addCoverage("control_flow", coverageStatus(analysis.ControlFlowCoverage), "control_flow_incomplete", "one or more TypeScript control-flow constructs are not modeled", countDiagnosticsForFeature(analysis.Diagnostics, "control_flow"))
 	addCoverage("data_flow", coverageStatus(analysis.DataFlowCoverage), "data_flow_incomplete", "TypeScript data flow covers direct values and resolved calls; aliases and path-sensitive state are unresolved", countDiagnosticsForFeature(analysis.Diagnostics, "data_flow"))
-	for _, feature := range []string{"semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"} {
+	semanticUnknown := 0
+	for _, call := range analysis.Calls {
+		if call.Resolution == "external" {
+			site := fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target)
+			if !semanticOperationSites[site] {
+				semanticUnknown++
+			}
+		}
+	}
+	for _, operation := range analysis.SemanticOperations {
+		if strings.HasPrefix(operation.Kind, "network.") && (operation.DestinationResolution != "exact" || operation.RequestResolution != "exact") {
+			semanticUnknown++
+		}
+		if operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact" {
+			semanticUnknown++
+		}
+	}
+	apiRouteUnresolved := 0
+	for _, operation := range analysis.SemanticOperations {
+		if operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "") {
+			apiRouteUnresolved++
+		}
+	}
+	apiStatus := "unsupported"
+	if apiRouteUnresolved > 0 || hasSemanticOperation(analysis.SemanticOperations, "api.route") {
+		apiStatus = "partial"
+	}
+	semanticStatus, semanticReason := "complete", ""
+	if semanticUnknown > 0 {
+		semanticStatus, semanticReason = "partial", "one or more resolved external calls do not match the supported TypeScript operation catalog"
+	}
+	if hasUnknownDatabaseQuery(analysis.SemanticOperations) {
+		semanticStatus, semanticReason = "partial", "database query text is dynamic or unsupported and its read/write effect is unknown"
+		semanticUnknown++
+	}
+	addCoverage("semantic_operations", semanticStatus, "semantic_operations_partial", semanticReason, semanticUnknown)
+	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
+	addCoverage("api_contracts", apiStatus, "api_contracts_partial", "selected Express route registrations are extracted; unresolved handlers, contracts, and other frameworks remain unsupported", apiRouteUnresolved)
+	componentStatus := "unsupported"
+	componentUnknown := 0
+	if countSemanticKinds(analysis.SemanticOperations, "network.request") > 0 {
+		componentStatus = "partial"
+		componentUnknown = countNetworkRequestsWithoutDestination(analysis.SemanticOperations)
+	}
+	addCoverage("component_communication", componentStatus, "component_communication_partial", "selected HTTP calls and literal hostnames are extracted, but component mapping and indirect destinations remain unresolved", componentUnknown)
+	transactionStatus := "unsupported"
+	transactionCount := countSemanticKinds(analysis.SemanticOperations, "transaction.begin") + countSemanticKinds(analysis.SemanticOperations, "transaction.commit") + countSemanticKinds(analysis.SemanticOperations, "transaction.rollback")
+	if transactionCount > 0 {
+		transactionStatus = "partial"
+	}
+	addCoverage("transaction_state", transactionStatus, "transaction_state_partial", "selected transaction SQL operations are extracted, but handle identity and path completion are not analyzed", transactionCount)
+	resourceStatus := "unsupported"
+	resourceCount := countSemanticKinds(analysis.SemanticOperations, "resource.acquire")
+	if resourceCount > 0 {
+		resourceStatus = "partial"
+	}
+	addCoverage("resource_state", resourceStatus, "resource_state_partial", "selected resource acquisitions are extracted, but aliasing and all-path release are not analyzed", resourceCount)
+	reliabilityStatus := "unsupported"
+	reliabilityCount := countSemanticKinds(analysis.SemanticOperations, "reliability.timeout")
+	if reliabilityCount > 0 {
+		reliabilityStatus = "partial"
+	}
+	addCoverage("reliability", reliabilityStatus, "reliability_partial", "literal AbortSignal.timeout calls are extracted; timeout propagation and retry behavior remain unresolved", countTimeoutsWithoutDuration(analysis.SemanticOperations))
+	observabilityStatus := "unsupported"
+	if countSemanticKinds(analysis.SemanticOperations, "observability.trace") > 0 {
+		observabilityStatus = "partial"
+	}
+	addCoverage("observability", observabilityStatus, "observability_partial", "selected OpenTelemetry span operations are extracted; trace context propagation and metrics are not analyzed", 0)
 	sort.Slice(result.Edges, func(i, j int) bool { return result.Edges[i].ID < result.Edges[j].ID })
 	sort.Slice(result.Coverage, func(i, j int) bool { return result.Coverage[i].Feature < result.Coverage[j].Feature })
 	sort.Slice(result.Diagnostics, func(i, j int) bool { return result.Diagnostics[i].ID < result.Diagnostics[j].ID })
@@ -233,6 +365,54 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		return model.Model{}, fmt.Errorf("validate TypeScript System Model: %w", err)
 	}
 	return result, nil
+}
+
+func hasUnknownDatabaseQuery(operations []analyzer.SemanticOperation) bool {
+	for _, operation := range operations {
+		if operation.Kind == "database.query" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSemanticOperation(operations []analyzer.SemanticOperation, kind string) bool {
+	for _, operation := range operations {
+		if operation.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func countSemanticKinds(operations []analyzer.SemanticOperation, kind string) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+func countNetworkRequestsWithoutDestination(operations []analyzer.SemanticOperation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "network.request" && operation.DestinationResolution != "exact" {
+			count++
+		}
+	}
+	return count
+}
+
+func countTimeoutsWithoutDuration(operations []analyzer.SemanticOperation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "reliability.timeout" && operation.DurationResolution != "exact" {
+			count++
+		}
+	}
+	return count
 }
 
 func coverageStatus(value string) string {

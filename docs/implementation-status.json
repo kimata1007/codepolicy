@@ -39,144 +39,56 @@
     {
       "id": "I06",
       "status": "in_progress",
-      "pull_request": 33,
-      "branch": "codex/i06-builtin-calls",
+      "pull_request": 19,
+      "branch": "codex/i06-transitive-deps",
       "stacked_pull_requests": [
         14,
         15,
         16,
         17,
         18,
-        19,
-        33
+        19
       ]
     },
     {
       "id": "I07",
       "status": "in_progress",
-      "branch": "codex/i07-interface-dispatch",
+      "branch": "codex/i07-deferred-calls",
       "stacked_pull_requests": [
         19,
         20,
         21,
         22,
         23,
-        24,
-        25,
-        26,
-        27,
-        28,
-        29,
-        30,
-        31,
-        32
+        24
       ],
-      "pull_request": 32
+      "pull_request": 24
     },
     {
       "id": "I08",
-      "status": "in_progress",
-      "branch": "codex/i08-call-diagnostics",
-      "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50
-      ],
-      "pull_request": 50
+      "status": "not_started"
     },
     {
       "id": "I09",
-      "status": "in_progress",
-      "branch": "codex/i09-communication-classifications",
-      "pull_request": 82,
-      "stacked_pull_requests": [
-        82
-      ]
+      "status": "not_started"
     },
     {
       "id": "I10",
-      "status": "in_progress",
-      "branch": "codex/i10-network-destinations",
-      "pull_request": 54,
-      "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50,
-        51,
-        52,
-        53,
-        54
-      ]
+      "status": "not_started"
     },
     {
       "id": "I11",
-      "status": "in_progress",
-      "branch": "codex/i11-http-responses",
-      "pull_request": 58,
-      "stacked_pull_requests": [
-        34,
-        35,
-        36,
-        37,
-        38,
-        39,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50,
-        51,
-        52,
-        53,
-        54,
-        55,
-        56,
-        57,
-        58
-      ]
+      "status": "not_started"
     },
     {
       "id": "I30",
-      "status": "in_progress",
-      "branch": "codex/i30-http-route-contracts",
-      "pull_request": 81,
-      "stacked_pull_requests": [
-        81
-      ]
+      "status": "not_started"
     },
     {
       "id": "I31",
       "status": "in_progress",
-      "branch": "codex/i31-transaction-write-identity",
-      "pull_request": 123,
+      "branch": "codex/i31-resource-identity",
+      "pull_request": 62,
       "stacked_pull_requests": [
         34,
         35,
@@ -184,6 +96,8 @@
         37,
         38,
         39,
+        40,
+        41,
         42,
         43,
         44,
@@ -192,7 +106,6 @@
         47,
         48,
         49,
-        50,
         51,
         52,
         53,
@@ -204,25 +117,7 @@
         59,
         60,
         61,
-        62,
-        63,
-        64,
-        65,
-        66,
-        67,
-        68,
-        69,
-        70,
-        71,
-        72,
-        73,
-        74,
-        75,
-        76,
-        77,
-        78,
-        79,
-        123
+        62
       ]
     },
     {
@@ -235,22 +130,11 @@
     },
     {
       "id": "I13",
-      "status": "complete",
-      "branch": "codex/i13-policy-manifest",
-      "pull_request": 83,
-      "stacked_pull_requests": [
-        83
-      ]
+      "status": "not_started"
     },
     {
       "id": "I14",
-      "status": "complete",
-      "pull_request": 84,
-      "branch": "codex/i14-policy-evaluator",
-      "stacked_pull_requests": [
-        83,
-        84
-      ]
+      "status": "not_started"
     },
     {
       "id": "I15",
@@ -275,47 +159,18 @@
     {
       "id": "I17",
       "status": "in_progress",
-      "pull_request": 100,
       "branch": "codex/i17-architecture-reference-policies",
       "stacked_pull_requests": [
-        99,
-        100
+        99
       ]
     },
     {
       "id": "I18",
-      "status": "in_progress",
-      "pull_request": 101,
-      "branch": "codex/i18-security-reference-policies",
-      "stacked_pull_requests": [
-        100,
-        101
-      ]
+      "status": "not_started"
     },
     {
       "id": "I19",
-      "status": "in_progress",
-      "branch": "codex/i19-dom09-factory-enforcement",
-      "pull_request": 128,
-      "stacked_pull_requests": [
-        112,
-        113,
-        114,
-        115,
-        116,
-        117,
-        118,
-        119,
-        120,
-        121,
-        122,
-        123,
-        124,
-        125,
-        126,
-        127,
-        128
-      ]
+      "status": "not_started"
     },
     {
       "id": "I27",
@@ -331,17 +186,11 @@
     },
     {
       "id": "I20",
-      "status": "review_waiting",
-      "branch": "codex/i20-typescript-loader-analysis",
-      "pull_request": 129,
-      "stacked_pull_requests": [
-        128,
-        129
-      ]
+      "status": "not_started"
     },
     {
       "id": "I21",
-      "status": "in_progress",
+      "status": "review_waiting",
       "branch": "codex/i21-typescript-call-flow",
       "pull_request": 130,
       "stacked_pull_requests": [
@@ -351,7 +200,14 @@
     },
     {
       "id": "I22",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i22-typescript-semantics",
+      "pull_request": 131,
+      "stacked_pull_requests": [
+        129,
+        130,
+        131
+      ]
     },
     {
       "id": "I23",
@@ -700,9 +556,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -718,9 +574,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -736,9 +592,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -751,12 +607,12 @@
     },
     {
       "id": "ARCH-04",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -769,12 +625,12 @@
     },
     {
       "id": "ARCH-05",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -787,12 +643,12 @@
     },
     {
       "id": "ARCH-06",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -805,12 +661,12 @@
     },
     {
       "id": "ARCH-07",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -823,12 +679,12 @@
     },
     {
       "id": "ARCH-08",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -844,9 +700,9 @@
       "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
           "evidence": "not_run"
         },
         "typescript": {
@@ -859,13 +715,13 @@
     },
     {
       "id": "SEC-01",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -877,13 +733,13 @@
     },
     {
       "id": "SEC-02",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -895,13 +751,13 @@
     },
     {
       "id": "SEC-03",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -913,13 +769,13 @@
     },
     {
       "id": "SEC-04",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -931,13 +787,13 @@
     },
     {
       "id": "SEC-05",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -949,13 +805,13 @@
     },
     {
       "id": "SEC-06",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -967,13 +823,13 @@
     },
     {
       "id": "SEC-07",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -985,13 +841,13 @@
     },
     {
       "id": "SEC-08",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1003,13 +859,13 @@
     },
     {
       "id": "SEC-09",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1021,13 +877,13 @@
     },
     {
       "id": "SEC-10",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1039,13 +895,13 @@
     },
     {
       "id": "SEC-11",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1057,13 +913,13 @@
     },
     {
       "id": "DATA-01",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1075,13 +931,13 @@
     },
     {
       "id": "DATA-02",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1093,13 +949,13 @@
     },
     {
       "id": "DATA-03",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1111,13 +967,13 @@
     },
     {
       "id": "DATA-04",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1129,13 +985,13 @@
     },
     {
       "id": "DATA-05",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1147,13 +1003,13 @@
     },
     {
       "id": "DATA-06",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1165,13 +1021,13 @@
     },
     {
       "id": "DATA-07",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1183,13 +1039,13 @@
     },
     {
       "id": "DATA-08",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1633,13 +1489,13 @@
     },
     {
       "id": "DOM-01",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1651,13 +1507,13 @@
     },
     {
       "id": "DOM-02",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1669,13 +1525,13 @@
     },
     {
       "id": "DOM-03",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1687,13 +1543,13 @@
     },
     {
       "id": "DOM-04",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1705,13 +1561,13 @@
     },
     {
       "id": "DOM-05",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1723,13 +1579,13 @@
     },
     {
       "id": "DOM-06",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1741,13 +1597,13 @@
     },
     {
       "id": "DOM-07",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1759,13 +1615,13 @@
     },
     {
       "id": "DOM-08",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
@@ -1777,13 +1633,13 @@
     },
     {
       "id": "DOM-09",
-      "status": "in_progress",
+      "status": "not_started",
       "cases": {
         "go": {
-          "pass": "passed",
-          "fail": "passed",
-          "unknown": "passed",
-          "evidence": "passed"
+          "pass": "not_run",
+          "fail": "not_run",
+          "unknown": "not_run",
+          "evidence": "not_run"
         },
         "typescript": {
           "pass": "not_run",
