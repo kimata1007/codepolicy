@@ -1,0 +1,11 @@
+id: COM-06
+title: Restrict external communication to a designated client
+query: data.codepolicy.communication.com06.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
