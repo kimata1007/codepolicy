@@ -72,36 +72,32 @@ jobs:
         run: echo "NODE_PATH=${{ runner.temp }}/codepolicy-typescript-6.0.3/node_modules" >> "$GITHUB_ENV"
       - name: Test TypeScript analysis
         run: go test ./internal/analyzer/typescript ./internal/builder/typescript ./internal/loader/typescript
+      - name: Test TypeScript CLI
+        run: go test ./internal/cli -run TypeScript
 
-  typescript-policies:
-    name: TypeScript CLI and policy checks (Ubuntu Latest, Node 26)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      GOTOOLCHAIN: local
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 26.x
-      - name: Install TypeScript compiler API
-        uses: actions/cache@v5
-        id: typescript-cache
-        with:
-          path: ${{ runner.temp }}/codepolicy-typescript-6.0.3
-          key: typescript-6.0.3-${{ runner.os }}
-      - name: Install TypeScript compiler API
-        if: steps.typescript-cache.outputs.cache-hit != 'true'
-        run: npm install --prefix "${{ runner.temp }}/codepolicy-typescript-6.0.3" --ignore-scripts --no-audit --no-fund typescript@6.0.3
-      - name: Configure TypeScript compiler API
-        run: echo "NODE_PATH=${{ runner.temp }}/codepolicy-typescript-6.0.3/node_modules" >> "$GITHUB_ENV"
-      - name: Test TypeScript CLI and policies
-        run: go test ./internal/cli ./internal/policies -run TypeScript
+  typescript-policy-core:
+    name: TypeScript database, communication, and API policies
+    uses: ./.github/workflows/typescript-policy-tests.yml
+    with:
+      test-pattern: 'Test(DB|COM|API).*TypeScript'
+
+  typescript-policy-security-data:
+    name: TypeScript security and data policies
+    uses: ./.github/workflows/typescript-policy-tests.yml
+    with:
+      test-pattern: 'Test(SEC|DATA).*TypeScript'
+
+  typescript-policy-domain:
+    name: TypeScript domain policies
+    uses: ./.github/workflows/typescript-policy-tests.yml
+    with:
+      test-pattern: 'TestDOM.*TypeScript'
+
+  typescript-policy-architecture:
+    name: TypeScript architecture policies
+    uses: ./.github/workflows/typescript-policy-tests.yml
+    with:
+      test-pattern: 'Test(Architecture|Authorization|Handler|Forbidden|Domain|SideEffect|Internal|ExternalFeature).*TypeScript'
 
   system-model-schema:
     name: System Model schema
