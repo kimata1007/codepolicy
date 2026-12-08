@@ -1,5 +1,5 @@
 id: SEC-04
-title: Administrator-only updates require the designated permission check
+title: Administrator operations require their declared permission check
 query: data.codepolicy.security.sec04.result
 model_version: "0.1"
 requires:
