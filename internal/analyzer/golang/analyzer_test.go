@@ -1460,3 +1460,32 @@ func hasDeclaration(declarations []Declaration, name, kind string) bool {
 	}
 	return false
 }
+
+func TestBuildDataFlowTracksDirectParameterCallArguments(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", "package app\nfunc Validate(input string) {}\ntype DB struct{}\nfunc (*DB) ExecContext(_ any, _ string, _ ...any) {}\nfunc Update(input string, db *DB) {\n\tValidate(input)\n\tdb.ExecContext(nil, \"UPDATE records SET value = ?\", input)\n}\n")
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildDataFlow(analysis, BuildCallGraph(analysis))
+	var inputID string
+	for _, value := range graph.Values {
+		if value.Kind == "parameter" && strings.Contains(value.Function, "Update") && value.Type == "string" {
+			inputID = value.ID
+			break
+		}
+	}
+	if inputID == "" {
+		t.Fatalf("Update input parameter was not extracted: %#v", graph.Values)
+	}
+	matchedCalls := 0
+	for _, edge := range graph.Edges {
+		if edge.Kind == "direct_call_argument" && edge.From == inputID {
+			matchedCalls++
+		}
+	}
+	if matchedCalls != 2 {
+		t.Fatalf("direct call argument edges from input=%d, want validator and variadic database call; edges=%#v", matchedCalls, graph.Edges)
+	}
+}
