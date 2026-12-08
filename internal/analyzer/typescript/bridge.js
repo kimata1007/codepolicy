@@ -28,6 +28,7 @@ function main() {
   const dataFlowValues = new Map();
   const dataFlowEdges = [];
   const semanticOperations = [];
+  const objectConstructions = [];
   const diagnostics = [];
   const diagnosticKeys = new Set();
   let typeErrors = 0;
@@ -233,6 +234,25 @@ function main() {
         return { target: internal ? "" : externalName(symbol.getName()), resolution: internal ? "unknown" : "external" };
       }
       return { target: "", resolution: "unknown" };
+    };
+    const objectTypeForConstruction = (node) => {
+      let type;
+      try {
+        if (ts.isNewExpression(node)) {
+          type = checker.getTypeAtLocation(node);
+        } else {
+          const signature = checker.getResolvedSignature(node);
+          if (!signature) return null;
+          type = signature.getReturnType();
+        }
+      } catch (_) {
+        return null;
+      }
+      if (!type || (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never))) return null;
+      const symbol = unwrapSymbol(type.aliasSymbol || type.getSymbol());
+      if (!symbol || !(symbol.declarations || []).some(ts.isClassDeclaration)) return null;
+      const declarationID = declarationIDsBySymbol.get(symbol);
+      return declarationID ? { id: declarationID, name: symbol.getName() } : null;
     };
     const dispatchMetadata = (node) => {
       if (!ts.isPropertyAccessExpression(node.expression)) return { dispatch_kind: "direct", interface_name: "" };
@@ -769,6 +789,35 @@ function main() {
           const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
+          const objectType = objectTypeForConstruction(node);
+          if (objectType) {
+            const isConstruction = ts.isNewExpression(node);
+            const factorySymbol = unwrapSymbol(checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null));
+            const creatorClass = fn.node.parent && ts.isClassLike(fn.node.parent) ? fn.node.parent : null;
+            const creatorClassSymbol = creatorClass && creatorClass.name ? checker.getSymbolAtLocation(creatorClass.name) : null;
+            const creatorModifiers = ts.canHaveModifiers(fn.node) ? ts.getModifiers(fn.node) || [] : [];
+            const factoryDeclaration = factorySymbol && (factorySymbol.declarations || []).find((declaration) => ts.isMethodDeclaration(declaration) && ts.isClassLike(declaration.parent));
+            const factoryClass = factoryDeclaration ? factoryDeclaration.parent : null;
+            const factoryClassSymbol = factoryClass && factoryClass.name ? checker.getSymbolAtLocation(factoryClass.name) : null;
+            const factoryModifiers = factoryDeclaration && ts.canHaveModifiers(factoryDeclaration) ? ts.getModifiers(factoryDeclaration) || [] : [];
+            objectConstructions.push({
+              caller: fn.id,
+              type_declaration_id: objectType.id,
+              type_name: objectType.name,
+              operation: isConstruction ? "domain.object.create" : "domain.object.factory_call",
+              kind: isConstruction ? "constructor" : "factory_call",
+              creator: fn.name,
+              factory_target: isConstruction || !factorySymbol ? "" : factorySymbol.getName(),
+              creator_owner_type_declaration_id: creatorClassSymbol ? (declarationIDsBySymbol.get(creatorClassSymbol) || "") : "",
+              creator_static: creatorModifiers.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword),
+              factory_owner_type_declaration_id: factoryClassSymbol ? (declarationIDsBySymbol.get(factoryClassSymbol) || "") : "",
+              factory_static: factoryModifiers.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword),
+              resolution: !isConstruction && target.resolution === "unknown" ? "unknown" : "exact",
+              file: fn.file,
+              line: position.line + 1,
+              column: position.character + 1
+            });
+          }
           {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
@@ -1044,6 +1093,7 @@ function main() {
     data_flow_values: valueList,
     data_flow_edges: flowEdgeList,
     semantic_operations: semanticOperations,
+    object_constructions: objectConstructions,
     credential_literals: credentialLiterals,
     diagnostics,
     syntax_coverage: parseErrors === 0 ? "complete" : "partial",

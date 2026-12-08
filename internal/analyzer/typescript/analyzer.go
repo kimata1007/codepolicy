@@ -37,24 +37,25 @@ type Options struct {
 }
 
 type Analysis struct {
-	Files                []File              `json:"files"`
-	Declarations         []Declaration       `json:"declarations"`
-	Dependencies         []Dependency        `json:"dependencies"`
-	Calls                []Call              `json:"calls"`
-	ControlFlowFunctions []ControlFunction   `json:"control_flow_functions"`
-	ControlFlowBlocks    []ControlBlock      `json:"control_flow_blocks"`
-	ControlFlowEdges     []ControlEdge       `json:"control_flow_edges"`
-	DataFlowValues       []DataFlowValue     `json:"data_flow_values"`
-	DataFlowEdges        []DataFlowEdge      `json:"data_flow_edges"`
-	SemanticOperations   []SemanticOperation `json:"semantic_operations"`
-	CredentialLiterals   []CredentialLiteral `json:"credential_literals"`
-	Diagnostics          []Diagnostic        `json:"diagnostics"`
-	Syntax               string              `json:"syntax_coverage"`
-	Types                string              `json:"types_coverage"`
-	DependenciesCoverage string              `json:"dependencies_coverage"`
-	CallCoverage         string              `json:"call_coverage"`
-	ControlFlowCoverage  string              `json:"control_flow_coverage"`
-	DataFlowCoverage     string              `json:"data_flow_coverage"`
+	Files                []File               `json:"files"`
+	Declarations         []Declaration        `json:"declarations"`
+	Dependencies         []Dependency         `json:"dependencies"`
+	Calls                []Call               `json:"calls"`
+	ControlFlowFunctions []ControlFunction    `json:"control_flow_functions"`
+	ControlFlowBlocks    []ControlBlock       `json:"control_flow_blocks"`
+	ControlFlowEdges     []ControlEdge        `json:"control_flow_edges"`
+	DataFlowValues       []DataFlowValue      `json:"data_flow_values"`
+	DataFlowEdges        []DataFlowEdge       `json:"data_flow_edges"`
+	SemanticOperations   []SemanticOperation  `json:"semantic_operations"`
+	ObjectConstructions  []ObjectConstruction `json:"object_constructions"`
+	CredentialLiterals   []CredentialLiteral  `json:"credential_literals"`
+	Diagnostics          []Diagnostic         `json:"diagnostics"`
+	Syntax               string               `json:"syntax_coverage"`
+	Types                string               `json:"types_coverage"`
+	DependenciesCoverage string               `json:"dependencies_coverage"`
+	CallCoverage         string               `json:"call_coverage"`
+	ControlFlowCoverage  string               `json:"control_flow_coverage"`
+	DataFlowCoverage     string               `json:"data_flow_coverage"`
 }
 
 type File struct {
@@ -104,6 +105,24 @@ type Call struct {
 	File               string `json:"file"`
 	Line               int    `json:"line"`
 	Column             int    `json:"column"`
+}
+
+type ObjectConstruction struct {
+	Caller                        string `json:"caller"`
+	TypeDeclarationID             string `json:"type_declaration_id"`
+	TypeName                      string `json:"type_name"`
+	Operation                     string `json:"operation"`
+	Kind                          string `json:"kind"`
+	Creator                       string `json:"creator"`
+	FactoryTarget                 string `json:"factory_target"`
+	CreatorOwnerTypeDeclarationID string `json:"creator_owner_type_declaration_id"`
+	CreatorStatic                 bool   `json:"creator_static"`
+	FactoryOwnerTypeDeclarationID string `json:"factory_owner_type_declaration_id"`
+	FactoryStatic                 bool   `json:"factory_static"`
+	Resolution                    string `json:"resolution"`
+	File                          string `json:"file"`
+	Line                          int    `json:"line"`
+	Column                        int    `json:"column"`
 }
 
 type ControlFunction struct {
