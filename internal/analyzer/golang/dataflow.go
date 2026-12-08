@@ -33,9 +33,10 @@ type DataFlowValue struct {
 }
 
 type DataFlowEdge struct {
-	From string
-	To   string
-	Kind string
+	From        string
+	To          string
+	Kind        string
+	OperationID string
 }
 
 // BuildDataFlow returns the SSA def-use graph built with the call graph.
@@ -179,7 +180,7 @@ func snapshotSSADataFlow(functions []*ssa.Function, functionIDs map[*ssa.Functio
 							if strings.Contains(cellID, "#memory:") {
 								kind = "memory.store"
 							}
-							graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: kind})
+							graph.Edges = append(graph.Edges, DataFlowEdge{From: valueID, To: cellID, Kind: kind, OperationID: operationID})
 						}
 					}
 				}

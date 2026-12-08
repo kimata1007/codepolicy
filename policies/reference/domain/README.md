@@ -9,3 +9,7 @@ DOM-01 classifies each monetary calculation function with `monetary_calculation:
 | DOM-02 | State field writes on classified types must occur inside the configured method set. Missing method configuration or unresolved writer identity is UNKNOWN. |
 
 For DOM-02, classify the state-owning type with `domain_state_type: "true"` and list its approved receiver methods in `domain_state_change_methods`, as a comma-separated exact method-name list. The Go slice checks direct SSA field writes on the classified type. Writes through memory aliases that cannot be attributed to a concrete field remain outside this initial slice and must not be used to claim broader coverage.
+
+| DOM-03 | Require a successful designated validation before each domain state field write. Unsupported validation result/guard patterns return UNKNOWN. |
+
+For DOM-03, configure `domain_state_validation_methods` on the classified state type. The current Go slice recognizes exact calls to listed methods returning `error`, checks an `error == nil` / `error != nil` guard, and requires the successful branch to dominate each SSA field store. Boolean validators and unrecognized guards return UNKNOWN. The analyzer bounds the generated dominance relation and reports incomplete control-flow coverage when the bound is exceeded.
