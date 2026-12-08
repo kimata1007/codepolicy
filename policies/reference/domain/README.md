@@ -12,7 +12,7 @@ For DOM-02, classify the state-owning type with `domain_state_type: "true"` and 
 
 | DOM-03 | Require a successful designated validation before each domain state field write. Unsupported validation result/guard patterns return UNKNOWN. |
 
-For DOM-03, configure `domain_state_validation_methods` on the classified state type. The current Go slice recognizes exact calls to listed methods returning `error`, checks an `error == nil` / `error != nil` guard, and requires the successful branch to dominate each SSA field store. Boolean validators and unrecognized guards return UNKNOWN. The analyzer bounds the generated dominance relation and reports incomplete control-flow coverage when the bound is exceeded.
+For DOM-03, configure `domain_state_validation_methods` on the classified state type. The Go slice recognizes exact calls to listed methods returning `error`, checks an `error == nil` / `error != nil` guard, and requires the successful branch to dominate each SSA field store. The TypeScript slice recognizes exact calls to listed methods returning `boolean` when the call is the direct condition of an `if` statement (optionally parenthesized or negated); the corresponding successful branch must dominate each direct class-field write. Missing validation is FAIL. Unrecognized return types, compound conditions, indirect writes, and incomplete control-flow analysis are UNKNOWN or outside the direct-field-write slice. Dominance extraction is bounded; the analyzer reports incomplete control-flow coverage when the bound is exceeded.
 
 | DOM-04 | Classified payment methods must successfully check idempotency before direct state writes; unsupported check semantics return UNKNOWN. |
 

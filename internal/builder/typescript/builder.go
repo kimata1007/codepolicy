@@ -161,7 +161,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
-		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "result_status": call.ResultStatus}})
+		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}})
 	}
 	controlFlowBlocks := make(map[string]string, len(analysis.ControlFlowBlocks))
 	for _, block := range analysis.ControlFlowBlocks {
@@ -193,7 +193,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if from == "" || to == "" {
 			continue
 		}
-		addEdge("flows_to", from, to, "exact", edge.Kind+":"+edge.Condition, nil, map[string]map[string]any{"typescript": {"control_flow_kind": edge.Kind, "control_flow_condition": edge.Condition}})
+		edgeKind := "flows_to"
+		if edge.Kind == "dominates" {
+			edgeKind = "control_flow_dominates"
+		}
+		addEdge(edgeKind, from, to, "exact", edge.Kind+":"+edge.Condition, nil, map[string]map[string]any{"typescript": {"control_flow_kind": edge.Kind, "control_flow_condition": edge.Condition}})
 	}
 	dataValues := make(map[string]string, len(analysis.DataFlowValues))
 	for _, value := range analysis.DataFlowValues {
