@@ -368,6 +368,59 @@ func TestDB09FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB10FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-10")
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"write under exclusive mutex", `mu.Lock(); _, _ = db.Exec("UPDATE users SET active = TRUE"); mu.Unlock()`, evaluator.StatusPass},
+		{"write without mutex", `_, _ = db.Exec("UPDATE users SET active = TRUE")`, evaluator.StatusFail},
+		{"write under shared read lock", `mu.RLock(); _, _ = db.Exec("UPDATE users SET active = TRUE"); mu.RUnlock()`, evaluator.StatusFail},
+		{"unsupported try-lock result is unknown", `if !mu.TryLock() { return }; _, _ = db.Exec("UPDATE users SET active = TRUE"); mu.Unlock()`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport (\"database/sql\"; \"sync\")\nfunc Update(db *sql.DB, mu *sync.RWMutex, query string) {\n"+test.body+"\n}\n")
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Update", "path": "internal/store/store.go"}, "values": map[string]string{"requires_exclusive_lock": "true"}}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-10 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB10FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-10")
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"write in async mutex callback", `return mutex.runExclusive(async () => { await pool.query('UPDATE users SET active = TRUE'); });`, evaluator.StatusPass},
+		{"write without mutex callback", `await pool.query('UPDATE users SET active = TRUE');`, evaluator.StatusFail},
+		{"dynamic SQL effect is unknown in callback", `return mutex.runExclusive(async () => { await pool.query(query); });`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Pool { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/async-mutex.d.ts", `declare module 'async-mutex' { export class Mutex { runExclusive<T>(callback: () => Promise<T>): Promise<T> } }`)
+			writeReferenceSource(t, root, "src/store.ts", "import { Pool } from 'pg'; import { Mutex } from 'async-mutex'; export async function Update(pool: Pool, mutex: Mutex, query: string): Promise<void> { "+test.body+" }")
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Update", "path": "src/store.ts"}, "values": map[string]string{"requires_exclusive_lock": "true"}}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-10 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadDatabasePolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

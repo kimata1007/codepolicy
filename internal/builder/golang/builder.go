@@ -302,6 +302,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if operation.SSAOperationID != "" {
 			semanticOperationNodesBySSAID[operation.SSAOperationID] = operationNode
+			for _, block := range controlFlow.Blocks {
+				if block.ID == operation.SSAOperationID || strings.HasPrefix(operation.SSAOperationID, block.ID+"#ctx:") {
+					codepolicyAttributes["control_flow_block_id"] = block.ID
+					result.Nodes[operationNode].Attributes["codepolicy"] = codepolicyAttributes
+					break
+				}
+			}
 			if strings.HasPrefix(operation.Kind, "database.") {
 				databaseQueryOperationNodesBySSAID[operation.SSAOperationID] = operationNode
 			}

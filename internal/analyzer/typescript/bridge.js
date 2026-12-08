@@ -368,6 +368,11 @@ function main() {
         }
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
+      if (module === "async-mutex" && name === "runExclusive") {
+        const callback = (node.arguments || []).find((argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument));
+        const lock_callback = callback ? functionIDsByNode.get(callback) || "" : "";
+        return { kind: "lock.acquire", module, symbol: name, lock_mode: "write", lock_callback, lock_callback_resolution: lock_callback ? "exact" : "unknown" };
+      }
       const literal = (value) => ts.isStringLiteralLike(value) ? value.text.trim().toLowerCase() : "";
       const propertyLiteral = (object, key) => {
         if (!object || !ts.isObjectLiteralExpression(object)) return "";
@@ -882,6 +887,9 @@ function main() {
                 database_table_resolution: operation.database_table_resolution || "",
                 database_query_inputs: operation.database_query_inputs || [],
                 database_query_resolution: operation.database_query_resolution || "",
+                lock_mode: operation.lock_mode || "",
+                lock_callback: operation.lock_callback || "",
+                lock_callback_resolution: operation.lock_callback_resolution || "",
                 file: fn.file,
                 line: position.line + 1,
                 column: position.character + 1,

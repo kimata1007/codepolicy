@@ -37,3 +37,13 @@ constructed query, and reports UNKNOWN when a dynamic query has no resolved
 classified source. The current flow recognition covers direct parameter use
 and supported local transformations; aliases or paths the analyzers cannot
 resolve remain UNKNOWN.
+
+`DB-10` applies to functions classified with `requires_exclusive_lock: true`.
+For Go, it requires a `sync.Mutex` or write-mode `sync.RWMutex` lock to cover
+the database update in the modeled control-flow graph; a shared read lock does
+not satisfy the rule. For TypeScript, it recognizes updates inside an
+`async-mutex` `Mutex.runExclusive` callback. A dynamic SQL operation whose
+read/write effect is unknown, an unsupported lock form, or incomplete required
+analysis yields UNKNOWN. The Go rule proves lock acquisition before the update
+and release after the update (or a paired deferred release proven on all exit
+paths).
