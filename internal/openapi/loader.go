@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/kimata1007/codepolicy/pkg/model"
@@ -244,8 +245,8 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 			if !ok {
 				continue
 			}
-			requestSchema, requestResolution := extractRequestSchema(pathItem, rawOperation)
-			responseSchemas, responseResolution := extractResponseSchemas(rawOperation)
+			requestSchema, requestResolution := extractRequestSchema(pathItem, rawOperation, document)
+			responseSchemas, responseResolution := extractResponseSchemas(rawOperation, document)
 			item := operation{
 				method: method, path: pathName,
 				operationID:              stringValue(rawOperation["operationId"]),
@@ -282,7 +283,7 @@ func hasRequestSchema(pathItem, operation map[string]any) bool {
 	return ref
 }
 
-func extractRequestSchema(pathItem, operation map[string]any) (map[string]any, string) {
+func extractRequestSchema(pathItem, operation, document map[string]any) (map[string]any, string) {
 	if hasSchemaBearingParameters(pathItem["parameters"]) || hasSchemaBearingParameters(operation["parameters"]) {
 		return nil, "unsupported"
 	}
@@ -309,10 +310,11 @@ func extractRequestSchema(pathItem, operation map[string]any) (map[string]any, s
 		if !isJSONMediaType(mediaType) {
 			return nil, "unsupported"
 		}
-		if containsSchemaReference(rawSchema) {
+		resolved, ok := resolveSchemaReferences(rawSchema, document, map[string]bool{}, 0)
+		if !ok {
 			return nil, "unresolved"
 		}
-		normalized, supported := normalizeSchema(rawSchema)
+		normalized, supported := normalizeSchema(resolved)
 		if !supported {
 			return nil, "unsupported"
 		}
@@ -327,7 +329,7 @@ func extractRequestSchema(pathItem, operation map[string]any) (map[string]any, s
 	return selected, "exact"
 }
 
-func extractResponseSchemas(operation map[string]any) ([]map[string]any, string) {
+func extractResponseSchemas(operation, document map[string]any) ([]map[string]any, string) {
 	responses, ok := asStringMap(operation["responses"])
 	if !ok {
 		return nil, "absent"
@@ -360,10 +362,11 @@ func extractResponseSchemas(operation map[string]any) ([]map[string]any, string)
 				resolution = "unsupported"
 				continue
 			}
-			if containsSchemaReference(rawSchema) {
+			resolved, ok := resolveSchemaReferences(rawSchema, document, map[string]bool{}, 0)
+			if !ok {
 				return nil, "unresolved"
 			}
-			normalized, supported := normalizeSchema(rawSchema)
+			normalized, supported := normalizeSchema(resolved)
 			if !supported {
 				resolution = "unsupported"
 				continue
@@ -382,25 +385,77 @@ func isJSONMediaType(mediaType string) bool {
 	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
 }
 
-func containsSchemaReference(value any) bool {
-	switch value := value.(type) {
-	case map[string]any:
-		if _, exists := value["$ref"]; exists {
-			return true
-		}
-		for _, nested := range value {
-			if containsSchemaReference(nested) {
-				return true
+func resolveSchemaReferences(value any, document map[string]any, stack map[string]bool, depth int) (any, bool) {
+	if depth > 32 {
+		return nil, false
+	}
+	if raw, ok := asStringMap(value); ok {
+		if reference, exists := raw["$ref"]; exists {
+			ref, valid := reference.(string)
+			if !valid || len(raw) != 1 || !strings.HasPrefix(ref, "#/") || stack[ref] {
+				return nil, false
 			}
-		}
-	case []any:
-		for _, nested := range value {
-			if containsSchemaReference(nested) {
-				return true
+			target, found := resolveJSONPointer(document, ref)
+			if !found {
+				return nil, false
 			}
+			stack[ref] = true
+			resolved, ok := resolveSchemaReferences(target, document, stack, depth+1)
+			delete(stack, ref)
+			return resolved, ok
+		}
+		resolved := make(map[string]any, len(raw))
+		for key, child := range raw {
+			value, ok := resolveSchemaReferences(child, document, stack, depth+1)
+			if !ok {
+				return nil, false
+			}
+			resolved[key] = value
+		}
+		return resolved, true
+	}
+	if values, ok := value.([]any); ok {
+		resolved := make([]any, len(values))
+		for index, child := range values {
+			value, ok := resolveSchemaReferences(child, document, stack, depth+1)
+			if !ok {
+				return nil, false
+			}
+			resolved[index] = value
+		}
+		return resolved, true
+	}
+	return value, true
+}
+
+func resolveJSONPointer(document map[string]any, ref string) (any, bool) {
+	if ref == "#" {
+		return document, true
+	}
+	if !strings.HasPrefix(ref, "#/") {
+		return nil, false
+	}
+	var current any = document
+	for _, token := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+		token = strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
+		switch value := current.(type) {
+		case map[string]any:
+			var exists bool
+			current, exists = value[token]
+			if !exists {
+				return nil, false
+			}
+		case []any:
+			index, err := strconv.Atoi(token)
+			if err != nil || index < 0 || index >= len(value) {
+				return nil, false
+			}
+			current = value[index]
+		default:
+			return nil, false
 		}
 	}
-	return false
+	return current, true
 }
 
 // normalizeSchema keeps a conservative JSON Schema subset. Unknown constraints

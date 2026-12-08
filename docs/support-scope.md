@@ -89,9 +89,11 @@ expressions, routes from unsupported frameworks, and contract endpoints for
 which no implementation route is found remain UNKNOWN.
 
 OpenAPI request and response schemas are detected. The current comparable
-subset is inline JSON schemas with primitive, object, array, required-field, and
-additional-properties constraints. References, composition keywords, and
-unsupported constraints remain unresolved and produce UNKNOWN.
+subset is JSON schemas with primitive, object, array, required-field, and
+additional-properties constraints. Repository-local JSON Pointer references to
+schemas are resolved with depth and cycle limits. External, missing, and
+recursive references, composition keywords, and unsupported constraints remain
+unresolved and produce UNKNOWN.
 
 Go schema extraction currently covers direct `json.NewDecoder(request.Body).Decode(&value)`
 and `json.NewEncoder(responseWriter).Encode(value)` calls in a typed
