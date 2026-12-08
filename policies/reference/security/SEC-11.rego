@@ -14,6 +14,7 @@ violations := [finding |
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "tenant_scope_required", "") == "true"
 	not has_preceding_call(owner.id, operation)
+	not has_incomplete_call_graph
 	finding := {"message": "tenant-scoped function accesses the database without a tenant check", "subject": operation.id, "related": [owner.id], "evidence": fact.evidence_ids}
 ]
 
@@ -28,9 +29,9 @@ unclassified_or_unproven_checks := [finding |
 	owner_edge.to == operation.id
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "tenant_scope_required", "") == "true"
-	has_preceding_call(owner.id, operation)
 	not has_shared_tenant_validation(owner.id, operation)
-	finding := {"message": "tenant validation cannot be proven for this database access", "subject": operation.id, "reason": "the preceding call is unclassified or does not receive the same direct tenant parameter", "evidence": fact.evidence_ids}
+	may_be_unproven(owner.id, operation)
+	finding := {"message": "tenant validation cannot be proven for this database access", "subject": operation.id, "reason": "the preceding call is unclassified, call-graph coverage is incomplete, or the same direct tenant parameter is not proven", "evidence": fact.evidence_ids}
 ]
 
 incomplete_operation_coverage := [finding |
@@ -52,14 +53,12 @@ has_preceding_call(owner_id, operation) if {
 }
 
 has_shared_tenant_validation(owner_id, operation) if {
-	operation_ssa := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
 	some use in input.edges
 	use.kind == "flows_to"
-	object.get(object.get(use.attributes, "go", {}), "data_flow_kind", "") == "direct_call_argument"
-	database_block := input.nodes[use.to]
-	database_block.name == operation_ssa
+	direct_data_flow_kind(use) == "direct_call_argument"
+	direct_flow_targets_operation(use, operation)
 	tenant_parameter := input.nodes[use.from]
-	object.get(object.get(tenant_parameter.attributes, "go", {}), "value_kind", "") == "parameter"
+	is_parameter(tenant_parameter)
 	some call in input.edges
 	call.kind == "calls"
 	call.from == owner_id
@@ -68,13 +67,48 @@ has_shared_tenant_validation(owner_id, operation) if {
 	evidence.location.start_line < operation.location.start_line
 	target := input.nodes[call.to]
 	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "tenant_validation"
-	guard_ssa := object.get(object.get(call.attributes, "go", {}), "ssa_operation_id", "")
-	some guard_use in input.edges
-	guard_use.kind == "flows_to"
-	guard_use.from == tenant_parameter.id
-	object.get(object.get(guard_use.attributes, "go", {}), "data_flow_kind", "") == "direct_call_argument"
-	guard_block := input.nodes[guard_use.to]
-	guard_block.name == guard_ssa
+	call_uses_same_parameter(call, target, tenant_parameter)
+}
+
+direct_data_flow_kind(edge) := object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", object.get(object.get(edge.attributes, "typescript", {}), "data_flow_kind", ""))
+
+direct_flow_targets_operation(edge, operation) if {
+	edge.to == operation.id
+}
+
+direct_flow_targets_operation(edge, operation) if {
+	ssa_operation_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
+	ssa_operation_id != ""
+	target := input.nodes[edge.to]
+	target.name == ssa_operation_id
+}
+
+is_parameter(value) if {
+	value_kind := object.get(object.get(value.attributes, "go", {}), "value_kind", object.get(object.get(value.attributes, "typescript", {}), "value_kind", ""))
+	value_kind == "parameter"
+}
+
+call_uses_same_parameter(call, target, parameter) if {
+	some use in input.edges
+	use.kind == "flows_to"
+	use.from == parameter.id
+	direct_data_flow_kind(use) == "direct_call_argument"
+	call_block := input.nodes[use.to]
+	call_ssa := object.get(object.get(call.attributes, "go", {}), "ssa_operation_id", "")
+	call_ssa != ""
+	call_block.name == call_ssa
+}
+
+call_uses_same_parameter(call, target, parameter) if {
+	some use in input.edges
+	use.kind == "flows_to"
+	use.from == parameter.id
+	direct_data_flow_kind(use) == "call.argument"
+	validated_parameter := input.nodes[use.to]
+	validated_function := object.get(object.get(validated_parameter.attributes, "typescript", {}), "function_id", "")
+	validated_function != ""
+	target_declaration := object.get(object.get(target.attributes, "typescript", {}), "declaration_id", "")
+	validated_function == target_declaration
 }
 
 source_precedes(first, second) if {
@@ -84,4 +118,19 @@ source_precedes(first, second) if {
 source_precedes(first, second) if {
 	first.start_line == second.start_line
 	first.start_column < second.start_column
+}
+
+has_incomplete_call_graph if {
+	some coverage in input.coverage
+	coverage.feature == "call_graph"
+	coverage.scope == "repository"
+	coverage.status != "complete"
+}
+
+may_be_unproven(owner_id, operation) if {
+	has_preceding_call(owner_id, operation)
+}
+
+may_be_unproven(_, _) if {
+	has_incomplete_call_graph
 }
