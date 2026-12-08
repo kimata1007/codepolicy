@@ -531,6 +531,55 @@ export function run() { unknownEffect(); return readFileSync("./config.json"); }
 	}
 }
 
+func TestInternalPathPolicyFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch07 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-07" {
+			arch07 = policy
+		}
+	}
+	if arch07.Manifest.ID == "" {
+		t.Fatal("ARCH-07 policy is missing")
+	}
+	for _, test := range []struct {
+		name       string
+		sourcePath string
+		targetPath string
+		importPath string
+		want       string
+	}{
+		{name: "source inside internal boundary is allowed", sourcePath: "src/internal/client.ts", targetPath: "src/internal/secret.ts", importPath: "./secret", want: evaluator.StatusPass},
+		{name: "source outside internal boundary is rejected", sourcePath: "other/client.ts", targetPath: "src/internal/secret.ts", importPath: "../src/internal/secret", want: evaluator.StatusFail},
+		{name: "unresolved internal dependency is unknown", sourcePath: "other/client.ts", importPath: "../src/internal/missing", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts","other/**/*.ts"]}`)
+			writeReferenceSource(t, root, test.sourcePath, `import { secret } from "`+test.importPath+`";
+export function run() { return secret; }`)
+			if test.targetPath != "" {
+				writeReferenceSource(t, root, test.targetPath, "export const secret = 1;\n")
+			}
+			result := evaluateArchitectureSource(t, arch07, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
