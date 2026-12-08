@@ -125,3 +125,53 @@ func TestDATA02FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA03FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-03 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-03: %v", err)
+	}
+	tests := []struct {
+		name, body, want string
+		sendsData        bool
+	}{
+		{name: "sensitive input is not sent", body: "func Send(data string) { _ = data }", want: evaluator.StatusPass},
+		{name: "sensitive parameter is sent as request URL", body: "func Send(data string) { _, _ = http.Get(data) }", sendsData: true, want: evaluator.StatusFail},
+		{name: "transformed external request target is unknown", body: "func Send(data string) { url := \"https://service.example.test/\" + data; _, _ = http.Get(url) }", sendsData: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.sendsData {
+				imports = "import \"net/http\"\n"
+			}
+			writeReferenceSource(t, root, "internal/export/export.go", "package export\n"+imports+test.body+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/export/export.go"},
+				"values":   map[string]string{"sensitive_external_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-03 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
