@@ -16,7 +16,7 @@ For DOM-03, configure `domain_state_validation_methods` on the classified state 
 
 | DOM-04 | Classified payment methods must successfully check idempotency before direct state writes; unsupported check semantics return UNKNOWN. |
 
-For DOM-04, classify the payment method with `payment_operation: "true"` and list accepted check methods in `idempotency_check_methods`. The initial Go slice requires the error-nil success branch from an exact designated call to dominate every direct field store in that method. Boolean result checks, unsupported guards, and methods without directly analyzable field writes return UNKNOWN. Indirect database and cross-function effects are outside this slice.
+For DOM-04, classify the payment method with `payment_operation: "true"` and list accepted check methods in `idempotency_check_methods`. The Go slice requires the error-nil success branch from an exact designated call to dominate every direct field store in that method. The TypeScript slice recognizes a listed method returning `boolean` when its call is the direct condition of an `if` (optionally parenthesized or negated), and requires its successful branch to dominate each direct class-field write. Missing checks are FAIL; unrecognized guards or missing configuration are UNKNOWN. Indirect database and cross-function effects are outside this slice.
 
 | DOM-05 | Classified transfer methods must write through a transaction handle with successful-path commit/rollback attempts. Direct database writes are FAIL; unresolved transaction identity is UNKNOWN. |
 

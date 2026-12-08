@@ -738,3 +738,84 @@ func TestDOM03FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM04FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-04" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-04 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-04: %v", err)
+	}
+	tests := []struct {
+		name, source, checkMethods, want string
+	}{
+		{
+			name:         "successful boolean idempotency guard dominates payment state update",
+			source:       "export class Payment { private charged = false; private isIdempotent(key: string): boolean { return key.length > 0; } charge(key: string): boolean { if (!this.isIdempotent(key)) return false; this.charged = true; return true; } }",
+			checkMethods: "isIdempotent",
+			want:         evaluator.StatusPass,
+		},
+		{
+			name:         "payment state update without idempotency check fails",
+			source:       "export class Payment { private charged = false; charge(key: string): boolean { this.charged = true; return true; } }",
+			checkMethods: "isIdempotent",
+			want:         evaluator.StatusFail,
+		},
+		{
+			name:         "boolean idempotency call without a guard is unknown",
+			source:       "export class Payment { private charged = false; private isIdempotent(key: string): boolean { return key.length > 0; } charge(key: string): boolean { this.isIdempotent(key); this.charged = true; return true; } }",
+			checkMethods: "isIdempotent",
+			want:         evaluator.StatusUnknown,
+		},
+		{
+			name:   "missing idempotency method configuration is unknown",
+			source: "export class Payment { private charged = false; charge(key: string): boolean { this.charged = true; return true; } }",
+			want:   evaluator.StatusUnknown,
+		},
+		{
+			name:         "direct boolean success branch dominates payment state update",
+			source:       "export class Payment { private charged = false; private isIdempotent(key: string): boolean { return key.length > 0; } charge(key: string): boolean { if (this.isIdempotent(key)) { this.charged = true; return true; } return false; } }",
+			checkMethods: "isIdempotent",
+			want:         evaluator.StatusPass,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/payment.ts", test.source+"\n")
+			values := map[string]string{"payment_operation": "true"}
+			if test.checkMethods != "" {
+				values["idempotency_check_methods"] = test.checkMethods
+			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "method", "name": "charge", "path": "src/payment.ts"},
+				"values":   values,
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-04 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
