@@ -142,7 +142,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
-		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution}})
+		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "result_status": call.ResultStatus}})
 	}
 	controlFlowBlocks := make(map[string]string, len(analysis.ControlFlowBlocks))
 	for _, block := range analysis.ControlFlowBlocks {
@@ -156,7 +156,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			location = &model.Location{Path: block.File, StartLine: block.Line}
 			evidenceIDs = append(evidenceIDs, addEvidence("source.control_flow", block.File, block.Line, 1))
 		}
-		id := addNode("operation", block.Kind, "typescript", block.ID, location, map[string]map[string]any{"typescript": {"function_id": block.Function, "control_flow_kind": block.Kind}}, evidenceIDs...)
+		id := addNode("operation", block.Kind, "typescript", block.ID, location, map[string]map[string]any{"typescript": {"function_id": block.Function, "control_flow_kind": block.Kind, "block_id": block.ID}}, evidenceIDs...)
 		controlFlowBlocks[block.ID] = id
 	}
 	for _, function := range analysis.ControlFlowFunctions {
@@ -209,6 +209,9 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.operation", operation.File, operation.Line, operation.Column)
 		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
+		if operation.ControlFlowBlock != "" {
+			attributes["control_flow_block"] = operation.ControlFlowBlock
+		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution

@@ -90,15 +90,17 @@ type Diagnostic struct {
 }
 
 type Call struct {
-	Caller       string `json:"caller"`
-	Target       string `json:"target"`
-	Kind         string `json:"kind"`
-	DispatchKind string `json:"dispatch_kind"`
-	Interface    string `json:"interface_name"`
-	Resolution   string `json:"resolution"`
-	File         string `json:"file"`
-	Line         int    `json:"line"`
-	Column       int    `json:"column"`
+	Caller           string `json:"caller"`
+	Target           string `json:"target"`
+	Kind             string `json:"kind"`
+	DispatchKind     string `json:"dispatch_kind"`
+	Interface        string `json:"interface_name"`
+	ControlFlowBlock string `json:"control_flow_block"`
+	ResultStatus     string `json:"result_status"`
+	Resolution       string `json:"resolution"`
+	File             string `json:"file"`
+	Line             int    `json:"line"`
+	Column           int    `json:"column"`
 }
 
 type ControlFunction struct {
@@ -158,6 +160,7 @@ type SemanticOperation struct {
 	ResourceResolution    string `json:"resource_resolution"`
 	DurationNanos         int64  `json:"duration_ns"`
 	DurationResolution    string `json:"duration_resolution"`
+	ControlFlowBlock      string `json:"control_flow_block"`
 	File                  string `json:"file"`
 	Line                  int    `json:"line"`
 	Column                int    `json:"column"`

@@ -420,6 +420,7 @@ function main() {
     };
 
     const cfgBlockIDs = new Set();
+    const controlFlowBlockByStatement = new WeakMap();
     const addControlBlock = (id, functionID, kind, file, line) => {
       if (!cfgBlockIDs.has(id)) {
         cfgBlockIDs.add(id);
@@ -446,7 +447,15 @@ function main() {
         const position = statement ? fn.node.getSourceFile().getLineAndCharacterOfPosition(statement.getStart(fn.node.getSourceFile())) : { line: fn.line - 1 };
         const line = position.line + 1;
         const start = statement ? statement.getStart(fn.node.getSourceFile()) : 0;
-        return addControlBlock(`${fn.id}#cfg:${start}:${kind}`, fn.id, kind, fn.file, line);
+        const id = addControlBlock(`${fn.id}#cfg:${start}:${kind}`, fn.id, kind, fn.file, line);
+        controlFlowBlockByStatement.set(statement, id);
+        return id;
+      };
+      const controlBlockForNode = (node) => {
+        for (let current = node; current && current !== body; current = current.parent) {
+          if (ts.isStatement(current)) return controlFlowBlockByStatement.get(current) || "";
+        }
+        return "";
       };
       const buildStatements = (statements, next) => {
         let current = next;
@@ -514,14 +523,21 @@ function main() {
           const position = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart(node.getSourceFile()));
           const callKind = ts.isNewExpression(node) ? "constructor" : (ts.isAwaitExpression(node.parent) ? "await" : (node.questionDotToken ? "optional" : "direct"));
           const dispatch = dispatchMetadata(node);
-          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          let resultStatus = "unknown";
+          if (ts.isCallExpression(node) && node.parent && ts.isExpressionStatement(node.parent) && node.parent.expression === node) {
+            try {
+              const signature = checker.getResolvedSignature(node);
+              if (signature && checker.typeToString(signature.getReturnType()) === "void") resultStatus = "discarded_void";
+            } catch (_) {}
+          }
+          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
           if (ts.isCallExpression(node)) {
             const symbol = checker.getSymbolAtLocation(node.expression) || (ts.isPropertyAccessExpression(node.expression) ? checker.getSymbolAtLocation(node.expression.name) : null);
             const operation = semanticKind(node, symbol);
             if (operation) {
-              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", file: fn.file, line: position.line + 1, column: position.character + 1 });
+              semanticOperations.push({ ...operation, caller: fn.id, target: target.target, resolution: "exact", control_flow_block: controlBlockForNode(node), file: fn.file, line: position.line + 1, column: position.character + 1 });
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);

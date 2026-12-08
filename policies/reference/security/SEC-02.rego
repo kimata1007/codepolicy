@@ -116,6 +116,62 @@ has_authorization_success_before(function_id, operation) if {
 	authorization_error_check_guards_update(call_node.id, operation_node.id)
 }
 
+has_authorization_success_before(function_id, operation) if {
+	some edge in input.edges
+	edge.kind == "calls"
+	edge.from == function_id
+	edge.certainty == "exact"
+	target := input.nodes[edge.to]
+	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+	call_attributes := object.get(edge.attributes, "typescript", {})
+	call_attributes.result_status == "discarded_void"
+	not typescript_control_flow_is_incomplete
+	call_node := typescript_control_flow_node(call_attributes.control_flow_block)
+	operation_attributes := object.get(operation.attributes, "codepolicy", {})
+	operation_node := typescript_control_flow_node(operation_attributes.control_flow_block)
+	some entry in input.edges
+	entry.kind == "control_flow_entry"
+	entry.from == function_id
+	typescript_reachable(entry.to, call_node.id)
+	typescript_reachable(call_node.id, operation_node.id)
+	not reachable_avoiding(entry.to, operation_node.id, call_node.id)
+}
+
+typescript_control_flow_is_incomplete if {
+	some coverage in input.coverage
+	coverage.feature == "control_flow"
+	coverage.scope == "repository"
+	coverage.status != "complete"
+}
+
+typescript_control_flow_node(block_id) := node if {
+	block_id != ""
+	some node in input.nodes
+	node.kind == "operation"
+	object.get(object.get(node.attributes, "typescript", {}), "block_id", "") == block_id
+}
+
+reachable_avoiding(from, to, excluded) if {
+	remaining_graph := {source: destinations |
+		some edge in input.edges
+		edge.kind == "flows_to"
+		edge.from != excluded
+		edge.to != excluded
+		object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "flows_to"
+			candidate.from == source
+			candidate.from != excluded
+			candidate.to != excluded
+			object.get(object.get(candidate.attributes, "typescript", {}), "control_flow_kind", "") != ""
+		}
+	}
+	reachable_nodes := graph.reachable(remaining_graph, {from})
+	to in reachable_nodes
+}
+
 call_has_no_result(call_node_id) if {
 	not has_call_result(call_node_id)
 	
@@ -175,6 +231,23 @@ control_flow_node(ssa_id) := node if {
 
 reachable(from, to) if {
 	reachable_nodes := graph.reachable(control_flow_graph, {from})
+	to in reachable_nodes
+}
+
+typescript_reachable(from, to) if {
+	ts_graph := {source: destinations |
+		some edge in input.edges
+		edge.kind == "flows_to"
+		object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "flows_to"
+			object.get(object.get(candidate.attributes, "typescript", {}), "control_flow_kind", "") != ""
+			candidate.from == source
+		}
+	}
+	reachable_nodes := graph.reachable(ts_graph, {from})
 	to in reachable_nodes
 }
 
