@@ -215,6 +215,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if strings.HasPrefix(operation.Kind, "network.") {
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution
+			attributes["request_scheme_resolution"] = operation.RequestSchemeResolution
+			if operation.RequestScheme != "" {
+				attributes["request_scheme"] = operation.RequestScheme
+			}
 			if operation.Destination != "" {
 				attributes["destination"] = operation.Destination
 			}
