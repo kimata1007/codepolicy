@@ -543,3 +543,52 @@ func TestDATA02FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA03FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "DATA-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-03 policy is missing")
+	}
+	tests := []struct {
+		name, body, want string
+	}{
+		{"sensitive input is not sent", "export function send(data: string): void { void data; }", evaluator.StatusPass},
+		{"sensitive input is used as request target", "export async function send(data: string): Promise<void> { await fetch(data); }", evaluator.StatusFail},
+		{"transformed request target is unknown", "export async function send(data: string): Promise<void> { const url = 'https://service.example/' + data; await fetch(url); }", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"ESNext\",\"moduleResolution\":\"bundler\",\"strict\":true,\"skipLibCheck\":true},\"include\":[\"src/**/*.ts\"]}")
+			writeReferenceSource(t, root, "src/export.ts", test.body)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "send", "path": "src/export.ts"},
+				"values":   map[string]string{"sensitive_external_input": "true"},
+			}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DATA-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
