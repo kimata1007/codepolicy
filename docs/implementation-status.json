@@ -263,7 +263,14 @@
     },
     {
       "id": "I16",
-      "status": "not_started"
+      "status": "in_progress",
+      "pull_request": 99,
+      "branch": "codex/i16-cli-reporter",
+      "stacked_pull_requests": [
+        97,
+        98,
+        99
+      ]
     },
     {
       "id": "I17",
