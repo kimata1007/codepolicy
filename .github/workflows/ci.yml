@@ -15,7 +15,37 @@ concurrency:
 
 jobs:
   go:
-    name: Go and TypeScript checks (Ubuntu Latest, Node 26)
+    name: Go checks (Ubuntu Latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Go version
+        run: go version
+      - name: Format
+        shell: bash
+        run: |
+          set -euo pipefail
+          files="$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)"
+          if [[ -n "$files" ]]; then
+            printf 'Run gofmt on:\n%s\n' "$files"
+            exit 1
+          fi
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build ./...
+
+  typescript:
+    name: TypeScript checks (Ubuntu Latest, Node 26)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -36,21 +66,10 @@ jobs:
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
           echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
-      - name: Go version
-        run: go version
-      - name: Format
-        shell: bash
-        run: |
-          set -euo pipefail
-          files="$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)"
-          if [[ -n "$files" ]]; then
-            printf 'Run gofmt on:\n%s\n' "$files"
-            exit 1
-          fi
-      - name: Test
-        run: go test ./...
-      - name: Build
-        run: go build ./...
+      - name: Test TypeScript analysis
+        run: go test ./internal/analyzer/typescript ./internal/builder/typescript ./internal/loader/typescript
+      - name: Test TypeScript CLI and policies
+        run: go test ./internal/cli ./internal/policies -run TypeScript
 
   system-model-schema:
     name: System Model schema
