@@ -61,3 +61,31 @@ The current implementation checks the media type and status selection. It does
 not prove that every runtime error branch was extracted or validate the error
 payload against the OpenAPI schema. Unsupported error helpers and response
 frameworks remain outside the analyzed subset.
+
+## API-05: Require API input validation
+
+API-05 applies when a matched OpenAPI operation declares a request schema and
+the source route has a statically extracted request schema. It requires the
+route handler to make a direct, resolved call to a function classified with
+`api_input_validator: "true"`. A missing classified validator is FAIL. An
+unresolved source request schema, an unclassified local helper call, an
+unmatched route, or incomplete call-graph coverage is UNKNOWN.
+
+Example classification:
+
+```json
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": { "kind": "function", "name": "ValidateRequest" },
+      "values": { "api_input_validator": "true" }
+    }
+  ]
+}
+```
+
+The classification is an owner assertion that the function validates API input.
+The current policy verifies the direct call from the route handler; it does not
+prove that the decoded request value is passed into the validator or that every
+field is checked. Indirect validators remain UNKNOWN.

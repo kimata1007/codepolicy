@@ -129,3 +129,11 @@ database operation. An unclassified preceding call or unresolved flow produces
 UNKNOWN. Go support covers `database/sql` and the supported `sqlx` and GORM
 operations. TypeScript support covers the recognized `pg`, `mysql`,
 `mysql2`, `sequelize`, `knex`, and `@prisma/client` database operations.
+
+
+For API-05, classify validator functions with `api_input_validator: "true"`.
+The route handler must call the classified function directly with an exact
+call-graph edge. This is an owner assertion about the validator's behavior; the
+current rule does not prove that the decoded body is passed to it or that every
+field is checked. Unclassified local helper calls and indirect validator calls
+remain UNKNOWN.
