@@ -933,6 +933,70 @@ func TestExternalFeatureInterfacePolicyFromSource(t *testing.T) {
 	}
 }
 
+func TestExternalFeatureInterfacePolicyFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "ARCH-06" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("ARCH-06 policy is missing")
+	}
+	tests := []struct {
+		name      string
+		function  string
+		classPath string
+		want      string
+	}{
+		{name: "classified interface dispatch is allowed", function: "process", classPath: "src/ports.ts", want: evaluator.StatusPass},
+		{name: "concrete feature call bypasses interface", function: "processConcrete", classPath: "src/adapter.ts", want: evaluator.StatusFail},
+		{name: "unresolved callback is unknown", function: "processUnknown", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/ports.ts", `export interface Gateway { charge(): void; }`)
+			writeReferenceSource(t, root, "src/adapter.ts", `import type { Gateway } from "./ports"; export class Adapter implements Gateway { charge(): void {} }`)
+			writeReferenceSource(t, root, "src/process.ts", `import type { Gateway } from "./ports";
+import type { Adapter } from "./adapter";
+export function process(gateway: Gateway) { gateway.charge(); }
+export function processConcrete(gateway: Adapter) { gateway.charge(); }
+export function processUnknown(callback: () => void) { callback(); }
+`)
+			declarations := []map[string]any{
+				{"selector": map[string]string{"kind": "function", "name": test.function, "path": "src/process.ts"}, "values": map[string]string{"required_interface": "Gateway"}},
+			}
+			if test.classPath != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "method", "name": "charge", "path": test.classPath},
+					"values":   map[string]string{"external_feature": "Gateway"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root string, declarations []map[string]any) evaluator.Result {
 	t.Helper()
 	args := []string{"analyze"}
@@ -957,6 +1021,9 @@ func evaluateArchitectureSource(t *testing.T, policy manifest.Policy, root strin
 		t.Fatalf("decode analyzed System Model: %v", err)
 	}
 	result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+	if result.Status != evaluator.StatusPass {
+		t.Logf("source analysis coverage=%#v diagnostics=%#v", system.Coverage, system.Diagnostics)
+	}
 	if result.Status != evaluator.StatusPass {
 		findings := append(append([]evaluator.Finding(nil), result.Violations...), result.Unknowns...)
 		if len(findings) > 0 {

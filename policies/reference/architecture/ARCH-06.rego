@@ -13,7 +13,7 @@ bypass_violations := [finding |
 	external_feature := object.get(object.get(target.attributes, "codepolicy", {}), "external_feature", "")
 	required != ""
 	external_feature == required
-	object.get(object.get(edge.attributes, "go", {}), "call_kind", "") != "interface"
+	not has_required_interface_dispatch(edge, required)
 	finding := {"message": "external feature is called without the required interface dispatch", "subject": edge.id, "related": [edge.from, edge.to], "evidence": edge.evidence_ids}
 ]
 
@@ -28,11 +28,11 @@ unresolved_unknowns := [finding |
 unclassified_interface_unknowns := [finding |
 	some edge in input.edges
 	edge.kind == "calls"
-	object.get(object.get(edge.attributes, "go", {}), "call_kind", "") == "interface"
+	is_interface_dispatch(edge)
 	source := input.nodes[edge.from]
 	required := object.get(object.get(source.attributes, "codepolicy", {}), "required_interface", "")
 	required != ""
-	object.get(object.get(edge.attributes, "go", {}), "interface", "") != required
+	not has_required_interface_dispatch(edge, required)
 	finding := {"message": "interface dispatch target is not classified", "subject": edge.id, "reason": "the interface target cannot be matched to the required port", "evidence": edge.evidence_ids}
 ]
 
@@ -65,9 +65,26 @@ has_valid_interface_call(caller_id) if {
 	edge.from == caller_id
 	source := input.nodes[edge.from]
 	required := object.get(object.get(source.attributes, "codepolicy", {}), "required_interface", "")
+	has_required_interface_dispatch(edge, required)
+	required != ""
+}
+
+is_interface_dispatch(edge) if {
+	object.get(object.get(edge.attributes, "go", {}), "call_kind", "") == "interface"
+}
+
+is_interface_dispatch(edge) if {
+	object.get(object.get(edge.attributes, "typescript", {}), "dispatch_kind", "") == "interface"
+}
+
+has_required_interface_dispatch(edge, required) if {
 	object.get(object.get(edge.attributes, "go", {}), "call_kind", "") == "interface"
 	object.get(object.get(edge.attributes, "go", {}), "interface", "") == required
-	required != ""
+}
+
+has_required_interface_dispatch(edge, required) if {
+	object.get(object.get(edge.attributes, "typescript", {}), "dispatch_kind", "") == "interface"
+	object.get(object.get(edge.attributes, "typescript", {}), "interface_name", "") == required
 }
 
 has_unresolved_call(caller_id) if {

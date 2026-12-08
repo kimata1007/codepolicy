@@ -99,6 +99,7 @@ function main() {
     const functionNodes = [];
     const functionIDsByNode = new WeakMap();
     const functionIDsBySymbol = new Map();
+    const declarationIDsBySymbol = new Map();
     const valuesBySymbol = new Map();
     const returnValuesByFunction = new Map();
     const parametersByFunction = new Map();
@@ -125,6 +126,7 @@ function main() {
         let kind = "";
         if (ts.isFunctionDeclaration(node)) kind = "function";
         else if (ts.isMethodDeclaration(node)) kind = "method";
+        else if (ts.isMethodSignature(node)) kind = "method";
         else if (ts.isConstructorDeclaration(node)) kind = "method";
         else if (ts.isClassDeclaration(node)) kind = "type";
         else if (ts.isInterfaceDeclaration(node)) kind = "interface";
@@ -148,7 +150,8 @@ function main() {
           const modifierTarget = (kind === "variable" || callableVariable) ? node.parent.parent : node;
           const modifiers = isConstructor ? [] : (ts.canHaveModifiers(modifierTarget) ? ts.getModifiers(modifierTarget) || [] : []);
           declarations.push({ id, name, kind, file: sourcePath, line: position.line + 1, column: position.character + 1, type, exported: modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) || !!(symbol && (symbol.getFlags() & ts.SymbolFlags.ExportValue)) });
-          if (kind === "function" || kind === "method") {
+          if (symbol) declarationIDsBySymbol.set(symbol, id);
+          if ((kind === "function" || kind === "method") && !ts.isMethodSignature(node)) {
             const fnNode = callableVariable ? node.initializer : node;
             addFunctionNode(fnNode, id, name, kind, type, position.line + 1, position.character + 1, symbol);
             if (isConstructor && node.parent.name) {
@@ -213,13 +216,23 @@ function main() {
       symbol = unwrapSymbol(symbol);
       const constructorTarget = symbol && ts.isNewExpression(node) && constructorIDsByClass.get(symbol);
       if (constructorTarget) return { target: constructorTarget, resolution: "exact" };
-      const target = symbol && functionIDsBySymbol.get(symbol);
+      const target = symbol && (functionIDsBySymbol.get(symbol) || declarationIDsBySymbol.get(symbol));
       if (target) return { target, resolution: "exact" };
       if (symbol) {
         const internal = (symbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName));
         return { target: internal ? "" : externalName(symbol.getName()), resolution: internal ? "unknown" : "external" };
       }
       return { target: "", resolution: "unknown" };
+    };
+    const dispatchMetadata = (node) => {
+      if (!ts.isPropertyAccessExpression(node.expression)) return { dispatch_kind: "direct", interface_name: "" };
+      const receiverType = checker.getTypeAtLocation(node.expression.expression);
+      let receiverSymbol = receiverType.aliasSymbol || receiverType.getSymbol();
+      receiverSymbol = unwrapSymbol(receiverSymbol);
+      const isInterface = receiverSymbol && (receiverSymbol.declarations || []).some((declaration) => ts.isInterfaceDeclaration(declaration));
+      return isInterface
+        ? { dispatch_kind: "interface", interface_name: receiverSymbol.getName() }
+        : { dispatch_kind: "direct", interface_name: "" };
     };
     const importModuleFor = (symbol) => {
       if (!symbol) return "";
@@ -500,7 +513,8 @@ function main() {
           const target = resolveCall(node);
           const position = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart(node.getSourceFile()));
           const callKind = ts.isNewExpression(node) ? "constructor" : (ts.isAwaitExpression(node.parent) ? "await" : (node.questionDotToken ? "optional" : "direct"));
-          const call = { caller: fn.id, target: target.target, kind: callKind, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          const dispatch = dispatchMetadata(node);
+          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
           if (ts.isCallExpression(node)) {
