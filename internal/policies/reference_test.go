@@ -317,6 +317,60 @@ func TestHandlerRequiresUseCaseFromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestForbiddenPackagePolicyFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch09 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-09" {
+			arch09 = policy
+		}
+	}
+	if arch09.Manifest.ID == "" {
+		t.Fatal("ARCH-09 policy is missing")
+	}
+	for _, test := range []struct {
+		name       string
+		target     string
+		policy     string
+		unresolved bool
+		want       string
+	}{
+		{name: "allowed dependency", target: "dependency", policy: "allowed", want: evaluator.StatusPass},
+		{name: "forbidden dependency", target: "dependency", policy: "forbidden", want: evaluator.StatusFail},
+		{name: "unresolved dependency is unknown", target: "missing", unresolved: true, want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/index.ts", `import "./`+test.target+`";
+export function run() {}`)
+			declarations := []map[string]any{}
+			if !test.unresolved {
+				writeReferenceSource(t, root, "src/"+test.target+".ts", "export const value = 1;\n")
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "file", "name": "src/" + test.target + ".ts", "path": "src/" + test.target + ".ts"},
+					"values":   map[string]string{"policy": test.policy},
+				})
+			}
+			result := evaluateArchitectureSource(t, arch09, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-09 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
