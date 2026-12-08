@@ -833,3 +833,86 @@ func TestSEC10FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestSEC11FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-11" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-11 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-11: %v", err)
+	}
+	tests := []struct {
+		name, body, want    string
+		classifyTenantCheck bool
+	}{
+		{
+			name: "same tenant parameter is checked and used in database query",
+			body: `func CheckTenant(tenantID string) error { return nil }
+func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error {
+	if err := CheckTenant(tenantID); err != nil {
+		return err
+	}
+	_, err := db.QueryContext(ctx, "SELECT id FROM accounts WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			classifyTenantCheck: true,
+			want:                evaluator.StatusPass,
+		},
+		{
+			name: "tenant-scoped database access has no check",
+			body: `func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error {
+	_, err := db.QueryContext(ctx, "SELECT id FROM accounts WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "unclassified tenant check is unknown",
+			body: `func CheckTenant(tenantID string) error { return nil }
+func FindAccount(ctx context.Context, db *sql.DB, tenantID string) error {
+	if err := CheckTenant(tenantID); err != nil {
+		return err
+	}
+	_, err := db.QueryContext(ctx, "SELECT id FROM accounts WHERE tenant_id = ?", tenantID)
+	return err
+}`,
+			want: evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			contents := "package accounts\nimport (\"context\"; \"database/sql\")\n" + test.body + "\n"
+			writeReferenceSource(t, root, "internal/accounts/accounts.go", contents)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "FindAccount", "path": "internal/accounts/accounts.go"},
+				"values":   map[string]string{"tenant_scope_required": "true"},
+			}}
+			if test.classifyTenantCheck {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "CheckTenant", "path": "internal/accounts/accounts.go"},
+					"values":   map[string]string{"security_role": "tenant_validation"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-11 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
