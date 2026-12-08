@@ -182,7 +182,7 @@ func TestBuildTracksTransactionHandleIdentity(t *testing.T) {
 	if begin == nil || writeFact == nil || unprotectedWrite == nil {
 		t.Fatalf("transaction facts missing: begin=%#v write=%#v unprotected=%#v", begin, writeFact, unprotectedWrite)
 	}
-	if writeFact.Attributes["codepolicy"]["database_handle"] != "client" || writeFact.Attributes["codepolicy"]["transaction_handle_resolution"] != "exact" {
+	if writeFact.Attributes["codepolicy"]["database_handle_id"] == "" || writeFact.Attributes["codepolicy"]["database_handle_id"] != begin.Attributes["codepolicy"]["database_handle_id"] || writeFact.Attributes["codepolicy"]["transaction_handle_resolution"] != "exact" {
 		t.Fatalf("transaction handle attributes = %#v", writeFact.Attributes["codepolicy"])
 	}
 	foundTransactionBegin := false

@@ -830,7 +830,7 @@ function main() {
               let databaseHandleTypeResolution = "unknown";
               if (databaseOperation && receiverExpression && ts.isIdentifier(receiverExpression)) {
                 const receiverSymbol = unwrapSymbol(checker.getSymbolAtLocation(receiverExpression));
-                databaseHandle = receiverSymbol ? (declarationIDsBySymbol.get(receiverSymbol) || "") : "";
+                databaseHandle = receiverSymbol ? (valuesBySymbol.get(receiverSymbol) || declarationIDsBySymbol.get(receiverSymbol) || "") : "";
                 if (databaseHandle) databaseHandleResolution = "exact";
                 try {
                   const receiverType = checker.getTypeAtLocation(receiverExpression);
