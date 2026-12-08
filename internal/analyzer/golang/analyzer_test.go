@@ -1519,3 +1519,30 @@ func TestExtractTLSVerificationConfigurations(t *testing.T) {
 		t.Fatalf("assigned TLS configuration=%#v", got)
 	}
 }
+
+func TestExtractObjectConstructions(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+type Refund struct { Amount int }
+func NewRefund() *Refund { return &Refund{} }
+func Process() { _ = NewRefund(); _ = new(Refund); _ = Refund{} }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	constructions := ExtractObjectConstructions(analysis)
+	if len(constructions) != 4 {
+		t.Fatalf("found %d object constructions, want two literals, one factory call, and one new expression", len(constructions))
+	}
+	counts := map[string]int{}
+	for _, construction := range constructions {
+		counts[construction.Kind]++
+		if construction.TypeName != "Refund" || construction.TypePackage != "example.com/app" || construction.TypeDeclarationID == "" {
+			t.Errorf("construction has incomplete target type identity: %#v", construction)
+		}
+	}
+	if counts["literal"] != 2 || counts["factory_call"] != 1 || counts["new"] != 1 {
+		t.Fatalf("construction kinds = %#v", counts)
+	}
+}

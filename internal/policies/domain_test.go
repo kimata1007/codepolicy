@@ -496,3 +496,66 @@ func TestDOM08FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM09FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-09" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-09 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-09: %v", err)
+	}
+	tests := []struct {
+		name, source, factoryMethods, want string
+	}{
+		{
+			name:           "designated factory owns object construction",
+			source:         "package domain\ntype Refund struct { Amount int }\nfunc NewRefund() *Refund { return &Refund{} }\nfunc Process() { _ = NewRefund() }",
+			factoryMethods: "example.test/app/internal/domain.NewRefund",
+			want:           evaluator.StatusPass,
+		},
+		{
+			name:           "direct construction outside the factory fails",
+			source:         "package domain\ntype Refund struct { Amount int }\nfunc NewRefund() *Refund { return &Refund{} }\nfunc Process() { _ = &Refund{} }",
+			factoryMethods: "example.test/app/internal/domain.NewRefund",
+			want:           evaluator.StatusFail,
+		},
+		{
+			name:   "missing factory declaration is unknown",
+			source: "package domain\ntype Refund struct { Amount int }\nfunc Process() { _ = &Refund{} }",
+			want:   evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/domain/refund.go", test.source)
+			values := map[string]string{"domain_object_type": "true"}
+			if test.factoryMethods != "" {
+				values["domain_object_factory_methods"] = test.factoryMethods
+			}
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "type", "name": "Refund", "path": "internal/domain/refund.go"},
+				"values":   values,
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-09 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}

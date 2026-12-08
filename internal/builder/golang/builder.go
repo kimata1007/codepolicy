@@ -352,6 +352,39 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		})
 	}
 
+	for _, construction := range goanalyzer.ExtractObjectConstructions(analysis) {
+		caller := symbolIDs[construction.Caller]
+		if caller == "" {
+			caller = packageIDs[construction.CallerPackage]
+		}
+		if caller == "" {
+			continue
+		}
+		source := fmt.Sprintf("%s:%d:%d:%s:%s", construction.File, construction.Line, construction.Column, construction.Operation, construction.TypePackage+"."+construction.TypeName)
+		evidenceID := addEvidence("source.object_construction", "go.analyzer", construction.File, construction.Line, construction.Column)
+		location := &model.Location{Path: construction.File, StartLine: construction.Line, StartColumn: construction.Column}
+		attributes := map[string]any{
+			"operation":         construction.Operation,
+			"construction_kind": construction.Kind,
+			"type_name":         construction.TypeName,
+			"type_package":      construction.TypePackage,
+			"creator":           construction.Creator,
+			"factory_target":    construction.FactoryTarget,
+			"resolution":        construction.Resolution,
+		}
+		operationNode := addNodeWithKey("operation", construction.Operation, source, location, map[string]map[string]any{
+			"codepolicy": attributes,
+			"go":         {"caller": construction.Caller, "resolution": construction.Resolution},
+		}, evidenceID)
+		addEdge("contains", caller, operationNode, "extracted", construction.Resolution, "construction:"+source, []string{evidenceID}, nil)
+		if construction.TypeDeclarationID != "" {
+			if typeNode := symbolIDs[construction.TypeDeclarationID]; typeNode != "" {
+				addEdge("references", operationNode, typeNode, "extracted", construction.Resolution,
+					"construction-type:"+source, []string{evidenceID}, nil)
+			}
+		}
+	}
+
 	apiRouteUnresolved := 0
 	type apiRouteContract struct {
 		node, method, path, resolution string
