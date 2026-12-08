@@ -223,3 +223,50 @@ func TestDATA04FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDATA05FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "data")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DATA-05" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DATA-05 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DATA-05: %v", err)
+	}
+	tests := []struct {
+		name, source, imports, want string
+		stores                      bool
+	}{
+		{name: "sensitive data is not stored", source: "func Store(data []byte) { _ = data }", want: evaluator.StatusPass},
+		{name: "plaintext is stored directly", source: "func Store(data []byte) error { return os.WriteFile(\"data.bin\", data, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusFail},
+		{name: "classified value is encrypted with AEAD before storage", source: "func Store(aead cipher.AEAD, nonce, data []byte) error {\n encrypted := aead.Seal(nil, nonce, data, nil)\n return os.WriteFile(\"data.bin\", encrypted, 0600)\n}", imports: "import (\"crypto/cipher\"; \"os\")\n", stores: true, want: evaluator.StatusPass},
+		{name: "transformed value storage is not proven", source: "func Store(data []byte) error { transformed := append([]byte(nil), data...); return os.WriteFile(\"data.bin\", transformed, 0600) }", imports: "import \"os\"\n", stores: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/storage/storage.go", "package storage\n"+test.imports+test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Store", "path": "internal/storage/storage.go"},
+				"values":   map[string]string{"sensitive_storage_input": "true"},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DATA-05 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}

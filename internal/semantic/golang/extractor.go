@@ -39,11 +39,18 @@ type Operation struct {
 func Extract(calls []goanalyzer.Call) []Operation {
 	var operations []Operation
 	for _, call := range calls {
-		if call.Resolution != "external" || call.Target == "" {
+		if call.Target == "" {
 			continue
 		}
 		packagePath, symbol := splitTarget(call.Target)
+		aeadSeal := isAEADSealCall(call, packagePath, symbol)
+		if call.Resolution != "external" && !aeadSeal {
+			continue
+		}
 		kind := classify(packagePath, symbol)
+		if aeadSeal {
+			kind = "data.encrypt"
+		}
 		var kinds []string
 		if kind != "" {
 			kinds = append(kinds, kind)
@@ -125,11 +132,35 @@ func splitTarget(target string) (string, string) {
 	if strings.HasPrefix(packagePath, "net/http.(*") {
 		packagePath = "net/http"
 	}
+	if strings.HasPrefix(packagePath, "crypto/cipher.(*") {
+		packagePath = "crypto/cipher"
+	}
+	if strings.HasPrefix(packagePath, "crypto/aes.(*") {
+		packagePath = "crypto/aes"
+	}
+	if packagePath == "crypto/cipher.AEAD" {
+		packagePath = "crypto/cipher"
+	}
 	return packagePath, symbol
+}
+
+func isAEADSealCall(call goanalyzer.Call, packagePath, symbol string) bool {
+	if symbol != "Seal" {
+		return false
+	}
+	if packagePath == "crypto/aes" {
+		return call.Resolution == "external"
+	}
+	return packagePath == "crypto/cipher" &&
+		(call.Resolution == "external" || call.Resolution == "possible" && call.Interface == "AEAD")
 }
 
 func classify(packagePath, symbol string) string {
 	switch packagePath {
+	case "crypto/cipher", "crypto/aes":
+		if symbol == "Seal" {
+			return "data.encrypt"
+		}
 	case "database/sql":
 		switch {
 		case strings.HasPrefix(symbol, "Query"), strings.HasPrefix(symbol, "QueryRow"):

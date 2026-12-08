@@ -6,6 +6,7 @@
 | DATA-02 | Classified password or token inputs must not flow to log operations. Direct flows are FAIL; unproven logging in the classified function is UNKNOWN. |
 | DATA-03 | Classified sensitive inputs passed directly to a Go external request URL are FAIL; unproven input flow to a request is UNKNOWN. |
 | DATA-04 | Classified personal data written directly to a recognized Go HTTP response body is FAIL; uncertain response association or unproven flow is UNKNOWN. |
+| DATA-05 | Classified sensitive data stored without a proven AEAD encryption step is FAIL; an unproven storage flow is UNKNOWN. |
 
 DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. The initial Go implementation recognizes standard log operations and `log/slog` calls represented as `log.write` facts. It does not inspect data schemas, aliases, transformations, or values hidden inside formatted strings. These cases remain UNKNOWN when a logging operation is present.
 
@@ -14,3 +15,6 @@ DATA-02 classifies functions receiving passwords or tokens with `credential_inpu
 DATA-03 classifies functions that handle sensitive data and make external requests with `sensitive_external_input: "true"`. The first Go slice detects direct input use as an HTTP request URL. Request bodies and other transformed or indirect payloads are not yet proven and remain UNKNOWN where a request is recognized.
 
 DATA-04 classifies response handlers with `personal_data_input: "true"`. The Go slice recognizes `http.ResponseWriter.Write`, `http.Error`, `io.WriteString`, and `fmt.Fprint`/`Fprintf`/`Fprintln` calls whose writer is a `net/http.ResponseWriter`. Direct classified parameter writes are FAIL. `encoding/json.Encoder.Encode` is recognized as a possible response write and remains UNKNOWN because the encoder's association with an HTTP response writer is not proven. Transformed or indirect values also remain UNKNOWN because masking is not proven. A handler with no recognized response-body write passes within this analysis scope.
+
+
+DATA-05 classifies functions that accept designated sensitive storage data with `sensitive_storage_input: "true"`. The Go slice recognizes database, file, and cache writes, and treats the standard `crypto/cipher.AEAD.Seal` call as encryption only when its output is directly stored and its input is the classified parameter. A direct plaintext parameter passed to a recognized storage call is FAIL; aliases, transformations, unresolved storage, or an unproven encryption result are UNKNOWN. It does not infer database schemas, persistent fields, key management quality, or encryption at rest provided by infrastructure.
