@@ -1,0 +1,114 @@
+package policies
+
+import (
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/evaluator"
+	"github.com/kimata1007/codepolicy/internal/manifest"
+)
+
+func TestCOM08FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "communication")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "COM-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("COM-08 policy is missing")
+	}
+
+	for _, test := range []struct {
+		name        string
+		source      string
+		classifyDst string
+		want        string
+	}{
+		{name: "no outbound request passes", source: "package sender\nfunc Send() {}", want: evaluator.StatusPass},
+		{name: "external request fails", source: "package sender\nimport \"net/http\"\nfunc Send() { _, _ = http.Get(\"https://api.example.test\") }", classifyDst: "external", want: evaluator.StatusFail},
+		{name: "unclassified request is unknown", source: "package sender\nimport \"net/http\"\nfunc Send() { _, _ = http.Get(\"https://api.example.test\") }", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/sender/sender.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/sender/sender.go"},
+				"values":   map[string]string{"external_communication_forbidden": "true"},
+			}}
+			if test.classifyDst != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "operation", "name": "network.request", "path": "internal/sender/sender.go"},
+					"values":   map[string]string{"destination_type": test.classifyDst},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-08 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestCOM08FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "communication")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range loaded {
+		if candidate.Manifest.ID == "COM-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("COM-08 policy is missing")
+	}
+	for _, test := range []struct {
+		name        string
+		source      string
+		classifyDst string
+		want        string
+	}{
+		{name: "no outbound request passes", source: "export function Send() {}", want: evaluator.StatusPass},
+		{name: "external request fails", source: "export async function Send() { await fetch('https://api.example.test'); }", classifyDst: "external", want: evaluator.StatusFail},
+		{name: "unclassified request is unknown", source: "export async function Send() { await fetch('https://api.example.test'); }", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/sender.ts", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Send", "path": "src/sender.ts"},
+				"values":   map[string]string{"external_communication_forbidden": "true"},
+			}}
+			if test.classifyDst != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "operation", "name": "network.request", "path": "src/sender.ts"},
+					"values":   map[string]string{"destination_type": test.classifyDst},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
