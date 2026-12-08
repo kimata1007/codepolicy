@@ -328,6 +328,13 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}
 		if operation.ControlFlowBlock != "" {
 			attributes["control_flow_block"] = operation.ControlFlowBlock
+			if block := controlFlowBlocks[operation.ControlFlowBlock]; block != "" {
+				attributes["control_flow_block_id"] = block
+			}
+		}
+		if operation.LockMode != "" {
+			attributes["lock_mode"] = operation.LockMode
+			attributes["lock_callback_resolution"] = operation.LockCallbackResolution
 		}
 		if operation.Kind == "domain.monetary_arithmetic" {
 			attributes["operator"] = operation.Operator
@@ -465,9 +472,15 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if handler := symbols[operation.Handler]; handler != "" {
 			related = append(related, handler)
 		}
+		if callback := symbols[operation.LockCallback]; callback != "" {
+			related = append(related, callback)
+		}
 		result.Facts = append(result.Facts, model.Fact{ID: factID, Kind: factKind, Subject: operationNode, Related: related, Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"codepolicy": attributes}})
 		if target := symbols[operation.Target]; target != "" {
 			addEdge("references", operationNode, target, "exact", site+":target", []string{evidence}, nil)
+		}
+		if callback := symbols[operation.LockCallback]; callback != "" {
+			addEdge("references", operationNode, callback, "exact", site+":lock_callback", []string{evidence}, nil)
 		}
 	}
 	transactionBegins := map[string][]string{}
