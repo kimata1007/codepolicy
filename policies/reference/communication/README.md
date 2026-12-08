@@ -13,3 +13,8 @@ COM-08 prohibits outbound requests from a function classified with
 `destination_type` as `external` or `internal`. An unclassified destination
 produces UNKNOWN; this policy does not infer whether a hostname is an internal
 service. Unresolved calls in a restricted function also produce UNKNOWN.
+
+`COM-04` checks exact calls between functions classified with `component` and
+fails when those calls create a cycle across components. Unclassified internal
+call endpoints produce UNKNOWN. External library calls are not component
+dependencies.
