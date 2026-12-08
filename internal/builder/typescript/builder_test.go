@@ -131,3 +131,68 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		t.Fatal("System Model encoding is not deterministic")
 	}
 }
+
+func TestBuildTracksTransactionHandleIdentity(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command(node, "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	root := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+	write("src/pg.d.ts", `declare module 'pg' { export class Client { query(sql: string, ...values: unknown[]): Promise<unknown> } }`)
+	write("src/store.ts", `import { Client } from 'pg'; export async function update(client: Client, name: string): Promise<void> { await client.query('BEGIN'); await client.query('UPDATE users SET name = $1', name); await client.query('COMMIT'); } export async function updateWithoutTransaction(client: Client, name: string): Promise<void> { await client.query('UPDATE users SET name = $1', name); }`)
+	repository, err := loader.Load(loader.Options{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := analyzer.Analyze(context.Background(), analyzer.Options{Root: root, Configs: repository.Configs, Node: node})
+	if err != nil {
+		t.Fatal(err)
+	}
+	system, err := Build(model.Metadata{Repository: model.Repository{Root: "."}}, repository, analysis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var begin, writeFact, unprotectedWrite *model.Fact
+	for index := range system.Facts {
+		fact := &system.Facts[index]
+		if fact.Kind == "transaction.begin" {
+			begin = fact
+		}
+		if fact.Kind == "database.write" && fact.Attributes["codepolicy"]["transaction_handle_resolution"] == "exact" {
+			writeFact = fact
+		}
+		if fact.Kind == "database.write" && fact.Attributes["codepolicy"]["transaction_handle_resolution"] == "unresolved" {
+			unprotectedWrite = fact
+		}
+	}
+	if begin == nil || writeFact == nil || unprotectedWrite == nil {
+		t.Fatalf("transaction facts missing: begin=%#v write=%#v unprotected=%#v", begin, writeFact, unprotectedWrite)
+	}
+	if writeFact.Attributes["codepolicy"]["database_handle_id"] == "" || writeFact.Attributes["codepolicy"]["database_handle_id"] != begin.Attributes["codepolicy"]["database_handle_id"] || writeFact.Attributes["codepolicy"]["transaction_handle_resolution"] != "exact" {
+		t.Fatalf("transaction handle attributes = %#v", writeFact.Attributes["codepolicy"])
+	}
+	foundTransactionBegin := false
+	for _, related := range writeFact.Related {
+		foundTransactionBegin = foundTransactionBegin || related == begin.Subject
+	}
+	if !foundTransactionBegin {
+		t.Fatalf("transaction write does not reference begin fact %s: %v", begin.Subject, writeFact.Related)
+	}
+	if unprotectedWrite.Attributes["codepolicy"]["transaction_handle_resolution"] != "unresolved" {
+		t.Fatalf("unprotected write transaction resolution = %#v, want unresolved", unprotectedWrite.Attributes["codepolicy"])
+	}
+}

@@ -315,6 +315,12 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.operation", operation.File, operation.Line, operation.Column)
 		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
+		if strings.HasPrefix(operation.Kind, "transaction.") || strings.HasPrefix(operation.Kind, "database.") {
+			attributes["database_handle_resolution"] = operation.DatabaseHandleResolution
+			if operation.DatabaseHandle != "" {
+				attributes["database_handle"] = operation.DatabaseHandle
+			}
+		}
 		if operation.ControlFlowBlock != "" {
 			attributes["control_flow_block"] = operation.ControlFlowBlock
 		}
@@ -451,6 +457,44 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			addEdge("references", operationNode, target, "exact", site+":target", []string{evidence}, nil)
 		}
 	}
+	transactionBegins := map[string][]string{}
+	for _, fact := range result.Facts {
+		if fact.Kind != "transaction.begin" {
+			continue
+		}
+		node := result.Nodes[fact.Subject]
+		attributes := node.Attributes["codepolicy"]
+		handle, _ := attributes["database_handle"].(string)
+		if handle == "" || attributes["database_handle_resolution"] != "exact" {
+			continue
+		}
+		caller, _ := node.Attributes["typescript"]["caller"].(string)
+		transactionBegins[caller+"\x00"+handle] = append(transactionBegins[caller+"\x00"+handle], fact.Subject)
+	}
+	for index := range result.Facts {
+		fact := &result.Facts[index]
+		if fact.Kind != "database.write" {
+			continue
+		}
+		node := result.Nodes[fact.Subject]
+		attributes := fact.Attributes["codepolicy"]
+		handle, _ := attributes["database_handle"].(string)
+		if handle == "" || attributes["database_handle_resolution"] != "exact" {
+			attributes["transaction_handle_resolution"] = "unresolved"
+			continue
+		}
+		caller, _ := node.Attributes["typescript"]["caller"].(string)
+		matches := transactionBegins[caller+"\x00"+handle]
+		switch len(matches) {
+		case 0:
+			attributes["transaction_handle_resolution"] = "unresolved"
+		case 1:
+			attributes["transaction_handle_resolution"] = "exact"
+			fact.Related = unique(append(fact.Related, matches[0]))
+		default:
+			attributes["transaction_handle_resolution"] = "ambiguous"
+		}
+	}
 	for _, diagnostic := range analysis.Diagnostics {
 		evidence := addEvidence("source.diagnostic", diagnostic.Path, diagnostic.Line, 1)
 		id, _ := model.StableID("diagnostic", diagnostic.Code, diagnostic.Path, fmt.Sprint(diagnostic.Line))
@@ -544,10 +588,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	addCoverage("component_communication", componentStatus, "component_communication_partial", "selected HTTP calls and literal hostnames are extracted, but component mapping and indirect destinations remain unresolved", componentUnknown)
 	transactionStatus := "unsupported"
 	transactionCount := countSemanticKinds(analysis.SemanticOperations, "transaction.begin") + countSemanticKinds(analysis.SemanticOperations, "transaction.commit") + countSemanticKinds(analysis.SemanticOperations, "transaction.rollback")
-	if transactionCount > 0 {
+	databaseWriteCount := countSemanticKinds(analysis.SemanticOperations, "database.write")
+	if transactionCount > 0 || databaseWriteCount > 0 {
 		transactionStatus = "partial"
 	}
-	addCoverage("transaction_state", transactionStatus, "transaction_state_partial", "selected transaction SQL operations are extracted, but handle identity and path completion are not analyzed", transactionCount)
+	addCoverage("transaction_state", transactionStatus, "transaction_state_partial", "selected SQL operations and direct receiver identity are extracted within one function; aliases across calls and path completion remain unresolved", countUnresolvedTransactionHandles(analysis.SemanticOperations))
 	resourceStatus := "unsupported"
 	resourceCount := countSemanticKinds(analysis.SemanticOperations, "resource.acquire")
 	if resourceCount > 0 {
@@ -601,6 +646,33 @@ func countSemanticKinds(operations []analyzer.SemanticOperation, kind string) in
 		}
 	}
 	return count
+}
+
+func countUnresolvedTransactionHandles(operations []analyzer.SemanticOperation) int {
+	beginCounts := make(map[string]int)
+	unresolved := 0
+	for _, operation := range operations {
+		if !strings.HasPrefix(operation.Kind, "transaction.") {
+			continue
+		}
+		if operation.DatabaseHandleResolution != "exact" || operation.DatabaseHandle == "" {
+			unresolved++
+			continue
+		}
+		if operation.Kind == "transaction.begin" {
+			beginCounts[operation.Caller+"\x00"+operation.DatabaseHandle]++
+		}
+	}
+	for _, operation := range operations {
+		if operation.Kind != "database.write" {
+			continue
+		}
+		key := operation.Caller + "\x00" + operation.DatabaseHandle
+		if operation.DatabaseHandleResolution != "exact" || operation.DatabaseHandle == "" || beginCounts[key] != 1 {
+			unresolved++
+		}
+	}
+	return unresolved
 }
 
 func countNetworkRequestsWithoutDestination(operations []analyzer.SemanticOperation) int {
