@@ -9,3 +9,8 @@ handle types remain UNKNOWN.
 The current analyzers link only supported same-function handle flows. They do
 not prove that every control-flow path reaches commit or rollback; transaction
 coverage remains partial for those cases.
+
+`DB-02` compares recognized writes within each function. It fails when writes
+are proven to use different transactions or when a linked transactional write
+is paired with a known non-transactional handle. It reports UNKNOWN when the
+relationship between multiple writes cannot be established.

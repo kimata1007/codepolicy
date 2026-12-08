@@ -21,6 +21,9 @@ func Update(db *sql.DB) { tx, err := db.Begin(); if err != nil { return }; _, _ 
 		{"write through database handle", `package store
 import "database/sql"
 func Update(db *sql.DB) { _, _ = db.Exec("UPDATE users SET active = TRUE") }`, evaluator.StatusFail},
+		{"write bypasses transaction in same function", `package store
+import "database/sql"
+func Update(db *sql.DB) { tx, _ := db.Begin(); _, _ = tx.Exec("UPDATE users SET active = TRUE"); _, _ = db.Exec("UPDATE accounts SET active = TRUE") }`, evaluator.StatusFail},
 		{"transaction passed from caller", `package store
 import "database/sql"
 func Update(tx *sql.Tx) { _, _ = tx.Exec("UPDATE users SET active = TRUE") }`, evaluator.StatusUnknown},
@@ -60,6 +63,61 @@ func TestDB01FromTypeScriptSource(t *testing.T) {
 			result := evaluateArchitectureSource(t, policy, root, nil)
 			if result.Status != test.want {
 				t.Fatalf("DB-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB02FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-02")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"writes share one transaction", `package store
+import "database/sql"
+func Update(db *sql.DB) { tx, err := db.Begin(); if err != nil { return }; _, _ = tx.Exec("UPDATE users SET active = TRUE"); _, _ = tx.Exec("UPDATE accounts SET active = TRUE"); _ = tx.Commit() }`, evaluator.StatusPass},
+		{"one write bypasses the transaction", `package store
+import "database/sql"
+func Update(db *sql.DB) { tx, _ := db.Begin(); _, _ = tx.Exec("UPDATE users SET active = TRUE"); _, _ = db.Exec("UPDATE accounts SET active = TRUE") }`, evaluator.StatusFail},
+		{"transaction handle is passed from caller", `package store
+import "database/sql"
+func Update(tx *sql.Tx) { _, _ = tx.Exec("UPDATE users SET active = TRUE"); _, _ = tx.Exec("UPDATE accounts SET active = TRUE") }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/store/store.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-02 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB02FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-02")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"writes share one transaction", `import { Client } from 'pg'; export async function update(client: Client): Promise<void> { await client.query('BEGIN'); await client.query('UPDATE users SET active = TRUE'); await client.query('UPDATE accounts SET active = TRUE'); await client.query('COMMIT'); }`, evaluator.StatusPass},
+		{"writes use different transactions", `import { Client } from 'pg'; export async function update(first: Client, second: Client): Promise<void> { await first.query('BEGIN'); await second.query('BEGIN'); await first.query('UPDATE users SET active = TRUE'); await second.query('UPDATE accounts SET active = TRUE'); }`, evaluator.StatusFail},
+		{"client transaction context is unresolved", `import { Client } from 'pg'; export async function update(client: Client): Promise<void> { await client.query('UPDATE users SET active = TRUE'); await client.query('UPDATE accounts SET active = TRUE'); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-02 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 		})
 	}
