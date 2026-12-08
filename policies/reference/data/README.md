@@ -7,7 +7,7 @@
 | DATA-03 | Classified sensitive inputs passed directly to a Go external request URL are FAIL; unproven input flow to a request is UNKNOWN. |
 | DATA-04 | Classified personal data written directly to a recognized Go HTTP response body is FAIL; uncertain response association or unproven flow is UNKNOWN. |
 | DATA-05 | Classified sensitive data stored without a proven AEAD encryption step is FAIL; an unproven storage flow is UNKNOWN. |
-| DATA-06 | Sensitive data access from a classified package without the allowed-component declaration is FAIL; missing component classification is UNKNOWN. |
+| DATA-06 | Sensitive data access from a classified package without the allowed-component declaration is FAIL; missing component classification is UNKNOWN. |\n| DATA-07 | Classified sensitive data written to a recognized cache is FAIL; uncertain or unresolved cache writes are UNKNOWN. |
 
 DATA-01 classifies functions receiving personal data with `personal_data_input: "true"`. The initial Go implementation recognizes standard log operations and `log/slog` calls represented as `log.write` facts. It does not inspect data schemas, aliases, transformations, or values hidden inside formatted strings. These cases remain UNKNOWN when a logging operation is present.
 
@@ -22,3 +22,6 @@ DATA-05 classifies functions that accept designated sensitive storage data with 
 
 
 DATA-06 classifies functions that access designated sensitive data with `sensitive_data_access: "true"`. Classify each containing package with `component` and set `sensitive_data_access_allowed: "true"` only for approved components. A recognized read or write in an explicitly classified but unapproved component is FAIL; missing component identity is UNKNOWN. This Go slice recognizes database, cache, and file read/write operations and treats all such operations in a marked function as sensitive-data access. It does not infer table schemas or follow access through unclassified helper functions.
+
+
+DATA-07 classifies functions that handle designated data that must not be cached with `sensitive_cache_data: "true"`. The Go slice recognizes Redis v9 cache writes represented as `cache.write` facts. A recognized cache write in the classified function is FAIL; an uncertain cache operation or unresolved call is UNKNOWN. It does not infer cache clients hidden behind unclassified helpers, indirect stores, or values transformed before a cache operation.

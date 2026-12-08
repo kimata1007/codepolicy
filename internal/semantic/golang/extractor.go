@@ -42,12 +42,16 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		if call.Target == "" {
 			continue
 		}
-		packagePath, symbol := splitTarget(call.Target)
+		target := call.Target
+		if call.SemanticTarget != "" {
+			target = call.SemanticTarget
+		}
+		packagePath, symbol := splitTarget(target)
 		aeadSeal := isAEADSealCall(call, packagePath, symbol)
-		if call.Resolution != "external" && !aeadSeal {
+		kind := classify(packagePath, symbol)
+		if call.Resolution != "external" && !(call.Resolution == "exact" && kind != "") && !aeadSeal {
 			continue
 		}
-		kind := classify(packagePath, symbol)
 		if aeadSeal {
 			kind = "data.encrypt"
 		}
@@ -131,6 +135,10 @@ func splitTarget(target string) (string, string) {
 	packagePath, symbol := target[:index], target[index+1:]
 	if strings.HasPrefix(packagePath, "net/http.(*") {
 		packagePath = "net/http"
+	}
+	if strings.HasPrefix(packagePath, "github.com/redis/go-redis/v9.(*") ||
+		strings.HasPrefix(packagePath, "*github.com/redis/go-redis/v9.") {
+		packagePath = "github.com/redis/go-redis/v9"
 	}
 	if strings.HasPrefix(packagePath, "crypto/cipher.(*") {
 		packagePath = "crypto/cipher"
