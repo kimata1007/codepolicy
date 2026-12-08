@@ -421,6 +421,58 @@ func TestDomainNetworkPolicyFromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDomainFilePolicyFromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var arch05 manifest.Policy
+	for _, policy := range policies {
+		if policy.Manifest.ID == "ARCH-05" {
+			arch05 = policy
+		}
+	}
+	if arch05.Manifest.ID == "" {
+		t.Fatal("ARCH-05 policy is missing")
+	}
+	for _, test := range []struct {
+		name  string
+		layer string
+		want  string
+	}{
+		{name: "domain source reads a file", layer: "domain", want: evaluator.StatusFail},
+		{name: "application source may read a file", layer: "application", want: evaluator.StatusPass},
+		{name: "unclassified file operation owner is unknown", want: evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/fs.d.ts", `declare module "node:fs" { export function readFileSync(path: string): string }`)
+			writeReferenceSource(t, root, "src/service.ts", `import { readFileSync } from "node:fs";
+export function run() { return readFileSync("./config.json"); }`)
+			declarations := []map[string]any{}
+			if test.layer != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "file", "name": "src/service.ts", "path": "src/service.ts"},
+					"values":   map[string]string{"layer": test.layer},
+				})
+			}
+			result := evaluateArchitectureSource(t, arch05, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("ARCH-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestHandlerArchitecturePoliciesFromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "architecture")
