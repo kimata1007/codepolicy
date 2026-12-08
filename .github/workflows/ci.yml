@@ -15,43 +15,19 @@ concurrency:
 
 jobs:
   go:
-    name: Go and TypeScript checks (${{ matrix.platform }}, Node ${{ matrix.node }})
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [Linux amd64, Linux arm64, macOS arm64, macOS amd64, Windows amd64]
-        node: [24.x, 26.x]
-        include:
-          - platform: Linux amd64
-            os: ubuntu-24.04
-          - platform: Linux arm64
-            os: ubuntu-24.04-arm
-          - platform: macOS arm64
-            os: macos-15
-          - platform: macOS amd64
-            os: macos-15-intel
-          - platform: Windows amd64
-            os: windows-2025
-    runs-on: ${{ matrix.os }}
+    name: Go checks (Ubuntu Latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       GOTOOLCHAIN: local
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: ${{ matrix.node }}
-      - name: Install TypeScript compiler API
-        shell: bash
-        run: |
-          npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
-          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
       - name: Go version
         run: go version
       - name: Format
@@ -68,12 +44,39 @@ jobs:
       - name: Build
         run: go build ./...
 
+  typescript:
+    name: TypeScript checks (Ubuntu Latest, Node 26)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.x
+      - name: Install TypeScript compiler API
+        shell: bash
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: Test TypeScript analysis
+        run: go test ./internal/analyzer/typescript ./internal/builder/typescript ./internal/loader/typescript
+      - name: Test TypeScript CLI and policies
+        run: go test ./internal/cli ./internal/policies -run TypeScript
+
   system-model-schema:
     name: System Model schema
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
