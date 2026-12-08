@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-dom01-money-typescript",
-      "pull_request": 176,
+      "branch": "codex/i19-dom02-state-typescript",
+      "pull_request": 177,
       "stacked_pull_requests": [
         99,
         100,
@@ -256,7 +256,8 @@
         173,
         174,
         175,
-        176
+        176,
+        177
       ]
     },
     {
@@ -1634,19 +1635,19 @@
     },
     {
       "id": "DOM-01",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       },
       "branch": "codex/i19-dom01-money-typescript",
@@ -1654,21 +1655,23 @@
     },
     {
       "id": "DOM-02",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i19-dom02-state-typescript",
+      "pull_request": 177
     },
     {
       "id": "DOM-03",

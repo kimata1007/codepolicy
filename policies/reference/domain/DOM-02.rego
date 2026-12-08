@@ -1,10 +1,11 @@
 package codepolicy.domain.dom02
 
 import rego.v1
+import future.keywords.or
 
 result := {"violations": violations, "unknowns": unknowns}
 
-violations := [finding |
+go_violations := [finding |
 	some edge in input.edges
 	edge.kind == "flows_to"
 	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "field.store"
@@ -31,7 +32,47 @@ violations := [finding |
 	finding := {"message": "domain state is modified outside a designated state-change method", "subject": field.id, "related": [state.id, writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unknowns := array.concat(missing_method_configuration, unresolved_writers)
+typescript_state_write_violations := [finding |
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	owner_type := object.get(attributes, "owner_type", "")
+	owner_type != ""
+	some state_id
+	state := input.nodes[state_id]
+	state.kind == "type"
+	state.name == owner_type
+	object.get(object.get(state.attributes, "codepolicy", {}), "domain_state_type", "") == "true"
+	allowed_methods := object.get(object.get(state.attributes, "codepolicy", {}), "domain_state_change_methods", "")
+	allowed_methods != ""
+	writer := object.get(attributes, "writer", "")
+	writer != ""
+	not approved_method(allowed_methods, writer)
+	finding := {"message": "domain state is modified outside a designated state-change method", "subject": operation.id, "related": [state.id], "evidence": operation.evidence_ids}
+]
+
+violations := array.concat(array.concat(go_violations, typescript_state_write_violations), [])
+
+typescript_state_write_unknowns := [finding |
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	owner_type := object.get(attributes, "owner_type", "")
+	some state_id
+	state := input.nodes[state_id]
+	state.kind == "type"
+	state.name == owner_type
+	object.get(object.get(state.attributes, "codepolicy", {}), "domain_state_type", "") == "true"
+	allowed_methods := object.get(object.get(state.attributes, "codepolicy", {}), "domain_state_change_methods", "")
+	allowed_methods == "" or object.get(attributes, "owner_type_resolution", "") != "exact" or object.get(attributes, "field", "") == "" or object.get(attributes, "writer", "") == ""
+	finding := {"message": "domain state write cannot be checked completely", "subject": operation.id, "related": [state.id], "reason": "state method configuration, field identity, owner type, or writer identity is unresolved", "evidence": operation.evidence_ids}
+]
+
+unknowns := array.concat(array.concat(missing_method_configuration, unresolved_writers), typescript_state_write_unknowns)
 
 missing_method_configuration := [finding |
 	some edge in input.edges

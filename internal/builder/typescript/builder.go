@@ -284,6 +284,12 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			attributes["result_type"] = operation.ResultType
 			attributes["type_resolution"] = operation.TypeResolution
 		}
+		if operation.Kind == "domain.state_write" {
+			attributes["owner_type"] = operation.OwnerType
+			attributes["owner_type_resolution"] = operation.OwnerTypeResolution
+			attributes["field"] = operation.Field
+			attributes["writer"] = operation.Writer
+		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution
@@ -381,7 +387,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		certainty := "exact"
 		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) ||
 			(operation.Kind == "security.tls_certificate_verification" && operation.SettingResolution != "exact") ||
-			(operation.Kind == "domain.monetary_arithmetic" && operation.TypeResolution != "exact") {
+			(operation.Kind == "domain.monetary_arithmetic" && operation.TypeResolution != "exact") ||
+			(operation.Kind == "domain.state_write" && (operation.OwnerTypeResolution != "exact" || operation.Field == "" || operation.Writer == "")) {
 			certainty = "unknown"
 		}
 		related := []string{}

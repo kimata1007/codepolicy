@@ -178,6 +178,10 @@ type SemanticOperation struct {
 	RightType                string         `json:"right_type,omitempty"`
 	ResultType               string         `json:"result_type,omitempty"`
 	TypeResolution           string         `json:"type_resolution,omitempty"`
+	OwnerType                string         `json:"owner_type,omitempty"`
+	OwnerTypeResolution      string         `json:"owner_type_resolution,omitempty"`
+	Field                    string         `json:"field,omitempty"`
+	Writer                   string         `json:"writer,omitempty"`
 	File                     string         `json:"file"`
 	Line                     int            `json:"line"`
 	Column                   int            `json:"column"`
