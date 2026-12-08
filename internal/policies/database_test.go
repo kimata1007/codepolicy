@@ -227,6 +227,65 @@ func TestDB04FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB05FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-05")
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"request after commit", `tx, _ := db.Begin(); _ = tx.Commit(); _, _ = http.Get("https://service.example/items")`, evaluator.StatusPass},
+		{"request before commit", `tx, _ := db.Begin(); _, _ = http.Get("https://service.example/items"); _ = tx.Commit()`, evaluator.StatusFail},
+		{"incomplete analysis", `tx, _ := db.Begin(); _, _ = http.Get("https://service.example/items"); var invalid int = "not an integer"; _ = tx.Commit(); _ = invalid`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport (\"database/sql\"; \"net/http\")\nfunc Update(db *sql.DB) { "+test.body+" }\n")
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-05 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want == evaluator.StatusFail {
+				if len(result.Violations) != 1 || len(result.Violations[0].Evidence) == 0 || len(result.Violations[0].Related) == 0 {
+					t.Fatalf("DB-05 Go violation is missing source evidence or transaction link: %#v", result.Violations)
+				}
+			}
+		})
+	}
+}
+
+func TestDB05FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-05")
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"request after commit", `await client.query('BEGIN'); await client.query('COMMIT'); await fetch('https://service.example/items');`, evaluator.StatusPass},
+		{"request before commit", `await client.query('BEGIN'); await fetch('https://service.example/items'); await client.query('COMMIT');`, evaluator.StatusFail},
+		{"unsupported exception CFG", `await client.query('BEGIN'); try { await fetch('https://service.example/items'); } catch (error) { throw error; } await client.query('COMMIT');`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", "import { Client } from 'pg'; export async function Update(client: Client): Promise<void> { "+test.body+" }")
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want == evaluator.StatusFail {
+				if len(result.Violations) != 1 || len(result.Violations[0].Evidence) == 0 || len(result.Violations[0].Related) == 0 {
+					t.Fatalf("DB-05 TypeScript violation is missing source evidence or transaction link: %#v", result.Violations)
+				}
+			}
+		})
+	}
+}
+
 func TestDB06FromGoSource(t *testing.T) {
 	policy := loadDatabasePolicy(t, "DB-06")
 	for _, test := range []struct {

@@ -1,0 +1,11 @@
+id: DB-05
+title: Forbid external HTTP requests during transactions
+query: data.codepolicy.database.db05.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete

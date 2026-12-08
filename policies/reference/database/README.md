@@ -27,6 +27,12 @@ every modeled exit path after it begins successfully. Same-function Go and
 TypeScript control-flow paths are checked. Incomplete control flow or an
 outcome delegated to another function yields UNKNOWN.
 
+`DB-05` rejects a recognized outbound HTTP request when a modeled path reaches
+it after transaction begin and before any linked commit or rollback. It uses
+the CFG to avoid flagging requests that occur only after transaction end.
+Missing transaction-operation blocks or incomplete required CFG coverage yield
+UNKNOWN.
+
 `DB-06` requires every recognized database operation to belong to a function
 classified with `role: repository`. A known operation in another classified
 role fails; missing role or unresolved operations produce UNKNOWN.
