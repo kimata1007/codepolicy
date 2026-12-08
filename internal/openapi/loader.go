@@ -30,6 +30,7 @@ type operation struct {
 	requestSchema            map[string]any
 	requestSchemaResolution  string
 	responseSchemas          []map[string]any
+	responseMediaTypes       []map[string]any
 	responseSchemaResolution string
 	file                     string
 }
@@ -247,6 +248,7 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 			}
 			requestSchema, requestResolution := extractRequestSchema(pathItem, rawOperation, document)
 			responseSchemas, responseResolution := extractResponseSchemas(rawOperation, document)
+			responseMediaTypes := extractResponseMediaTypes(rawOperation)
 			item := operation{
 				method: method, path: pathName,
 				operationID:              stringValue(rawOperation["operationId"]),
@@ -256,6 +258,7 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 				requestSchema:            requestSchema,
 				requestSchemaResolution:  requestResolution,
 				responseSchemas:          responseSchemas,
+				responseMediaTypes:       responseMediaTypes,
 				responseSchemaResolution: responseResolution,
 			}
 			result = append(result, item)
@@ -327,6 +330,35 @@ func extractRequestSchema(pathItem, operation, document map[string]any) (map[str
 		return nil, "absent"
 	}
 	return selected, "exact"
+}
+
+func extractResponseMediaTypes(operation map[string]any) []map[string]any {
+	responses, ok := asStringMap(operation["responses"])
+	if !ok {
+		return nil
+	}
+	statuses := make([]string, 0, len(responses))
+	for status := range responses {
+		statuses = append(statuses, status)
+	}
+	sort.Strings(statuses)
+	result := []map[string]any{}
+	for _, status := range statuses {
+		response, _ := asStringMap(responses[status])
+		if _, ref := response["$ref"]; ref {
+			continue
+		}
+		content, _ := asStringMap(response["content"])
+		mediaTypes := make([]string, 0, len(content))
+		for mediaType := range content {
+			mediaTypes = append(mediaTypes, mediaType)
+		}
+		sort.Strings(mediaTypes)
+		for _, mediaType := range mediaTypes {
+			result = append(result, map[string]any{"status": status, "media_type": mediaType})
+		}
+	}
+	return result
 }
 
 func extractResponseSchemas(operation, document map[string]any) ([]map[string]any, string) {
@@ -621,6 +653,9 @@ func addOperation(result *model.Model, item operation) {
 	}
 	if len(item.responseSchemas) > 0 {
 		attributes["codepolicy"]["response_schemas"] = item.responseSchemas
+	}
+	if len(item.responseMediaTypes) > 0 {
+		attributes["codepolicy"]["response_media_types"] = item.responseMediaTypes
 	}
 	evidenceID, _ := model.StableID("evidence", "source.api_contract", "openapi.loader", source)
 	result.Nodes[nodeID] = model.Node{

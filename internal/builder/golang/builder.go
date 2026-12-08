@@ -390,12 +390,14 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 
 	type apiHandlerSchemas struct {
-		requestSchema      map[string]any
-		requestResolution  string
-		requestEvidence    []string
-		responseSchema     map[string]any
-		responseResolution string
-		responseEvidence   []string
+		requestSchema            map[string]any
+		requestResolution        string
+		requestEvidence          []string
+		responseSchema           map[string]any
+		responseResolution       string
+		responseEvidence         []string
+		responseFormat           string
+		responseFormatResolution string
 	}
 	handlerSchemas := map[string]apiHandlerSchemas{}
 	for _, call := range calls.Calls {
@@ -421,6 +423,17 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				schema.responseResolution = call.ResponseSchemaResolution
 			}
 			schema.responseEvidence = append(schema.responseEvidence, addEvidence("source.api_response_schema", "go.encoding_json", call.File, call.Line, call.Column))
+			if schema.responseFormatResolution != "unsupported" {
+				schema.responseFormat = "application/json"
+				schema.responseFormatResolution = "exact"
+			}
+			handlerSchemas[call.Caller] = schema
+		}
+		if call.ResponseBodyResolution != "" && call.ResponseSchemaResolution == "" {
+			schema := handlerSchemas[call.Caller]
+			schema.responseFormat = ""
+			schema.responseFormatResolution = "unsupported"
+			schema.responseEvidence = append(schema.responseEvidence, addEvidence("source.api_response_format", "go.net_http", call.File, call.Line, call.Column))
 			handlerSchemas[call.Caller] = schema
 		}
 	}
@@ -472,6 +485,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 						attributes["response_schema"] = schemas.responseSchema
 					}
 					attributes["response_schema_evidence"] = unique(schemas.responseEvidence)
+				}
+				if schemas.responseFormatResolution != "" {
+					attributes["response_format_resolution"] = schemas.responseFormatResolution
+					if schemas.responseFormat != "" {
+						attributes["response_format"] = schemas.responseFormat
+					}
+					attributes["response_format_evidence"] = unique(schemas.responseEvidence)
 				}
 			}
 		}
