@@ -278,7 +278,9 @@ function main() {
         const options = node.arguments && node.arguments[1];
         const rawURL = node.arguments && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : propertyLiteral(options, "url");
         const methodName = /^(get|post|put|patch|delete|head)$/.test(name.toLowerCase()) ? name.toUpperCase() : "";
-        const requestMethod = methodName || propertyLiteral(options, "method").toUpperCase();
+        const hasMethodOption = options && ts.isObjectLiteralExpression(options) && options.properties.some((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === "method");
+        const methodDefault = name.toLowerCase() === "fetch" && (!options || ts.isObjectLiteralExpression(options)) && !hasMethodOption ? "GET" : "";
+        const requestMethod = methodName || propertyLiteral(options, "method").toUpperCase() || methodDefault;
         let destination = "";
         let destinationResolution = "unknown";
         if (rawURL) {
