@@ -50,6 +50,25 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 	}
 }
 
+func TestDatabaseTableExtractsOnlySupportedLiteralStatements(t *testing.T) {
+	for _, test := range []struct {
+		query, wantTable, wantResolution string
+	}{
+		{"SELECT * FROM users WHERE id = ?", "users", "exact"},
+		{"UPDATE users SET active = ?", "users", "exact"},
+		{"INSERT INTO app.accounts (id) VALUES (?)", "accounts", "exact"},
+		{"DELETE FROM `audit.events` WHERE id = ?", "events", "exact"},
+		{"WITH selected AS (SELECT * FROM users) SELECT * FROM selected", "", "unsupported"},
+		{"SELECT * FROM (SELECT table_name FROM config)", "", "unsupported"},
+		{"", "", "unknown"},
+	} {
+		gotTable, gotResolution := databaseTable(test.query)
+		if gotTable != test.wantTable || gotResolution != test.wantResolution {
+			t.Errorf("databaseTable(%q) = (%q, %q), want (%q, %q)", test.query, gotTable, gotResolution, test.wantTable, test.wantResolution)
+		}
+	}
+}
+
 func TestExtractUsesSemanticTargetWhenCallGraphTargetIsAnInternalID(t *testing.T) {
 	calls := []goanalyzer.Call{{
 		Caller: "store", Target: "client.go:5:method:Set",

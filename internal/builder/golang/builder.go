@@ -285,6 +285,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if strings.HasPrefix(operation.Kind, "lock.") {
 			codepolicyAttributes["lock_mode"] = operation.LockMode
 		}
+		if strings.HasPrefix(operation.Kind, "database.") {
+			codepolicyAttributes["table_name"] = operation.DatabaseTable
+			codepolicyAttributes["table_resolution"] = operation.DatabaseTableResolution
+		}
 		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
