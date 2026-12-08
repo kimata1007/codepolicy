@@ -20,7 +20,7 @@ For DOM-04, classify the payment method with `payment_operation: "true"` and lis
 
 | DOM-05 | Classified transfer methods must write through a transaction handle with successful-path commit/rollback attempts. Direct database writes are FAIL; unresolved transaction identity is UNKNOWN. |
 
-For DOM-05, classify transfer methods with `transfer_operation: "true"`. The Go slice uses exact `database.write` receiver identity to link writes to one `transaction.begin` and requires its `outcome_attempt_guarantee` to be `all_success_paths`. Direct `*database/sql.DB` writes are FAIL. An externally supplied or ambiguous `*sql.Tx`, missing write fact, or unproven outcome is UNKNOWN.
+For DOM-05, classify transfer methods with `transfer_operation: "true"`. The Go slice uses exact `database.write` receiver identity to link writes to one `transaction.begin` and requires its `outcome_attempt_guarantee` to be `all_success_paths`. Direct `*database/sql.DB` writes are FAIL. An externally supplied or ambiguous `*sql.Tx`, missing write fact, or unproven outcome is UNKNOWN. The TypeScript slice recognizes SQL string-literal BEGIN, COMMIT, and ROLLBACK operations on the same exact local connection handle. A BEGIN must dominate each write, and a COMMIT or ROLLBACK must dominate normal method exit; direct writes through a `pg.Pool` are FAIL. A caller-supplied `PoolClient`, unresolved handle, unsupported client library, non-literal SQL, or unproven transaction outcome is UNKNOWN. Connection aliasing, transaction helpers, and cross-function transactions are outside this slice.
 
 | DOM-06 | Classified order confirmation methods must pass a designated inventory check before each direct order-state field write. Unsupported check results/guards are UNKNOWN. |
 
