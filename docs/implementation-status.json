@@ -531,7 +531,7 @@
     },
     {
       "id": "DB-02",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
           "pass": "verified",
@@ -603,7 +603,7 @@
     },
     {
       "id": "DB-06",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
           "pass": "verified",
@@ -621,7 +621,7 @@
     },
     {
       "id": "DB-07",
-      "status": "in_progress",
+      "status": "verified",
       "cases": {
         "go": {
           "pass": "verified",
