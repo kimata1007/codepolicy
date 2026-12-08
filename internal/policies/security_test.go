@@ -1032,3 +1032,126 @@ func assertSecurityResultEvidence(t *testing.T, result evaluator.Result) {
 		}
 	}
 }
+
+func TestSEC10FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-10")
+	tests := []struct {
+		name       string
+		body       string
+		classified bool
+		want       string
+	}{
+		{name: "no command operation passes", body: "func Run() {}\n", classified: true, want: evaluator.StatusPass},
+		{name: "untrusted parameter passed to command fails", body: "func Run(input string) error {\ncmd := exec.Command(\"sh\", \"-c\", input)\nreturn cmd.Run()\n}\n", classified: true, want: evaluator.StatusFail},
+		{name: "aliased parameter to command is unknown", body: "func Run(input string) error {\ncommand := input\ncmd := exec.Command(\"sh\", \"-c\", command)\nreturn cmd.Run()\n}\n", classified: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			source := "package app\nimport \"os/exec\"\n" + test.body
+			writeReferenceSource(t, root, "command.go", source)
+			var declarations []map[string]any
+			if test.classified {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Run", "path": "command.go"},
+					"values":   map[string]string{"untrusted_input": "true"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-10 from Go source = %s, want %s; result: %#v; flows: %s", result.Status, test.want, result, sec10FlowDebug(system))
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC10FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-10")
+	tests := []struct {
+		name       string
+		body       string
+		classified bool
+		want       string
+	}{
+		{name: "no command operation passes", body: "export function Run(): void {}\n", classified: true, want: evaluator.StatusPass},
+		{name: "untrusted parameter passed to command fails", body: "export function Run(input: string): void { exec(input); }\n", classified: true, want: evaluator.StatusFail},
+		{name: "aliased parameter to command is unknown", body: "export function Run(input: string): void { const command = input; exec(command); }\n", classified: true, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/command.ts", "import { exec } from \"node:child_process\";\n"+test.body)
+			var declarations []map[string]any
+			if test.classified {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Run", "path": "src/command.ts"},
+					"values":   map[string]string{"untrusted_input": "true"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-10 from TypeScript source = %s, want %s; result: %#v; flows: %s", result.Status, test.want, result, sec10FlowDebug(system))
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func sec10FlowDebug(system model.Model) string {
+	type summary struct {
+		Operations []model.Node `json:"operations"`
+		Parameters []model.Node `json:"parameters"`
+		Flows      []model.Edge `json:"flows"`
+		FlowNodes  []model.Node `json:"flow_nodes"`
+	}
+	out := summary{}
+	operationIDs := map[string]bool{}
+	parameterIDs := map[string]bool{}
+	for _, fact := range system.Facts {
+		if fact.Kind == "process.exec" {
+			operationIDs[fact.Subject] = true
+			out.Operations = append(out.Operations, system.Nodes[fact.Subject])
+		}
+	}
+	for _, node := range system.Nodes {
+		goKind, _ := node.Attributes["go"]["value_kind"].(string)
+		tsKind, _ := node.Attributes["typescript"]["value_kind"].(string)
+		if goKind == "parameter" || tsKind == "parameter" {
+			out.Parameters = append(out.Parameters, node)
+			parameterIDs[node.ID] = true
+		}
+	}
+	flowNodeIDs := map[string]bool{}
+	for _, edge := range system.Edges {
+		if edge.Kind != "flows_to" {
+			continue
+		}
+		if operationIDs[edge.To] || parameterIDs[edge.From] || parameterIDs[edge.To] {
+			out.Flows = append(out.Flows, edge)
+			flowNodeIDs[edge.From] = true
+			flowNodeIDs[edge.To] = true
+		}
+	}
+	for id := range flowNodeIDs {
+		if node, ok := system.Nodes[id]; ok {
+			out.FlowNodes = append(out.FlowNodes, node)
+		}
+	}
+	encoded, _ := json.Marshal(out)
+	return string(encoded)
+}
