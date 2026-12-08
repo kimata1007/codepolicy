@@ -778,6 +778,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	for _, edge := range dataFlow.Edges {
 		switch edge.Kind {
 		case "value.transform", "value.merge", "field.store", "field.load", "field.alias", "memory.store", "memory.load", "memory.alias", "argument", "return":
+			if !isResourceValue(resourceValues[edge.From]) || !isResourceValue(resourceValues[edge.To]) {
+				continue
+			}
 			resourceAliases[edge.From] = append(resourceAliases[edge.From], edge.To)
 			resourceAliases[edge.To] = append(resourceAliases[edge.To], edge.From)
 		}

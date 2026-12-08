@@ -1467,3 +1467,46 @@ func TestBuildLinksDatabaseWriteToTransactionHandle(t *testing.T) {
 		t.Fatalf("database write is not linked to its transaction begin: write=%#v begin=%#v", writeFact, beginFact)
 	}
 }
+
+func TestBuildDoesNotLinkDatabaseHandleWriteToTransaction(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport \"database/sql\"\nfunc Run(db *sql.DB) { tx, _ := db.Begin(); _, _ = tx.Exec(\"UPDATE users SET active = TRUE\"); _, _ = db.Exec(\"UPDATE accounts SET active = TRUE\") }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beginFact, transactionWrite, databaseWrite *model.Fact
+	for index := range got.Facts {
+		fact := &got.Facts[index]
+		if fact.Kind == "transaction.begin" {
+			beginFact = fact
+		}
+		if fact.Kind != "database.write" {
+			continue
+		}
+		switch fact.Attributes["codepolicy"]["ssa_receiver_type"] {
+		case "*database/sql.Tx":
+			transactionWrite = fact
+		case "*database/sql.DB":
+			databaseWrite = fact
+		}
+	}
+	if beginFact == nil || transactionWrite == nil || databaseWrite == nil {
+		t.Fatalf("missing transaction or database write facts: %#v", got.Facts)
+	}
+	if transactionWrite.Attributes["codepolicy"]["transaction_handle_resolution"] != "exact" || !contains(transactionWrite.Related, beginFact.Subject) {
+		t.Fatalf("transaction write is not linked to its begin: %#v", transactionWrite)
+	}
+	if databaseWrite.Attributes["codepolicy"]["transaction_handle_resolution"] != "unresolved" || contains(databaseWrite.Related, beginFact.Subject) {
+		t.Fatalf("database handle write was incorrectly linked to a transaction: %#v", databaseWrite)
+	}
+}
