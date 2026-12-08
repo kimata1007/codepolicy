@@ -1,0 +1,8 @@
+id: ARCH-07
+title: Packages do not import another package's internal implementation
+query: data.codepolicy.architecture.arch07.result
+model_version: "0.1"
+requires:
+  - feature: dependencies
+    scope: repository
+    coverage: complete

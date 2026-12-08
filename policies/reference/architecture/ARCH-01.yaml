@@ -1,0 +1,8 @@
+id: ARCH-01
+title: Domain dependencies stay behind the persistence boundary
+query: data.codepolicy.architecture.arch01.result
+model_version: "0.1"
+requires:
+  - feature: dependencies
+    scope: repository
+    coverage: complete

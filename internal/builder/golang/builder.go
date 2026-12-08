@@ -211,9 +211,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
+		callAttributes := map[string]any{"call_kind": call.Kind, "resolution": call.Resolution}
+		if call.Interface != "" {
+			callAttributes["interface"] = call.Interface
+		}
 		addEdge("calls", caller, target, "extracted", certainty,
 			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
-			map[string]map[string]any{"go": {"call_kind": call.Kind, "resolution": call.Resolution}})
+			map[string]map[string]any{"go": callAttributes})
 	}
 
 	semanticOperations := gosemantic.Extract(calls.Calls)
@@ -716,7 +720,11 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			unclassifiedExternalCalls++
 		}
 	}
-	addCoverage("semantic_operations", "partial", "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
+	semanticOperationStatus := "complete"
+	if unclassifiedExternalCalls > 0 {
+		semanticOperationStatus = "partial"
+	}
+	addCoverage("semantic_operations", semanticOperationStatus, "semantic_operations_partial", "only supported resolved Go library symbols are classified; other operations remain unknown", unclassifiedExternalCalls)
 	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "observability", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this Go analysis feature is not implemented yet", 0)
 	}
