@@ -311,6 +311,63 @@ func TestDB08FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB09FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-09")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"literal query uses bind parameter", `func Search(db *sql.DB, name string) { _, _ = db.Query("SELECT * FROM users WHERE name = ?", name) }`, evaluator.StatusPass},
+		{"untrusted value concatenated into query", `func Search(db *sql.DB, name string) { _, _ = db.Query("SELECT * FROM users WHERE name = '" + name + "'") }`, evaluator.StatusFail},
+		{"dynamic query without source classification", `func Search(db *sql.DB, query string) { _, _ = db.Query(query) }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport \"database/sql\"\n"+test.source+"\n")
+			var declarations []map[string]any
+			if test.want == evaluator.StatusFail {
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Search", "path": "internal/store/store.go"}, "values": map[string]string{"untrusted_input": "true"}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-09 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB09FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-09")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"literal query uses bind parameter", `export async function Search(pool: Pool, name: string): Promise<void> { await pool.query('SELECT * FROM users WHERE name = $1', [name]); }`, evaluator.StatusPass},
+		{"untrusted value interpolated into query", "export async function Search(pool: Pool, name: string): Promise<void> { await pool.query(`SELECT * FROM users WHERE name = '${name}'`); }", evaluator.StatusFail},
+		{"dynamic query without source classification", `export async function Search(pool: Pool, query: string): Promise<void> { await pool.query(query); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Pool { query(sql: string, values?: readonly unknown[]): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", "import { Pool } from 'pg'; "+test.source)
+			var declarations []map[string]any
+			if test.want == evaluator.StatusFail {
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Search", "path": "src/store.ts"}, "values": map[string]string{"untrusted_input": "true"}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-09 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadDatabasePolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

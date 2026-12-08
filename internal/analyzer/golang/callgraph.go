@@ -64,6 +64,7 @@ type Call struct {
 	SSAReceiverType          string
 	SemanticTarget           string
 	StringArgument           string
+	DatabaseQueryValueID     string
 }
 
 type ssaFunctionFlow struct {
@@ -862,8 +863,11 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 					argumentIndex = 1
 				}
 				if argumentIndex < len(common.Args) {
+					item.DatabaseQueryValueID = ssaValueID(caller, common.Args[argumentIndex], callerID)
 					if argument, ok := common.Args[argumentIndex].(*ssa.Const); ok && argument.Value != nil && argument.Value.Kind() == constant.String {
 						item.StringArgument = constant.StringVal(argument.Value)
+					} else if item.DatabaseQueryValueID != "" {
+						item.StringArgument = "<dynamic>"
 					}
 				}
 			}
@@ -1235,6 +1239,9 @@ func mergeCalls(existing, added []Call) []Call {
 }
 
 func mergeSSAAttributes(existing *Call, added Call) {
+	if existing.DatabaseQueryValueID == "" {
+		existing.DatabaseQueryValueID = added.DatabaseQueryValueID
+	}
 	if existing.StringArgument == "" {
 		existing.StringArgument = added.StringArgument
 	}

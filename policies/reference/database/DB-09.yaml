@@ -1,0 +1,8 @@
+id: DB-09
+title: Prevent untrusted input from being concatenated into SQL
+query: data.codepolicy.database.db09.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

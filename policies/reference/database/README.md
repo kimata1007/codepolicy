@@ -30,3 +30,10 @@ function. It currently recognizes simple literal SELECT, INSERT, REPLACE,
 UPDATE, DELETE, CREATE TABLE, ALTER TABLE, and DROP TABLE statements. Dynamic
 SQL, CTEs, subqueries, and unsupported statement shapes produce UNKNOWN instead
 of asserting table ownership.
+
+`DB-09` passes for literal SQL strings that use bind parameters, fails when a
+function classified with `untrusted_input: true` flows into a dynamically
+constructed query, and reports UNKNOWN when a dynamic query has no resolved
+classified source. The current flow recognition covers direct parameter use
+and supported local transformations; aliases or paths the analyzers cannot
+resolve remain UNKNOWN.
