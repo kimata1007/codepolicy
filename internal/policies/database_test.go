@@ -123,6 +123,71 @@ func TestDB02FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB06FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-06")
+	for _, test := range []struct {
+		name, function, role, want string
+	}{
+		{"repository owns database access", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT 1") }`, "repository", evaluator.StatusPass},
+		{"service accesses database directly", `func Update(db *sql.DB) { _, _ = db.Exec("UPDATE users SET active = TRUE") }`, "service", evaluator.StatusFail},
+		{"database owner is unclassified", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT 1") }`, "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport \"database/sql\"\n"+test.function+"\n")
+			var declarations []map[string]any
+			if test.role != "" {
+				name := "Read"
+				if test.role == "service" {
+					name = "Update"
+				}
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": name, "path": "internal/store/store.go"}, "values": map[string]string{"role": test.role}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-06 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-06")
+	for _, test := range []struct {
+		name, function, role, want string
+	}{
+		{"repository owns database access", `export async function Read(pool: Pool): Promise<void> { await pool.query('SELECT 1'); }`, "repository", evaluator.StatusPass},
+		{"service accesses database directly", `export async function Update(pool: Pool): Promise<void> { await pool.query('UPDATE users SET active = TRUE'); }`, "service", evaluator.StatusFail},
+		{"database owner is unclassified", `export async function Read(pool: Pool): Promise<void> { await pool.query('SELECT 1'); }`, "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Pool { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", "import { Pool } from 'pg'; "+test.function)
+			var declarations []map[string]any
+			if test.role != "" {
+				name := "Read"
+				if test.role == "service" {
+					name = "Update"
+				}
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": name, "path": "src/store.ts"}, "values": map[string]string{"role": test.role}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadDatabasePolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
