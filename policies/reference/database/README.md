@@ -15,6 +15,13 @@ are proven to use different transactions or when a linked transactional write
 is paired with a known non-transactional handle. It reports UNKNOWN when the
 relationship between multiple writes cannot be established.
 
+`DB-03` applies to writes linked to a recognized transaction. Go `database/sql`
+updates are checked when the analyzer can identify the returned `error`, its
+failure branch, and the matching transaction rollback. Every modeled error
+branch must reach that rollback before returning or exiting. TypeScript support
+is limited to direct `try`/`catch` blocks with a statically recognized rollback;
+unsupported exception flow is UNKNOWN.
+
 `DB-06` requires every recognized database operation to belong to a function
 classified with `role: repository`. A known operation in another classified
 role fails; missing role or unresolved operations produce UNKNOWN.

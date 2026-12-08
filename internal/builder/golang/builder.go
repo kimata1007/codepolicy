@@ -15,7 +15,7 @@ import (
 )
 
 type databaseWriteOperation struct {
-	node, receiverValueID, receiverType string
+	node, ssaID, receiverValueID, receiverType string
 }
 
 type handleOperationNode struct {
@@ -298,7 +298,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			"go":         {"resolution": operation.Resolution, "caller": operation.Caller, "call_kind": operation.CallKind},
 		}, evidenceID)
 		if operation.Kind == "database.write" {
-			databaseWriteOperations = append(databaseWriteOperations, databaseWriteOperation{node: operationNode, receiverValueID: operation.SSAReceiverValueID, receiverType: operation.SSAReceiverType})
+			databaseWriteOperations = append(databaseWriteOperations, databaseWriteOperation{node: operationNode, ssaID: operation.SSAOperationID, receiverValueID: operation.SSAReceiverValueID, receiverType: operation.SSAReceiverType})
 		}
 		if operation.SSAOperationID != "" {
 			semanticOperationNodesBySSAID[operation.SSAOperationID] = operationNode
@@ -966,6 +966,40 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			provenTransactionOperations[outcome.node] = true
 		}
 	}
+	for _, write := range databaseWriteOperations {
+		var transactionNode string
+		for _, fact := range result.Facts {
+			if fact.Subject == write.node && fact.Kind == "database.write" && fact.Attributes["codepolicy"]["transaction_handle_resolution"] == "exact" {
+				for _, related := range fact.Related {
+					if begin := findHandleOperation(handleOperationNodes, related); begin != nil && begin.kind == "transaction.begin" {
+						transactionNode = related
+						break
+					}
+				}
+			}
+		}
+		if transactionNode == "" {
+			continue
+		}
+		var rollbacks []handleOperationNode
+		for _, outcome := range transactionOutcomesByAcquisition[transactionNode] {
+			if outcome.kind == "transaction.rollback" {
+				rollbacks = append(rollbacks, outcome)
+			}
+		}
+		writeOperation := handleOperationNode{kind: "database.write", ssaID: write.ssaID, node: write.node}
+		resolution, guaranteed := transactionWriteRollbackGuarantee(writeOperation, rollbacks, controlFlow, dataFlow, calls.Calls)
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject != write.node || fact.Kind != "database.write" {
+				continue
+			}
+			setCodepolicyAttribute(fact, "rollback_on_error_resolution", resolution)
+			if guaranteed {
+				setCodepolicyAttribute(fact, "rollback_on_error_guarantee", "all_error_paths")
+			}
+		}
+	}
 
 	addCoverage := func(feature, status, reasonCode, reason string, unresolved int) {
 		item := model.Coverage{Feature: feature, Scope: "repository", Status: status, UnresolvedCount: unresolved}
@@ -1612,22 +1646,7 @@ func errorFailureEdges(operation handleOperationNode, controlFlow goanalyzer.Con
 			blocks[block.ID] = block
 		}
 	}
-	errorValues := map[string]bool{}
-	for _, definition := range dataFlow.Edges {
-		if definition.From != operation.ssaID || definition.Kind != "value.definition" {
-			continue
-		}
-		for _, extract := range dataFlow.Edges {
-			if extract.From != definition.To || extract.Kind != "value.transform" {
-				continue
-			}
-			for _, value := range dataFlow.Values {
-				if value.ID == extract.To && strings.Contains(value.Type, "error") {
-					errorValues[value.ID] = true
-				}
-			}
-		}
-	}
+	errorValues := errorValuesForOperation(operation.ssaID, dataFlow)
 	for _, edge := range controlFlow.Edges {
 		if edge.Condition != "error_nil" && edge.Condition != "error_non_nil" {
 			continue
@@ -1655,6 +1674,116 @@ func errorFailureEdges(operation handleOperationNode, controlFlow goanalyzer.Con
 		}
 	}
 	return unsafe
+}
+
+func errorValuesForOperation(operationID string, dataFlow goanalyzer.DataFlowGraph) map[string]bool {
+	errorValues := map[string]bool{}
+	for _, definition := range dataFlow.Edges {
+		if definition.From != operationID || definition.Kind != "value.definition" {
+			continue
+		}
+		for _, extract := range dataFlow.Edges {
+			if extract.From != definition.To || extract.Kind != "value.transform" {
+				continue
+			}
+			for _, value := range dataFlow.Values {
+				if value.ID == extract.To && strings.Contains(value.Type, "error") {
+					errorValues[value.ID] = true
+				}
+			}
+		}
+	}
+	return errorValues
+}
+
+func transactionWriteRollbackGuarantee(
+	operation handleOperationNode,
+	rollbacks []handleOperationNode,
+	controlFlow goanalyzer.ControlFlowGraph,
+	dataFlow goanalyzer.DataFlowGraph,
+	calls []goanalyzer.Call,
+) (string, bool) {
+	if operation.ssaID == "" || len(errorValuesForOperation(operation.ssaID, dataFlow)) == 0 {
+		return "unknown", false
+	}
+	if controlFlow.Coverage != "complete" {
+		return "unknown", false
+	}
+	errorEdges := errorFailureEdges(operation, controlFlow, dataFlow)
+	if len(errorEdges) == 0 {
+		return "exact", false
+	}
+	functionID := strings.SplitN(operation.ssaID, "#ssa:", 2)[0]
+	blocks := map[string]goanalyzer.ControlFlowBlock{}
+	for _, block := range controlFlow.Blocks {
+		if block.Function == functionID && strings.Contains(block.ID, "#ssa:") && !strings.Contains(block.ID, "#ctx:") {
+			blocks[block.ID] = block
+		}
+	}
+	rollbackNodes := map[string]bool{}
+	for _, rollback := range rollbacks {
+		if rollback.ssaID == "" || !strings.HasPrefix(rollback.ssaID, functionID+"#ssa:") {
+			return "unknown", false
+		}
+		rollbackNodes[rollback.ssaID] = true
+	}
+	if len(rollbackNodes) == 0 {
+		return "exact", false
+	}
+	adjacency := map[string][]string{}
+	for _, edge := range controlFlow.Edges {
+		if _, ok := blocks[edge.From]; !ok {
+			continue
+		}
+		if _, ok := blocks[edge.To]; !ok {
+			continue
+		}
+		if edge.Kind == "sequence" || edge.Kind == "successor" || edge.Kind == "branch.true" || edge.Kind == "branch.false" {
+			adjacency[edge.From] = append(adjacency[edge.From], edge.To)
+		}
+	}
+	nonReturning := map[string]bool{}
+	for _, call := range calls {
+		if call.Caller == functionID && isNonReturningTarget(call.Target) {
+			nonReturning[call.SSAOperationID] = true
+		}
+	}
+	state := map[string]uint8{}
+	var reachesRollback func(string) bool
+	reachesRollback = func(node string) bool {
+		if rollbackNodes[node] {
+			return true
+		}
+		if state[node] == 1 || state[node] == 3 || nonReturning[node] {
+			return false
+		}
+		if state[node] == 2 {
+			return true
+		}
+		state[node] = 1
+		block, ok := blocks[node]
+		if !ok || block.Return || contains(block.Actions, "panic") || len(adjacency[node]) == 0 {
+			state[node] = 3
+			return false
+		}
+		for _, successor := range adjacency[node] {
+			if !reachesRollback(successor) {
+				state[node] = 3
+				return false
+			}
+		}
+		state[node] = 2
+		return true
+	}
+	for _, edge := range controlFlow.Edges {
+		if !errorEdges[edge.From+"\x00"+edge.To] {
+			continue
+		}
+		if !reachesRollback(edge.To) {
+			return "exact", false
+		}
+	}
+	return "exact", true
 }
 
 func countUnprovenResourceOperations(operations []handleOperationNode, proven map[string]bool) int {

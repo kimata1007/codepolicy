@@ -124,6 +124,57 @@ func TestDB02FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB03FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-03")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"rollback on update error", `func Update(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; _, err = tx.Exec("UPDATE users SET active = TRUE"); if err != nil { _ = tx.Rollback(); return err }; return tx.Commit() }`, evaluator.StatusPass},
+		{"missing rollback on update error", `func Update(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; _, err = tx.Exec("UPDATE users SET active = TRUE"); if err != nil { return err }; return tx.Commit() }`, evaluator.StatusFail},
+		{"rollback on only one update error branch", `func Update(db *sql.DB, retry bool) error { tx, err := db.Begin(); if err != nil { return err }; _, err = tx.Exec("UPDATE users SET active = TRUE"); if err != nil { if retry { _ = tx.Rollback(); return err }; return err }; return tx.Commit() }`, evaluator.StatusFail},
+		{"write in an asynchronous closure is unresolved", `func Update(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; go func() { _, _ = tx.Exec("UPDATE users SET active = TRUE") }(); return tx.Commit() }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport \"database/sql\"\n"+test.source+"\n")
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-03 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB03FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-03")
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"rollback in direct catch", `await client.query('BEGIN'); try { await client.query('UPDATE users SET active = TRUE'); } catch (error) { await client.query('ROLLBACK'); throw error; } await client.query('COMMIT');`, evaluator.StatusPass},
+		{"conditional rollback is not sufficient", `await client.query('BEGIN'); try { await client.query('UPDATE users SET active = TRUE'); } catch (error) { if (shouldRollback) await client.query('ROLLBACK'); throw error; } await client.query('COMMIT');`, evaluator.StatusFail},
+		{"missing rollback in direct catch", `await client.query('BEGIN'); try { await client.query('UPDATE users SET active = TRUE'); } catch (error) { throw error; } await client.query('COMMIT');`, evaluator.StatusFail},
+		{"unmodeled rejected promise path", `await client.query('BEGIN'); await client.query('UPDATE users SET active = TRUE'); await client.query('COMMIT');`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", "import { Client } from 'pg'; export async function Update(client: Client): Promise<void> { "+test.body+" }")
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestDB06FromGoSource(t *testing.T) {
 	policy := loadDatabasePolicy(t, "DB-06")
 	for _, test := range []struct {

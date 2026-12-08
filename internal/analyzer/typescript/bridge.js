@@ -28,6 +28,8 @@ function main() {
   const dataFlowValues = new Map();
   const dataFlowEdges = [];
   const semanticOperations = [];
+  const semanticOperationNodes = new Map();
+  const functionNodesByID = new Map();
   const objectConstructions = [];
   const diagnostics = [];
   const diagnosticKeys = new Set();
@@ -119,6 +121,7 @@ function main() {
       const addFunctionNode = (node, id, name, kind, type, line, column, declaredSymbol) => {
         const fn = { node, id, name, kind, file: sourcePath, line, column, isConstructor: ts.isConstructorDeclaration(node) };
         functionNodes.push(fn);
+        functionNodesByID.set(id, fn);
         functionIDsByNode.set(node, id);
         const symbol = declaredSymbol || (node.name ? checker.getSymbolAtLocation(node.name) : null);
         if (symbol) functionIDsBySymbol.set(symbol, id);
@@ -872,7 +875,7 @@ function main() {
                   }
                 } catch (_) {}
               }
-              semanticOperations.push({
+              const semanticOperation = {
                 ...operation,
                 caller: fn.id,
                 target: target.target,
@@ -893,7 +896,9 @@ function main() {
                 file: fn.file,
                 line: position.line + 1,
                 column: position.character + 1,
-              });
+              };
+              semanticOperations.push(semanticOperation);
+              semanticOperationNodes.set(semanticOperation, node);
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "network.request" && (operation.destination_resolution !== "exact" || operation.request_resolution !== "exact")) addDiagnostic("semantic_network_target_unknown", "semantic_operations", fn.file, position.line + 1);
               if (operation.kind === "reliability.timeout" && operation.duration_resolution !== "exact") addDiagnostic("semantic_timeout_value_unknown", "semantic_operations", fn.file, position.line + 1);
@@ -1090,6 +1095,15 @@ function main() {
   }
 
   const blockDominates = (from, to) => from === to || controlFlowEdges.some((edge) => edge.kind === "dominates" && edge.from === from && edge.to === to);
+  const containsNode = (root, target) => {
+    if (!root || !target) return false;
+    if (root === target) return true;
+    let found = false;
+    ts.forEachChild(root, (child) => {
+      if (!found && containsNode(child, target)) found = true;
+    });
+    return found;
+  };
   for (const fn of controlFlowFunctions) {
     const beginOperations = semanticOperations.filter((operation) => operation.caller === fn.id && operation.kind === "transaction.begin" && operation.database_handle_resolution === "exact");
     const outcomes = semanticOperations.filter((operation) => operation.caller === fn.id && (operation.kind === "transaction.commit" || operation.kind === "transaction.rollback") && operation.database_handle_resolution === "exact");
@@ -1097,6 +1111,30 @@ function main() {
       if (outcomes.some((outcome) => outcome.database_handle === begin.database_handle && blockDominates(outcome.control_flow_block, fn.exit_block))) {
         begin.outcome_attempt_guarantee = "all_success_paths";
       }
+    }
+  }
+  for (const operation of semanticOperations) {
+    if (operation.kind !== "database.write") continue;
+    const begins = semanticOperations.filter((candidate) => candidate.kind === "transaction.begin" && candidate.caller === operation.caller && candidate.database_handle_resolution === "exact" && candidate.database_handle === operation.database_handle);
+    if (begins.length !== 1 || operation.database_handle_resolution !== "exact") continue;
+    const node = semanticOperationNodes.get(operation);
+    const functionNode = functionNodesByID.get(operation.caller);
+    let enclosingTry = null;
+    for (let current = node && node.parent; current && current !== (functionNode && functionNode.node); current = current.parent) {
+      if (ts.isTryStatement(current) && containsNode(current.tryBlock, node)) {
+        enclosingTry = current;
+        break;
+      }
+    }
+    if (!enclosingTry || !enclosingTry.catchClause) {
+      operation.rollback_on_error_resolution = "unknown";
+      continue;
+    }
+    const firstCatchStatement = enclosingTry.catchClause.block.statements[0];
+    const rollback = semanticOperations.find((candidate) => candidate.kind === "transaction.rollback" && candidate.caller === operation.caller && candidate.database_handle_resolution === "exact" && candidate.database_handle === operation.database_handle && containsNode(enclosingTry.catchClause.block, semanticOperationNodes.get(candidate)));
+    operation.rollback_on_error_resolution = "exact";
+    if (rollback && firstCatchStatement && ts.isExpressionStatement(firstCatchStatement) && ts.isAwaitExpression(firstCatchStatement.expression) && containsNode(firstCatchStatement, semanticOperationNodes.get(rollback))) {
+      operation.rollback_on_error_guarantee = "all_error_paths";
     }
   }
 
