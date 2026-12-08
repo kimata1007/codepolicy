@@ -1094,7 +1094,24 @@ function main() {
     }
   }
 
-  const blockDominates = (from, to) => from === to || controlFlowEdges.some((edge) => edge.kind === "dominates" && edge.from === from && edge.to === to);
+  const allPathsReachOutcome = (start, outcomes, functionID) => {
+    const state = new Map();
+    const visit = (block) => {
+      if (outcomes.has(block)) return true;
+      if (state.get(block) === 1 || state.get(block) === 3) return false;
+      if (state.get(block) === 2) return true;
+      state.set(block, 1);
+      const next = controlFlowEdges.filter((edge) => edge.from === block && edge.kind !== "dominates" && controlFlowBlocks.some((candidate) => candidate.id === edge.to && candidate.function === functionID)).map((edge) => edge.to);
+      if (next.length === 0 || next.some((successor) => !visit(successor))) {
+        state.set(block, 3);
+        return false;
+      }
+      state.set(block, 2);
+      return true;
+    };
+    const first = controlFlowEdges.filter((edge) => edge.from === start && edge.kind !== "dominates").map((edge) => edge.to);
+    return first.length > 0 && first.every(visit);
+  };
   const containsNode = (root, target) => {
     if (!root || !target) return false;
     if (root === target) return true;
@@ -1108,7 +1125,12 @@ function main() {
     const beginOperations = semanticOperations.filter((operation) => operation.caller === fn.id && operation.kind === "transaction.begin" && operation.database_handle_resolution === "exact");
     const outcomes = semanticOperations.filter((operation) => operation.caller === fn.id && (operation.kind === "transaction.commit" || operation.kind === "transaction.rollback") && operation.database_handle_resolution === "exact");
     for (const begin of beginOperations) {
-      if (outcomes.some((outcome) => outcome.database_handle === begin.database_handle && blockDominates(outcome.control_flow_block, fn.exit_block))) {
+      const matchingBegins = beginOperations.filter((candidate) => candidate.database_handle === begin.database_handle);
+      const matchingOutcomes = outcomes.filter((outcome) => outcome.database_handle === begin.database_handle);
+      const outcomeBlocks = new Set(matchingOutcomes.map((outcome) => outcome.control_flow_block).filter(Boolean));
+      const localCallUnmodeled = calls.some((call) => call.caller === fn.id && functionNodesByID.has(call.target));
+      begin.outcome_attempt_resolution = begin.database_handle_resolution === "exact" && matchingBegins.length === 1 && !controlFlowPartial && !localCallUnmodeled ? "exact" : "unknown";
+      if (begin.outcome_attempt_resolution === "exact" && allPathsReachOutcome(begin.control_flow_block, outcomeBlocks, fn.id)) {
         begin.outcome_attempt_guarantee = "all_success_paths";
       }
     }

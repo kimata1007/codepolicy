@@ -966,6 +966,18 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			provenTransactionOperations[outcome.node] = true
 		}
 	}
+	for _, acquisition := range handleOperationNodes {
+		if acquisition.kind != "transaction.begin" {
+			continue
+		}
+		resolution := transactionOutcomeResolution(acquisition, transactionOutcomesByAcquisition[acquisition.node], controlFlow, calls.Coverage, calls.Calls)
+		for index := range result.Facts {
+			fact := &result.Facts[index]
+			if fact.Subject == acquisition.node && fact.Kind == "transaction.begin" {
+				setCodepolicyAttribute(fact, "outcome_attempt_resolution", resolution)
+			}
+		}
+	}
 	for _, write := range databaseWriteOperations {
 		var transactionNode string
 		for _, fact := range result.Facts {
@@ -1630,6 +1642,28 @@ func isProcessExitTarget(target string) bool {
 
 func isNonReturningTarget(target string) bool {
 	return isProcessExitTarget(target) || target == "runtime.Goexit"
+}
+
+func transactionOutcomeResolution(acquisition handleOperationNode, outcomes []handleOperationNode, controlFlow goanalyzer.ControlFlowGraph, callCoverage string, calls []goanalyzer.Call) string {
+	if acquisition.ssaID == "" || controlFlow.Coverage != "complete" || callCoverage != "complete" {
+		return "unknown"
+	}
+	functionID := strings.SplitN(acquisition.ssaID, "#ssa:", 2)[0]
+	localFunctions := map[string]bool{}
+	for _, function := range controlFlow.Functions {
+		localFunctions[function.ID] = true
+	}
+	for _, call := range calls {
+		if call.Caller == functionID && localFunctions[call.Target] {
+			return "unknown"
+		}
+	}
+	for _, outcome := range outcomes {
+		if outcome.ssaID == "" || !strings.HasPrefix(outcome.ssaID, functionID+"#ssa:") {
+			return "unknown"
+		}
+	}
+	return "exact"
 }
 
 // errorFailureEdges returns only the error-return branch guarded by an error

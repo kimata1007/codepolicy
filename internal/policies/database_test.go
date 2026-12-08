@@ -175,6 +175,58 @@ func TestDB03FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB04FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-04")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"commit before return", `func Update(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; return tx.Commit() }`, evaluator.StatusPass},
+		{"return without transaction outcome", `func Update(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; _, _ = tx.Exec("UPDATE users SET active = TRUE"); return nil }`, evaluator.StatusFail},
+		{"one successful branch omits outcome", `func Update(db *sql.DB, stop bool) error { tx, err := db.Begin(); if err != nil { return err }; _, _ = tx.Exec("UPDATE users SET active = TRUE"); if stop { return nil }; return tx.Commit() }`, evaluator.StatusFail},
+		{"transaction outcome delegated to helper", `func finish(tx *sql.Tx) error { return tx.Commit() }; func Update(db *sql.DB) error { tx, err := db.Begin(); if err != nil { return err }; return finish(tx) }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport \"database/sql\"\n"+test.source+"\n")
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-04 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB04FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-04")
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"commit before return", `await client.query('BEGIN'); await client.query('COMMIT');`, evaluator.StatusPass},
+		{"return without transaction outcome", `await client.query('BEGIN'); return;`, evaluator.StatusFail},
+		{"branch exits without outcome", `await client.query('BEGIN'); if (stop) return; await client.query('COMMIT');`, evaluator.StatusFail},
+		{"transaction outcome delegated to helper", `await client.query('BEGIN'); await finish(client);`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Client { query(sql: string): Promise<unknown> } }`)
+			source := "import { Client } from 'pg'; async function finish(client: Client): Promise<void> { await client.query('COMMIT'); } export async function Update(client: Client, stop = false): Promise<void> { " + test.body + " }"
+			writeReferenceSource(t, root, "src/store.ts", source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-04 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestDB06FromGoSource(t *testing.T) {
 	policy := loadDatabasePolicy(t, "DB-06")
 	for _, test := range []struct {
