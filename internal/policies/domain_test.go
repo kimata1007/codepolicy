@@ -209,3 +209,61 @@ func summarizeDOM03Graph(system model.Model) string {
 	}
 	return strings.Join(lines, "; ")
 }
+
+func TestDOM04FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-04" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-04 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-04: %v", err)
+	}
+	tests := []struct{ name, source, want string }{
+		{
+			name:   "successful idempotency check dominates payment state update",
+			source: "package payment\nimport \"errors\"\ntype Service struct { charged bool }\nfunc (s *Service) CheckIdempotency(key string) error { if key == \"\" { return errors.New(\"missing key\") }; return nil }\nfunc (s *Service) Charge(key string) error { if err := s.CheckIdempotency(key); err != nil { return err }; s.charged = true; return nil }",
+			want:   evaluator.StatusPass,
+		},
+		{
+			name:   "payment state update without idempotency check fails",
+			source: "package payment\ntype Service struct { charged bool }\nfunc (s *Service) Charge(key string) error { s.charged = true; return nil }",
+			want:   evaluator.StatusFail,
+		},
+		{
+			name:   "boolean idempotency check has unknown success semantics",
+			source: "package payment\nimport \"errors\"\ntype Service struct { charged bool }\nfunc (s *Service) CheckIdempotency(key string) bool { return key != \"\" }\nfunc (s *Service) Charge(key string) error { if !s.CheckIdempotency(key) { return errors.New(\"duplicate\") }; s.charged = true; return nil }",
+			want:   evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/payment/service.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "method", "name": "Charge", "path": "internal/payment/service.go"},
+				"values": map[string]string{
+					"payment_operation":         "true",
+					"idempotency_check_methods": "CheckIdempotency",
+				},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-04 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
