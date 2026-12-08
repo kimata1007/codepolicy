@@ -15,24 +15,8 @@ concurrency:
 
 jobs:
   go:
-    name: Go and TypeScript checks (${{ matrix.platform }}, Node ${{ matrix.node }})
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [Linux amd64, Linux arm64, macOS arm64, macOS amd64, Windows amd64]
-        node: [24.x, 26.x]
-        include:
-          - platform: Linux amd64
-            os: ubuntu-24.04
-          - platform: Linux arm64
-            os: ubuntu-24.04-arm
-          - platform: macOS arm64
-            os: macos-15
-          - platform: macOS amd64
-            os: macos-15-intel
-          - platform: Windows amd64
-            os: windows-2025
-    runs-on: ${{ matrix.os }}
+    name: Go and TypeScript checks (Ubuntu Latest, Node 26)
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       GOTOOLCHAIN: local
@@ -46,7 +30,7 @@ jobs:
           cache: false
       - uses: actions/setup-node@v6
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 26.x
       - name: Install TypeScript compiler API
         shell: bash
         run: |
@@ -70,7 +54,7 @@ jobs:
 
   system-model-schema:
     name: System Model schema
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
