@@ -60,10 +60,16 @@ jobs:
         with:
           node-version: 26.x
       - name: Install TypeScript compiler API
-        shell: bash
-        run: |
-          npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
-          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+        uses: actions/cache@v5
+        id: typescript-cache
+        with:
+          path: ${{ runner.temp }}/codepolicy-typescript-6.0.3
+          key: typescript-6.0.3-${{ runner.os }}
+      - name: Install TypeScript compiler API
+        if: steps.typescript-cache.outputs.cache-hit != 'true'
+        run: npm install --prefix "${{ runner.temp }}/codepolicy-typescript-6.0.3" --ignore-scripts --no-audit --no-fund typescript@6.0.3
+      - name: Configure TypeScript compiler API
+        run: echo "NODE_PATH=${{ runner.temp }}/codepolicy-typescript-6.0.3/node_modules" >> "$GITHUB_ENV"
       - name: Test TypeScript analysis
         run: go test ./internal/analyzer/typescript ./internal/builder/typescript ./internal/loader/typescript
 
@@ -84,10 +90,16 @@ jobs:
         with:
           node-version: 26.x
       - name: Install TypeScript compiler API
-        shell: bash
-        run: |
-          npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
-          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+        uses: actions/cache@v5
+        id: typescript-cache
+        with:
+          path: ${{ runner.temp }}/codepolicy-typescript-6.0.3
+          key: typescript-6.0.3-${{ runner.os }}
+      - name: Install TypeScript compiler API
+        if: steps.typescript-cache.outputs.cache-hit != 'true'
+        run: npm install --prefix "${{ runner.temp }}/codepolicy-typescript-6.0.3" --ignore-scripts --no-audit --no-fund typescript@6.0.3
+      - name: Configure TypeScript compiler API
+        run: echo "NODE_PATH=${{ runner.temp }}/codepolicy-typescript-6.0.3/node_modules" >> "$GITHUB_ENV"
       - name: Test TypeScript CLI and policies
         run: go test ./internal/cli ./internal/policies -run TypeScript
 

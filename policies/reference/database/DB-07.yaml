@@ -1,0 +1,8 @@
+id: DB-07
+title: Prohibit database writes from read-only components
+query: data.codepolicy.database.db07.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
