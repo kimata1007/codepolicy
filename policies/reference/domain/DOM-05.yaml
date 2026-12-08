@@ -1,0 +1,14 @@
+id: DOM-05
+title: Require transactions for money transfers
+query: data.codepolicy.domain.dom05.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

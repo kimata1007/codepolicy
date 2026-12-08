@@ -17,3 +17,7 @@ For DOM-03, configure `domain_state_validation_methods` on the classified state 
 | DOM-04 | Classified payment methods must successfully check idempotency before direct state writes; unsupported check semantics return UNKNOWN. |
 
 For DOM-04, classify the payment method with `payment_operation: "true"` and list accepted check methods in `idempotency_check_methods`. The initial Go slice requires the error-nil success branch from an exact designated call to dominate every direct field store in that method. Boolean result checks, unsupported guards, and methods without directly analyzable field writes return UNKNOWN. Indirect database and cross-function effects are outside this slice.
+
+| DOM-05 | Classified transfer methods must write through a transaction handle with successful-path commit/rollback attempts. Direct database writes are FAIL; unresolved transaction identity is UNKNOWN. |
+
+For DOM-05, classify transfer methods with `transfer_operation: "true"`. The Go slice uses exact `database.write` receiver identity to link writes to one `transaction.begin` and requires its `outcome_attempt_guarantee` to be `all_success_paths`. Direct `*database/sql.DB` writes are FAIL. An externally supplied or ambiguous `*sql.Tx`, missing write fact, or unproven outcome is UNKNOWN.
