@@ -230,6 +230,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	semanticOperations := gosemantic.Extract(calls.Calls)
 	var handleOperationNodes []handleOperationNode
 	var databaseWriteOperations []databaseWriteOperation
+	semanticOperationNodesBySSAID := make(map[string]string)
 	type outboundRequest struct {
 		node, source, method, path, resolution, evidenceID string
 	}
@@ -290,6 +291,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}, evidenceID)
 		if operation.Kind == "database.write" {
 			databaseWriteOperations = append(databaseWriteOperations, databaseWriteOperation{node: operationNode, receiverValueID: operation.SSAReceiverValueID, receiverType: operation.SSAReceiverType})
+		}
+		if operation.SSAOperationID != "" {
+			semanticOperationNodesBySSAID[operation.SSAOperationID] = operationNode
 		}
 		if isHandleOperationKind(operation.Kind) {
 			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode, callKind: operation.CallKind})
@@ -613,6 +617,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if to == "" {
 			to = controlFlowBlocks[edge.To]
 		}
+		if to == "" {
+			to = semanticOperationNodesBySSAID[edge.To]
+		}
 		if from == "" || to == "" {
 			continue
 		}
@@ -629,6 +636,14 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, evidenceIDs,
 			map[string]map[string]any{"go": goAttributes})
+		if edge.Kind == "value.use" {
+			if inputValue := dataFlowValueIDs[edge.From]; inputValue != "" {
+				if operationNode := semanticOperationNodesBySSAID[edge.To]; operationNode != "" {
+					addEdge("flows_to", inputValue, operationNode, "extracted", "exact", "semantic-input:"+edge.From+":"+edge.To, evidenceIDs,
+						map[string]map[string]any{"go": {"data_flow_kind": "direct_call_argument"}})
+				}
+			}
+		}
 	}
 	resourceValues := make(map[string]goanalyzer.DataFlowValue, len(dataFlow.Values))
 	for _, value := range dataFlow.Values {

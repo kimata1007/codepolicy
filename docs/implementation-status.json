@@ -167,11 +167,12 @@
     {
       "id": "I18",
       "status": "in_progress",
-      "branch": "codex/i18-sec04-admin-permission",
-      "pull_request": 148,
+      "branch": "codex/i18-sec05-input-validation",
+      "pull_request": 149,
       "stacked_pull_requests": [
         147,
-        148
+        148,
+        149
       ]
     },
     {
@@ -238,10 +239,11 @@
         145,
         146,
         147,
-        148
+        148,
+        149
       ],
       "branch": "codex/i18-sec03-interprocedural-auth",
-      "pull_request": 148
+      "pull_request": 149
     },
     {
       "id": "I24",
@@ -817,7 +819,7 @@
     },
     {
       "id": "SEC-05",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
