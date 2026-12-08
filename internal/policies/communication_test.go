@@ -158,6 +158,31 @@ func TestCOM01AndCOM02FromGoSource(t *testing.T) {
 	}
 }
 
+func TestCOM03FromGoSource(t *testing.T) {
+	for _, test := range []struct {
+		name, destination, want string
+	}{
+		{"required gateway", "gateway", evaluator.StatusPass},
+		{"bypassed gateway", "inventory", evaluator.StatusFail},
+		{"unclassified destination", "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			policy := loadCommunicationPolicy(t, "COM-03")
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/sender/sender.go", "package sender\nimport \"net/http\"\nfunc Send() { _, _ = http.Get(\"https://api.example.test\") }\n")
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/sender/sender.go"}, "values": map[string]string{"communication_governed": "true", "required_gateway": "gateway"}}}
+			if test.destination != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "operation", "name": "network.request", "path": "internal/sender/sender.go"}, "values": map[string]string{"destination_component": test.destination}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-03 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func TestCOM01AndCOM02FromTypeScriptSource(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is not installed")
@@ -194,6 +219,37 @@ func TestCOM01AndCOM02FromTypeScriptSource(t *testing.T) {
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
 				t.Fatalf("%s from TypeScript source = %s, want %s; result: %#v", test.id, result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestCOM03FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	for _, test := range []struct {
+		name, destination, want string
+	}{
+		{"required gateway", "gateway", evaluator.StatusPass},
+		{"bypassed gateway", "inventory", evaluator.StatusFail},
+		{"unclassified destination", "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			policy := loadCommunicationPolicy(t, "COM-03")
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/sender.ts", "export async function Send() { await fetch('https://api.example.test'); }")
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Send", "path": "src/sender.ts"}, "values": map[string]string{"communication_governed": "true", "required_gateway": "gateway"}}}
+			if test.destination != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "operation", "name": "network.request", "path": "src/sender.ts"}, "values": map[string]string{"destination_component": test.destination}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 		})
 	}
