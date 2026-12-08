@@ -7,6 +7,7 @@ This directory contains the security reference policies from I18 as they are imp
 | SEC-01 | API routes whose handlers are classified as authentication-required must call a classified authentication function. |
 | SEC-02 | Data updates in classified protected functions must follow an authorization call. |
 | SEC-03 | An authorization failure path must not reach a protected data update. |
+| SEC-04 | Administrator-only updates require the designated permission check. |
 
 Classify protected handler functions with `authentication_required: "true"`
 and authentication functions with `security_role: "authentication"`. Exact
