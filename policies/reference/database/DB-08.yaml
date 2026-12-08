@@ -1,0 +1,8 @@
+id: DB-08
+title: Restrict direct access to tables owned by other components
+query: data.codepolicy.database.db08.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

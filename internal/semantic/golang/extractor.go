@@ -34,6 +34,8 @@ type Operation struct {
 	SSAReceiverValueID      string
 	SSAReceiverType         string
 	LockMode                string
+	DatabaseTable           string
+	DatabaseTableResolution string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -57,6 +59,10 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		if aeadSeal {
 			kind = "data.encrypt"
 		}
+		table, tableResolution := "", "unsupported"
+		if strings.HasPrefix(kind, "database.") {
+			table, tableResolution = databaseTable(call.StringArgument)
+		}
 		var kinds []string
 		if kind != "" {
 			kinds = append(kinds, kind)
@@ -76,7 +82,8 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				RequestSchemeResolution: call.RequestSchemeResolution, RequestResolution: call.RequestResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
-				LockMode: lockMode(packagePath, symbol),
+				LockMode:      lockMode(packagePath, symbol),
+				DatabaseTable: table, DatabaseTableResolution: tableResolution,
 			})
 		}
 	}
@@ -94,6 +101,50 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		return left.Kind < right.Kind
 	})
 	return operations
+}
+
+func databaseTable(query string) (string, string) {
+	if query == "" {
+		return "", "unknown"
+	}
+	trimmed := strings.TrimSpace(query)
+	lower := strings.ToLower(trimmed)
+	marker := ""
+	switch {
+	case strings.HasPrefix(lower, "select "):
+		marker = " from "
+	case strings.HasPrefix(lower, "update "):
+		marker = "update "
+	case strings.HasPrefix(lower, "insert "), strings.HasPrefix(lower, "replace "):
+		marker = " into "
+	case strings.HasPrefix(lower, "delete "):
+		marker = " from "
+	case strings.HasPrefix(lower, "create "), strings.HasPrefix(lower, "alter "), strings.HasPrefix(lower, "drop "):
+		marker = " table "
+	default:
+		return "", "unsupported"
+	}
+	index := strings.Index(lower, marker)
+	if marker == "update " {
+		index = 0
+	}
+	if index < 0 {
+		return "", "unsupported"
+	}
+	rest := strings.TrimSpace(trimmed[index+len(marker):])
+	if rest == "" || strings.HasPrefix(rest, "(") {
+		return "", "unsupported"
+	}
+	end := strings.IndexAny(rest, " \t\r\n,;(")
+	if end >= 0 {
+		rest = rest[:end]
+	}
+	rest = strings.Trim(rest, "`\"[]")
+	if rest == "" {
+		return "", "unsupported"
+	}
+	parts := strings.Split(rest, ".")
+	return strings.Trim(parts[len(parts)-1], "`\"[]"), "exact"
 }
 
 func lockMode(packagePath, symbol string) string {

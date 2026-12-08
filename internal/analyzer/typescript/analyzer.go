@@ -207,6 +207,8 @@ type SemanticOperation struct {
 	DatabaseHandleResolution     string         `json:"database_handle_resolution,omitempty"`
 	DatabaseHandleType           string         `json:"database_handle_type,omitempty"`
 	DatabaseHandleTypeResolution string         `json:"database_handle_type_resolution,omitempty"`
+	DatabaseTable                string         `json:"database_table,omitempty"`
+	DatabaseTableResolution      string         `json:"database_table_resolution,omitempty"`
 	OutcomeAttemptGuarantee      string         `json:"outcome_attempt_guarantee,omitempty"`
 	File                         string         `json:"file"`
 	Line                         int            `json:"line"`

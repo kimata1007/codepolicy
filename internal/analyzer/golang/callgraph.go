@@ -63,6 +63,7 @@ type Call struct {
 	SSAReceiverValueID       string
 	SSAReceiverType          string
 	SemanticTarget           string
+	StringArgument           string
 }
 
 type ssaFunctionFlow struct {
@@ -158,6 +159,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					}
 					position := pkg.fileSet.Position(call.Lparen)
 					item := Call{Caller: caller, Kind: "direct", Resolution: "unresolved", File: relativePathFromPackage(pkg, position.Filename), Line: position.Line, Column: position.Column}
+					if len(call.Args) > 0 {
+						item.StringArgument = constantStringArgument(pkg.typeInfo, call.Args[0])
+					}
 					if kind := asyncKinds[call]; kind != "" {
 						item.Kind = kind
 					}
@@ -853,6 +857,17 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 			}
 			common := edge.Site.Common()
 			if common != nil && len(common.Args) > 0 {
+				argumentIndex := 0
+				if common.Method != nil || target.Signature.Recv() != nil {
+					argumentIndex = 1
+				}
+				if argumentIndex < len(common.Args) {
+					if argument, ok := common.Args[argumentIndex].(*ssa.Const); ok && argument.Value != nil && argument.Value.Kind() == constant.String {
+						item.StringArgument = constant.StringVal(argument.Value)
+					}
+				}
+			}
+			if common != nil && len(common.Args) > 0 {
 				receiver := target.Signature.Recv()
 				if receiver == nil {
 					if object := target.Object(); object != nil {
@@ -1220,6 +1235,9 @@ func mergeCalls(existing, added []Call) []Call {
 }
 
 func mergeSSAAttributes(existing *Call, added Call) {
+	if existing.StringArgument == "" {
+		existing.StringArgument = added.StringArgument
+	}
 	if existing.SSAOperationID == "" {
 		existing.SSAOperationID = added.SSAOperationID
 	}

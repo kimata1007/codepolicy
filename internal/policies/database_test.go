@@ -254,6 +254,63 @@ func TestDB07FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestDB08FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-08")
+	for _, test := range []struct {
+		name, function, owner, component, table, want string
+	}{
+		{"same component owns table", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT * FROM users") }`, "orders", "orders", "users", evaluator.StatusPass},
+		{"foreign component owns table", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT * FROM users") }`, "identity", "orders", "users", evaluator.StatusFail},
+		{"table ownership is missing", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT * FROM users") }`, "", "orders", "users", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport \"database/sql\"\n"+test.function+"\n")
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Read", "path": "internal/store/store.go"}, "values": map[string]string{"component": test.component}}}
+			if test.owner != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "file", "name": "internal/store/store.go"}, "values": map[string]string{"table_owner_users": test.owner}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-08 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB08FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-08")
+	for _, test := range []struct {
+		name, owner, component, table, want string
+	}{
+		{"same component owns table", "orders", "orders", "users", evaluator.StatusPass},
+		{"foreign component owns table", "identity", "orders", "users", evaluator.StatusFail},
+		{"table ownership is missing", "", "orders", "users", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Pool { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", `import { Pool } from 'pg'; export async function Read(pool: Pool): Promise<void> { await pool.query('SELECT * FROM users'); }`)
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Read", "path": "src/store.ts"}, "values": map[string]string{"component": test.component}}}
+			if test.owner != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "file", "name": "src/store.ts"}, "values": map[string]string{"table_owner_users": test.owner}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadDatabasePolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

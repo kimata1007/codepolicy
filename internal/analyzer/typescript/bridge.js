@@ -497,7 +497,21 @@ function main() {
         if (/^commit\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
         if (/^rollback\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
         const operation = /^(select|show|describe|explain)\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\b/.test(sql) ? "database.write" : "database.query";
-        return { kind: operation, module, symbol: name };
+        let database_table = "";
+        let database_table_resolution = "unknown";
+        const tableMatch = sql.match(/^\s*(?:select\b[\s\S]*?\bfrom|insert\b[\s\S]*?\binto|replace\b[\s\S]*?\binto|update|delete\b[\s\S]*?\bfrom|(?:create|alter|drop)\b[\s\S]*?\btable)\s+([`"\[]?[\w.]+[`"\]]?)/i);
+        if (tableMatch) {
+          const prefix = sql.slice(0, tableMatch.index + tableMatch[0].lastIndexOf(tableMatch[1]));
+          if (!prefix.includes("(")) {
+            database_table = tableMatch[1].replace(/^[`"\[]|[`"\]]$/g, "").split(".").pop();
+            database_table_resolution = database_table ? "exact" : "unsupported";
+          } else {
+            database_table_resolution = "unsupported";
+          }
+        } else if (sql) {
+          database_table_resolution = "unsupported";
+        }
+        return { kind: operation, module, symbol: name, database_table, database_table_resolution };
       }
       if (baseModule === "@prisma/client") {
         if (/^(findUnique|findFirst|findMany|count|aggregate|groupBy)$/.test(name)) return { kind: "database.read", module, symbol: name };
@@ -851,6 +865,8 @@ function main() {
                 database_handle_resolution: databaseHandleResolution,
                 database_handle_type: databaseHandleType,
                 database_handle_type_resolution: databaseHandleTypeResolution,
+                database_table: operation.database_table || "",
+                database_table_resolution: operation.database_table_resolution || "",
                 file: fn.file,
                 line: position.line + 1,
                 column: position.character + 1,

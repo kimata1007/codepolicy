@@ -22,3 +22,11 @@ role fails; missing role or unresolved operations produce UNKNOWN.
 `DB-07` uses a `database_access` classification of `read_only` or `read_write`.
 Writes in read-only functions fail, while missing classifications or unresolved
 operations produce UNKNOWN.
+
+`DB-08` compares a statically extracted SQL table name with a declaration on
+the source file node, using a key such as `table_owner_users: identity`, and
+compares that owner with the `component` classification on the calling
+function. It currently recognizes simple literal SELECT, INSERT, REPLACE,
+UPDATE, DELETE, CREATE TABLE, ALTER TABLE, and DROP TABLE statements. Dynamic
+SQL, CTEs, subqueries, and unsupported statement shapes produce UNKNOWN instead
+of asserting table ownership.
