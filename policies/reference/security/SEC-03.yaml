@@ -1,5 +1,5 @@
 id: SEC-03
-title: Authorization failure paths cannot reach protected data updates
+title: Authorization is required before a protected function reaches a data update
 query: data.codepolicy.security.sec03.result
 model_version: "0.1"
 requires:

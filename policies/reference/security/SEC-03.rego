@@ -8,99 +8,145 @@ violations := [finding |
 	some fact in input.facts
 	fact.kind == "database.write"
 	operation := input.nodes[fact.subject]
-	some owner_edge in input.edges
-	owner_edge.kind == "contains"
-	owner_edge.to == operation.id
-	owner := input.nodes[owner_edge.from]
-	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
-	some edge in authorization_calls(owner.id, operation.location.start_line)
-	call_id := object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "")
-	call_node := control_flow_node(call_id)
-	operation_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
-	operation_node := control_flow_node(operation_id)
-	authorization_failure_reaches_update(call_node.id, operation_node.id)
-	finding := {"message": "authorization failure path can reach a protected data update", "subject": operation.id, "related": [owner.id, edge.to], "evidence": array.concat(fact.evidence_ids, edge.evidence_ids)}
-]
-
-unknowns := array.concat(array.concat(partial_coverage_unknowns, missing_authorization_calls), unproven_authorization)
-
-partial_coverage_unknowns := [finding |
-	some fact in input.facts
-	fact.kind == "database.write"
-	operation := input.nodes[fact.subject]
-	some owner_edge in input.edges
-	owner_edge.kind == "contains"
-	owner_edge.to == operation.id
-	owner := input.nodes[owner_edge.from]
-	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
-	call_graph_is_incomplete
-	finding := {"message": "authorization bypass cannot be evaluated", "subject": operation.id, "reason": "required call, semantic-operation, or control-flow coverage is incomplete", "evidence": fact.evidence_ids}
-]
-
-missing_authorization_calls := [finding |
-	some fact in input.facts
-	fact.kind == "database.write"
-	operation := input.nodes[fact.subject]
-	some owner_edge in input.edges
-	owner_edge.kind == "contains"
-	owner_edge.to == operation.id
-	owner := input.nodes[owner_edge.from]
-	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
-	count(authorization_calls(owner.id, operation.location.start_line)) == 0
-	not call_graph_is_incomplete
-	finding := {"message": "authorization bypass cannot be evaluated", "subject": operation.id, "reason": "no classified authorization call was found before the update", "evidence": fact.evidence_ids}
-]
-
-unproven_authorization := [finding |
-	some fact in input.facts
-	fact.kind == "database.write"
-	operation := input.nodes[fact.subject]
-	some owner_edge in input.edges
-	owner_edge.kind == "contains"
-	owner_edge.to == operation.id
-	owner := input.nodes[owner_edge.from]
-	object.get(object.get(owner.attributes, "codepolicy", {}), "authorization_required", "") == "true"
-	some _ in authorization_calls(owner.id, operation.location.start_line)
-	not call_graph_is_incomplete
-	not authorization_guard_proven(owner.id, operation)
-	not authorization_bypass_exists(owner.id, operation)
-	finding := {"message": "authorization outcome cannot be established", "subject": operation.id, "reason": "the authorization result is unchecked or its control-flow path is unresolved", "evidence": fact.evidence_ids}
-]
-
-authorization_calls(function_id, update_line) := [edge |
+	owner := operation_owner(operation)
 	some edge in input.edges
 	edge.kind == "calls"
-	edge.from == function_id
+	edge.to == owner.id
 	edge.certainty == "exact"
-	some evidence_id in edge.evidence_ids
-	evidence := input.evidence[evidence_id]
-	evidence.location.start_line < update_line
-	target := input.nodes[edge.to]
-	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+	caller := input.nodes[edge.from]
+	object.get(object.get(caller.attributes, "codepolicy", {}), "authorization_required", "") == "true"
+	not has_dominating_authorization_call(caller.id, edge)
+	not has_unclassified_preceding_call(caller.id, edge)
+	not call_graph_is_incomplete
+	finding := {"message": "protected data update is reachable without a dominating authorization call in its caller", "subject": operation.id, "related": [caller.id, edge.id], "evidence": edge.evidence_ids}
 ]
 
-authorization_guard_proven(function_id, operation) if {
-	some edge in authorization_calls(function_id, operation.location.start_line)
-	call_id := object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "")
-	call_node := control_flow_node(call_id)
-	operation_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
-	operation_node := control_flow_node(operation_id)
-	authorization_error_return_guard(call_node.id, operation_node.id)
+unknowns := array.concat(array.concat(unclassified_paths, unresolved_nested_paths), authorization_success_unknowns)
+
+unclassified_paths := [finding |
+	some fact in input.facts
+	fact.kind == "database.write"
+	operation := input.nodes[fact.subject]
+	owner := operation_owner(operation)
+	some edge in input.edges
+	edge.kind == "calls"
+	edge.to == owner.id
+	edge.certainty == "exact"
+	caller := input.nodes[edge.from]
+	object.get(object.get(caller.attributes, "codepolicy", {}), "authorization_required", "") == "true"
+	not has_dominating_authorization_call(caller.id, edge)
+	has_unclassified_preceding_call(caller.id, edge)
+	not call_graph_is_incomplete
+	finding := {"message": "an earlier unclassified call may be the required authorization", "reason": "unclassified_authorization_candidate", "subject": edge.id, "related": [caller.id, operation.id], "evidence": edge.evidence_ids}
+]
+
+unresolved_nested_paths := [finding |
+	some fact in input.facts
+	fact.kind == "database.write"
+	operation := input.nodes[fact.subject]
+	owner := operation_owner(operation)
+	some caller in input.nodes
+	object.get(object.get(caller.attributes, "codepolicy", {}), "authorization_required", "") == "true"
+	function_call_reachable(caller.id, owner.id)
+	not direct_call(caller.id, owner.id)
+	finding := {"message": "authorization across multiple function-call levels cannot be established", "reason": "nested_interprocedural_path", "subject": operation.id, "related": [caller.id, owner.id], "evidence": fact.evidence_ids}
+]
+
+authorization_success_unknowns := [finding |
+	some fact in input.facts
+	fact.kind == "database.write"
+	operation := input.nodes[fact.subject]
+	owner := operation_owner(operation)
+	some edge in input.edges
+	edge.kind == "calls"
+	edge.to == owner.id
+	edge.certainty == "exact"
+	caller := input.nodes[edge.from]
+	object.get(object.get(caller.attributes, "codepolicy", {}), "authorization_required", "") == "true"
+	has_dominating_authorization_call(caller.id, edge)
+	not has_authorization_success(caller.id, edge)
+	finding := {"message": "the dominating authorization call has an unchecked or unsupported result", "reason": "authorization_success_unproven", "subject": edge.id, "related": [caller.id, operation.id], "evidence": edge.evidence_ids}
+]
+
+operation_owner(operation) := owner if {
+	some edge in input.edges
+	edge.kind == "contains"
+	edge.to == operation.id
+	owner := input.nodes[edge.from]
 }
 
-authorization_bypass_exists(function_id, operation) if {
-	some edge in authorization_calls(function_id, operation.location.start_line)
-	call_id := object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "")
-	call_node := control_flow_node(call_id)
-	operation_id := object.get(object.get(operation.attributes, "codepolicy", {}), "ssa_operation_id", "")
-	operation_node := control_flow_node(operation_id)
-	authorization_failure_reaches_update(call_node.id, operation_node.id)
+has_dominating_authorization_call(function_id, protected_call) if {
+	some auth_call in input.edges
+	auth_call.kind == "calls"
+	auth_call.from == function_id
+	auth_call.certainty == "exact"
+	auth_target := input.nodes[auth_call.to]
+	object.get(object.get(auth_target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+	auth_block := control_flow_block_for_call(auth_call)
+	protected_block := control_flow_block_for_call(protected_call)
+	some entry in input.edges
+	entry.kind == "control_flow_entry"
+	entry.from == function_id
+	reachable(entry.to, auth_block)
+	reachable(auth_block, protected_block)
+	not reachable_avoiding(entry.to, protected_block, auth_block)
 }
 
-authorization_failure_reaches_update(call_node_id, operation_node_id) if {
+has_authorization_success(function_id, protected_call) if {
+	some auth_call in input.edges
+	auth_call.kind == "calls"
+	auth_call.from == function_id
+	auth_call.certainty == "exact"
+	auth_target := input.nodes[auth_call.to]
+	object.get(object.get(auth_target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+	auth_block := control_flow_block_for_call(auth_call)
+	protected_block := control_flow_block_for_call(protected_call)
+	call := input.nodes[auth_block]
+	object.get(object.get(call.attributes, "typescript", {}), "result_status", "") in {"discarded_void", "awaited_discarded_void"}
+	some entry in input.edges
+	entry.kind == "control_flow_entry"
+	entry.from == function_id
+	reachable(entry.to, auth_block)
+	reachable(auth_block, protected_block)
+	not reachable_avoiding(entry.to, protected_block, auth_block)
+}
+
+has_authorization_success(function_id, protected_call) if {
+	some auth_call in input.edges
+	auth_call.kind == "calls"
+	auth_call.from == function_id
+	auth_call.certainty == "exact"
+	auth_target := input.nodes[auth_call.to]
+	object.get(object.get(auth_target.attributes, "codepolicy", {}), "security_role", "") == "authorization"
+	auth_block := control_flow_block_for_call(auth_call)
+	protected_block := control_flow_block_for_call(protected_call)
+	go_authorization_call_succeeds(auth_block, protected_block)
+}
+
+go_authorization_call_succeeds(auth_block, protected_block) if {
+	not has_go_call_result(auth_block)
+	some entry in input.edges
+	entry.kind == "control_flow_entry"
+	reachable(entry.to, auth_block)
+	reachable(auth_block, protected_block)
+	not reachable_avoiding(entry.to, protected_block, auth_block)
+}
+
+go_authorization_call_succeeds(auth_block, protected_block) if {
+	go_authorization_error_check_guards_call(auth_block, protected_block)
+}
+
+has_go_call_result(call_block_id) if {
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.from == call_block_id
+	object.get(object.get(edge.attributes, "go", {}), "data_flow_kind", "") == "value.definition"
+}
+
+go_authorization_error_check_guards_call(call_block_id, protected_block_id) if {
 	some definition in input.edges
 	definition.kind == "flows_to"
-	definition.from == call_node_id
+	definition.from == call_block_id
 	object.get(object.get(definition.attributes, "go", {}), "data_flow_kind", "") == "value.definition"
 	error_value := input.nodes[definition.to]
 	object.get(object.get(error_value.attributes, "go", {}), "type", "") == "error"
@@ -120,76 +166,59 @@ authorization_failure_reaches_update(call_node_id, operation_node_id) if {
 	object.get(object.get(branch_use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
 	branch := input.nodes[branch_use.to]
 	object.get(object.get(branch.attributes, "go", {}), "kind", "") == "ssa.If"
-	some failed in input.edges
-	failed.kind == "flows_to"
-	failed.from == branch.id
-	object.get(object.get(failed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
-	object.get(object.get(failed.attributes, "go", {}), "control_flow_kind", "") == "branch.true"
-	reachable(failed.to, operation_node_id)
-}
-
-authorization_error_return_guard(call_node_id, operation_node_id) if {
-	some definition in input.edges
-	definition.kind == "flows_to"
-	definition.from == call_node_id
-	object.get(object.get(definition.attributes, "go", {}), "data_flow_kind", "") == "value.definition"
-	error_value := input.nodes[definition.to]
-	object.get(object.get(error_value.attributes, "go", {}), "type", "") == "error"
-	some use in input.edges
-	use.kind == "flows_to"
-	use.from == error_value.id
-	object.get(object.get(use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
-	comparison := input.nodes[use.to]
-	object.get(object.get(comparison.attributes, "go", {}), "kind", "") == "ssa.BinOp"
-	some comparison_result in input.edges
-	comparison_result.kind == "flows_to"
-	comparison_result.from == comparison.id
-	object.get(object.get(comparison_result.attributes, "go", {}), "data_flow_kind", "") == "value.definition"
-	some branch_use in input.edges
-	branch_use.kind == "flows_to"
-	branch_use.from == comparison_result.to
-	object.get(object.get(branch_use.attributes, "go", {}), "data_flow_kind", "") == "value.use"
-	branch := input.nodes[branch_use.to]
-	object.get(object.get(branch.attributes, "go", {}), "kind", "") == "ssa.If"
-	some failed in input.edges
-	failed.kind == "flows_to"
-	failed.from == branch.id
-	object.get(object.get(failed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
-	object.get(object.get(failed.attributes, "go", {}), "control_flow_kind", "") == "branch.true"
-	failed_node := input.nodes[failed.to]
-	object.get(object.get(failed_node.attributes, "go", {}), "return", false) == true
-	not reachable(failed.to, operation_node_id)
+	some denied in input.edges
+	denied.kind == "flows_to"
+	denied.from == branch.id
+	object.get(object.get(denied.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
+	object.get(object.get(denied.attributes, "go", {}), "control_flow_kind", "") == "branch.true"
+	denied_node := input.nodes[denied.to]
+	object.get(object.get(denied_node.attributes, "go", {}), "return", false) == true
 	some allowed in input.edges
 	allowed.kind == "flows_to"
 	allowed.from == branch.id
 	object.get(object.get(allowed.attributes, "go", {}), "control_flow_condition", "") == "error_non_nil"
 	object.get(object.get(allowed.attributes, "go", {}), "control_flow_kind", "") == "branch.false"
-	reachable(allowed.to, operation_node_id)
+	reachable(allowed.to, protected_block_id)
 }
 
-control_flow_node(ssa_id) := node if {
-	ssa_id != ""
-	some node in input.nodes
-	node.kind == "language_specific.go_basic_block"
-	node.name == ssa_id
+has_unclassified_preceding_call(function_id, protected_call) if {
+	some evidence_id in protected_call.evidence_ids
+	protected_evidence := input.evidence[evidence_id]
+	some candidate in input.edges
+	candidate.kind == "calls"
+	candidate.from == function_id
+	candidate.certainty == "exact"
+	candidate.id != protected_call.id
+	some candidate_evidence_id in candidate.evidence_ids
+	candidate_evidence := input.evidence[candidate_evidence_id]
+	candidate_evidence.location.start_line < protected_evidence.location.start_line
+	target := input.nodes[candidate.to]
+	object.get(object.get(target.attributes, "codepolicy", {}), "security_role", "") == ""
 }
 
-reachable(from, to) if {
-	reachable_nodes := graph.reachable(control_flow_graph, {from})
-	to in reachable_nodes
-}
-
-control_flow_graph := {source: destinations |
+direct_call(function_id, target_id) if {
 	some edge in input.edges
-	edge.kind == "flows_to"
-	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
-	source := edge.from
-	destinations := {candidate.to |
-		some candidate in input.edges
-		candidate.kind == "flows_to"
-		object.get(object.get(candidate.attributes, "go", {}), "control_flow_kind", "") != ""
-		candidate.from == source
+	edge.kind == "calls"
+	edge.from == function_id
+	edge.to == target_id
+	edge.certainty == "exact"
+}
+
+function_call_reachable(from, to) if {
+	call_graph_data := {source: destinations |
+		some edge in input.edges
+		edge.kind == "calls"
+		edge.certainty == "exact"
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "calls"
+			candidate.certainty == "exact"
+			candidate.from == source
+		}
 	}
+	reachable_nodes := graph.reachable(call_graph_data, {from})
+	to in reachable_nodes
 }
 
 call_graph_is_incomplete if {
@@ -206,9 +235,73 @@ call_graph_is_incomplete if {
 	coverage.status != "complete"
 }
 
-call_graph_is_incomplete if {
-	some coverage in input.coverage
-	coverage.feature == "control_flow"
-	coverage.scope == "repository"
-	coverage.status != "complete"
+control_flow_block_for_call(edge) := node.id if {
+	block_id := object.get(object.get(edge.attributes, "typescript", {}), "control_flow_block", "")
+	block_id != ""
+	node := typescript_control_flow_node(block_id)
+}
+
+control_flow_block_for_call(edge) := node.id if {
+	ssa_id := object.get(object.get(edge.attributes, "go", {}), "ssa_operation_id", "")
+	ssa_id != ""
+	node := go_control_flow_node(ssa_id)
+}
+
+typescript_control_flow_node(block_id) := node if {
+	some node in input.nodes
+	node.kind == "operation"
+	object.get(object.get(node.attributes, "typescript", {}), "block_id", "") == block_id
+}
+
+go_control_flow_node(ssa_id) := node if {
+	some node in input.nodes
+	node.kind == "language_specific.go_basic_block"
+	node.name == ssa_id
+}
+
+reachable(from, to) if {
+	reachable_nodes := graph.reachable(control_flow_graph, {from})
+	to in reachable_nodes
+}
+
+reachable_avoiding(from, to, excluded) if {
+	remaining_graph := {source: destinations |
+		some edge in input.edges
+		edge.kind == "flows_to"
+		edge.from != excluded
+		edge.to != excluded
+		control_flow_edge(edge)
+		source := edge.from
+		destinations := {candidate.to |
+			some candidate in input.edges
+			candidate.kind == "flows_to"
+			candidate.from == source
+			candidate.from != excluded
+			candidate.to != excluded
+			control_flow_edge(candidate)
+		}
+	}
+	reachable_nodes := graph.reachable(remaining_graph, {from})
+	to in reachable_nodes
+}
+
+control_flow_edge(edge) if {
+	object.get(object.get(edge.attributes, "go", {}), "control_flow_kind", "") != ""
+}
+
+control_flow_edge(edge) if {
+	object.get(object.get(edge.attributes, "typescript", {}), "control_flow_kind", "") != ""
+}
+
+control_flow_graph := {source: destinations |
+	some edge in input.edges
+	edge.kind == "flows_to"
+	control_flow_edge(edge)
+	source := edge.from
+	destinations := {candidate.to |
+		some candidate in input.edges
+		candidate.kind == "flows_to"
+		control_flow_edge(candidate)
+		candidate.from == source
+	}
 }

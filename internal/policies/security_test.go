@@ -195,19 +195,6 @@ func Update(db *sql.DB, ctx context.Context, skip bool) error {
 			want:         evaluator.StatusFail,
 		},
 		{
-			name: "conditional authorization can be bypassed",
-			body: `func Authorize() error { return nil }
-func Update(db *sql.DB, ctx context.Context, skip bool) error {
-	if !skip {
-		if err := Authorize(); err != nil { return err }
-	}
-	_, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
-	return err
-}`,
-			classifyAuth: true,
-			want:         evaluator.StatusFail,
-		},
-		{
 			name: "database update without authorization is rejected",
 			body: "func Update(db *sql.DB, ctx context.Context) error { _, err := db.ExecContext(ctx, \"UPDATE records SET value = 1\"); return err }",
 			want: evaluator.StatusFail,
@@ -256,6 +243,140 @@ func Update(db *sql.DB, ctx context.Context) error {
 			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
 			if result.Status != test.want {
 				t.Fatalf("SEC-02 from source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestSEC03FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-03 policy is missing")
+	}
+	tests := []struct {
+		name          string
+		authorization string
+		classifyAuth  bool
+		want          string
+	}{
+		{name: "authorization guards cross-function update", authorization: "if err := Authorize(); err != nil { return err }", classifyAuth: true, want: evaluator.StatusPass},
+		{name: "cross-function update bypasses authorization", want: evaluator.StatusFail},
+		{name: "unclassified preceding check is unknown", authorization: "if err := Check(); err != nil { return err }", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/httpapi/auth.go", `package httpapi
+func Authorize() error { return nil }
+func Check() error { return nil }
+`)
+			writeReferenceSource(t, root, "internal/httpapi/handler.go", `package httpapi
+import ("context"; "database/sql")
+func Handle(db *sql.DB, ctx context.Context) error {
+  `+test.authorization+`
+  return Update(db, ctx)
+}
+`)
+			writeReferenceSource(t, root, "internal/httpapi/storage.go", `package httpapi
+import ("context"; "database/sql")
+func Update(db *sql.DB, ctx context.Context) error {
+  _, err := db.ExecContext(ctx, "UPDATE records SET value = 1")
+  return err
+}
+`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/httpapi/handler.go"},
+				"values":   map[string]string{"authorization_required": "true"},
+			}}
+			if test.classifyAuth {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Authorize", "path": "internal/httpapi/auth.go"},
+					"values":   map[string]string{"security_role": "authorization"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-03 from Go source = %s, want %s; result: %#v; flow: %s", result.Status, test.want, result, securityFlowDebug(system))
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
+func TestSEC03FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-03" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-03 policy is missing")
+	}
+	tests := []struct {
+		name          string
+		authorization string
+		classifyAuth  bool
+		want          string
+	}{
+		{name: "awaited authorization guards cross-function update", authorization: "await authorize();", classifyAuth: true, want: evaluator.StatusPass},
+		{name: "cross-function update bypasses authorization", want: evaluator.StatusFail},
+		{name: "unclassified preceding check is unknown", authorization: "check();", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "node_modules/pg/index.d.ts", `export declare function query(sql: string): Promise<unknown>;`)
+			writeReferenceSource(t, root, "src/auth.ts", `export function authorize(): void {}
+export function check(): void {}`)
+			writeReferenceSource(t, root, "src/storage.ts", `import { query } from "pg";
+export async function updateRecord(): Promise<void> { await query("UPDATE records SET value = 1"); }`)
+			writeReferenceSource(t, root, "src/handler.ts", `import { authorize, check } from "./auth";
+import { updateRecord } from "./storage";
+export async function handle(): Promise<void> {
+  `+test.authorization+`
+  await updateRecord();
+}`)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "handle", "path": "src/handler.ts"},
+				"values":   map[string]string{"authorization_required": "true"},
+			}}
+			if test.classifyAuth {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "authorize", "path": "src/auth.ts"},
+					"values":   map[string]string{"security_role": "authorization"},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("SEC-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 			assertSecurityResultEvidence(t, result)
 		})
