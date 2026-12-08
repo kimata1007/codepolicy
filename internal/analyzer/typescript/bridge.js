@@ -344,6 +344,14 @@ function main() {
       const schema = jsonSchemaForType(args[2]);
       return { schema, resolution: schema ? "exact" : "unsupported" };
     };
+    const simpleReceiverPath = (expression) => {
+      if (ts.isIdentifier(expression)) return expression.text;
+      if (ts.isPropertyAccessExpression(expression)) {
+        const parent = simpleReceiverPath(expression.expression);
+        return parent ? `${parent}.${expression.name.text}` : "";
+      }
+      return "";
+    };
     const semanticKind = (node, symbol) => {
       const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
       let module = importModuleFor(symbol);
@@ -492,12 +500,14 @@ function main() {
       if (baseModule === "pg" && name === "connect") return { kind: "database.connection.acquire", module, symbol: name };
       if (baseModule === "pg" && name === "release") return { kind: "database.connection.release", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
+        const receiver = ts.isPropertyAccessExpression(node.expression) ? simpleReceiverPath(node.expression.expression) : "";
+        const handle = { database_handle: receiver, database_handle_resolution: receiver ? "exact" : "unknown" };
         const sql = node.arguments && node.arguments.length ? literal(node.arguments[0]) : "";
-        if (/^(begin|start transaction)\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
-        if (/^commit\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
-        if (/^rollback\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
+        if (/^(begin|start transaction)\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name, ...handle };
+        if (/^commit\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name, ...handle };
+        if (/^rollback\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name, ...handle };
         const operation = /^(select|show|describe|explain)\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\b/.test(sql) ? "database.write" : "database.query";
-        return { kind: operation, module, symbol: name };
+        return { kind: operation, module, symbol: name, ...handle };
       }
       if (baseModule === "@prisma/client") {
         if (/^(findUnique|findFirst|findMany|count|aggregate|groupBy)$/.test(name)) return { kind: "database.read", module, symbol: name };
