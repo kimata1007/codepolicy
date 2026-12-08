@@ -24,3 +24,9 @@ dependencies.
 component in that function's `forbidden_destinations` list. Classify the
 request operation with `destination_component`. Unresolved calls, requests, or
 destinations on a reachable path produce UNKNOWN.
+
+`COM-06` checks requests reachable from functions classified with
+`required_external_client`. Classify the function that performs the request
+with `external_client`; a different client produces FAIL and a missing client
+classification produces UNKNOWN. This checks static call paths and does not
+prove which client is selected through runtime configuration or reflection.

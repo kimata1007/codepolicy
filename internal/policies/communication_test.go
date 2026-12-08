@@ -383,6 +383,74 @@ func TestCOM05FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestCOM06FromGoSource(t *testing.T) {
+	policy := loadCommunicationPolicy(t, "COM-06")
+	for _, test := range []struct {
+		name, client, want string
+	}{
+		{"designated client", "payments", evaluator.StatusPass},
+		{"different client", "legacy", evaluator.StatusFail},
+		{"unclassified client", "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/app/app.go", "package app\nimport \"net/http\"\nfunc Handle() { Send() }\nfunc Send() { _, _ = http.Get(\"https://service.example.test\") }")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "internal/app/app.go"},
+				"values":   map[string]string{"required_external_client": "payments"},
+			}}
+			if test.client != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/app/app.go"},
+					"values":   map[string]string{"external_client": test.client},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-06 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestCOM06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadCommunicationPolicy(t, "COM-06")
+	for _, test := range []struct {
+		name, client, want string
+	}{
+		{"designated client", "payments", evaluator.StatusPass},
+		{"different client", "legacy", evaluator.StatusFail},
+		{"unclassified client", "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/app.ts", "export async function Handle() { await Send(); }\nasync function Send() { await fetch('https://service.example.test'); }")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Handle", "path": "src/app.ts"},
+				"values":   map[string]string{"required_external_client": "payments"},
+			}}
+			if test.client != "" {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "function", "name": "Send", "path": "src/app.ts"},
+					"values":   map[string]string{"external_client": test.client},
+				})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadCommunicationPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
