@@ -215,6 +215,8 @@ type SemanticOperation struct {
 	LockCallback                 string         `json:"lock_callback,omitempty"`
 	LockCallbackResolution       string         `json:"lock_callback_resolution,omitempty"`
 	OutcomeAttemptGuarantee      string         `json:"outcome_attempt_guarantee,omitempty"`
+	RollbackOnErrorGuarantee     string         `json:"rollback_on_error_guarantee,omitempty"`
+	RollbackOnErrorResolution    string         `json:"rollback_on_error_resolution,omitempty"`
 	File                         string         `json:"file"`
 	Line                         int            `json:"line"`
 	Column                       int            `json:"column"`

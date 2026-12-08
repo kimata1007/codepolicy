@@ -358,6 +358,12 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if operation.OutcomeAttemptGuarantee != "" {
 			attributes["outcome_attempt_guarantee"] = operation.OutcomeAttemptGuarantee
 		}
+		if operation.RollbackOnErrorResolution != "" {
+			attributes["rollback_on_error_resolution"] = operation.RollbackOnErrorResolution
+		}
+		if operation.RollbackOnErrorGuarantee != "" {
+			attributes["rollback_on_error_guarantee"] = operation.RollbackOnErrorGuarantee
+		}
 		if strings.HasPrefix(operation.Kind, "network.") {
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution
