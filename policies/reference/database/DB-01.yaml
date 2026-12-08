@@ -1,0 +1,8 @@
+id: DB-01
+title: Require transactions for database writes
+query: data.codepolicy.database.db01.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
