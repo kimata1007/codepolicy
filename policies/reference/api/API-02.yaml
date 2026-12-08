@@ -1,0 +1,8 @@
+id: API-02
+title: Prohibit API endpoints without contracts
+query: data.codepolicy.api.api02.result
+model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete
