@@ -158,6 +158,32 @@ paths:
 			want: evaluator.StatusFail,
 		},
 		{
+			name:  "response array schema matches handler",
+			route: "mux.HandleFunc(\"GET /health\", health)",
+			handler: `type healthResponse []string
+func health(writer http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(writer).Encode(healthResponse{"ok"})
+}`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+`,
+			want: evaluator.StatusPass,
+		},
+		{
 			name:  "declared request schema without decoder remains unknown",
 			route: "mux.HandleFunc(\"POST /health\", health)",
 			contract: `openapi: 3.0.3
@@ -323,6 +349,28 @@ paths:
 			want: evaluator.StatusFail,
 		},
 		{name: "dynamic route remains unknown", route: "const routePath = getRoutePath(); app.get(routePath, (_request, response) => { response.status(204).end(); });", contract: apiHealthContract, want: evaluator.StatusUnknown},
+		{
+			name:  "response array schema matches handler",
+			route: `app.get("/health", (_request, response) => { response.json(["ok"]); });`,
+			contract: `openapi: 3.0.3
+info:
+  title: Health API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+`,
+			want: evaluator.StatusPass,
+		},
 		{
 			name:  "declared response schema remains unknown",
 			route: "app.get(\"/health\", (_request, response) => { response.status(204).end(); });",
