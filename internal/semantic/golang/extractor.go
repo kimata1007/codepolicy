@@ -36,6 +36,8 @@ type Operation struct {
 	LockMode                string
 	DatabaseTable           string
 	DatabaseTableResolution string
+	DatabaseQueryValueID    string
+	DatabaseQueryResolution string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -60,8 +62,16 @@ func Extract(calls []goanalyzer.Call) []Operation {
 			kind = "data.encrypt"
 		}
 		table, tableResolution := "", "unsupported"
+		queryResolution := "unknown"
 		if strings.HasPrefix(kind, "database.") {
-			table, tableResolution = databaseTable(call.StringArgument)
+			if call.StringArgument != "<dynamic>" {
+				table, tableResolution = databaseTable(call.StringArgument)
+			}
+			if call.StringArgument != "" && call.StringArgument != "<dynamic>" {
+				queryResolution = "literal"
+			} else if call.DatabaseQueryValueID != "" {
+				queryResolution = "dynamic"
+			}
 		}
 		var kinds []string
 		if kind != "" {
@@ -84,6 +94,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
 				LockMode:      lockMode(packagePath, symbol),
 				DatabaseTable: table, DatabaseTableResolution: tableResolution,
+				DatabaseQueryValueID: call.DatabaseQueryValueID, DatabaseQueryResolution: queryResolution,
 			})
 		}
 	}

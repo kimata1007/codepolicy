@@ -231,6 +231,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	var handleOperationNodes []handleOperationNode
 	var databaseWriteOperations []databaseWriteOperation
 	semanticOperationNodesBySSAID := make(map[string]string)
+	databaseQueryValuesBySSAOperation := make(map[string]string)
+	databaseQueryOperationNodesBySSAID := make(map[string]string)
+	databaseQueryInputEdges := make(map[string]struct{})
 	type outboundRequest struct {
 		node, source, method, path, resolution, evidenceID string
 	}
@@ -288,6 +291,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if strings.HasPrefix(operation.Kind, "database.") {
 			codepolicyAttributes["table_name"] = operation.DatabaseTable
 			codepolicyAttributes["table_resolution"] = operation.DatabaseTableResolution
+			codepolicyAttributes["database_query_resolution"] = operation.DatabaseQueryResolution
 		}
 		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
@@ -298,6 +302,12 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if operation.SSAOperationID != "" {
 			semanticOperationNodesBySSAID[operation.SSAOperationID] = operationNode
+			if strings.HasPrefix(operation.Kind, "database.") {
+				databaseQueryOperationNodesBySSAID[operation.SSAOperationID] = operationNode
+			}
+			if operation.DatabaseQueryValueID != "" {
+				databaseQueryValuesBySSAOperation[operation.SSAOperationID] = operation.DatabaseQueryValueID
+			}
 		}
 		if isHandleOperationKind(operation.Kind) {
 			handleOperationNodes = append(handleOperationNodes, handleOperationNode{kind: operation.Kind, ssaID: operation.SSAOperationID, node: operationNode, mode: operation.LockMode, callKind: operation.CallKind})
@@ -733,11 +743,24 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			evidenceIDs = append(evidenceIDs, addEvidence("source.data_flow", "go.ssa", block.File, block.Line, 0))
 		}
 		goAttributes := map[string]any{"data_flow_kind": edge.Kind}
+		if databaseQueryValuesBySSAOperation[edge.To] == edge.From && semanticOperationNodesBySSAID[edge.To] == to {
+			goAttributes["sql_query_input"] = true
+		}
 		if edge.OperationID != "" {
 			goAttributes["ssa_operation_id"] = edge.OperationID
 		}
 		addEdge("flows_to", from, to, "extracted", "exact", edge.Kind, evidenceIDs,
 			map[string]map[string]any{"go": goAttributes})
+		if databaseQueryValuesBySSAOperation[edge.To] == edge.From {
+			if operationNode := databaseQueryOperationNodesBySSAID[edge.To]; operationNode != "" {
+				source := "sql-query-input:" + edge.From + ":" + edge.To
+				if _, exists := databaseQueryInputEdges[source]; !exists {
+					databaseQueryInputEdges[source] = struct{}{}
+					addEdge("flows_to", from, operationNode, "extracted", "exact", source, evidenceIDs,
+						map[string]map[string]any{"go": {"data_flow_kind": edge.Kind, "sql_query_input": true}})
+				}
+			}
+		}
 		if edge.Kind == "value.use" {
 			if inputValue := dataFlowValueIDs[edge.From]; inputValue != "" {
 				if operationNode := semanticOperationNodesBySSAID[edge.To]; operationNode != "" {

@@ -492,11 +492,13 @@ function main() {
       if (baseModule === "pg" && name === "connect") return { kind: "database.connection.acquire", module, symbol: name };
       if (baseModule === "pg" && name === "release") return { kind: "database.connection.release", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
-        const sql = node.arguments && node.arguments.length ? literal(node.arguments[0]) : "";
-        if (/^(begin|start transaction)\b/.test(sql)) return { kind: "transaction.begin", module, symbol: name };
-        if (/^commit\b/.test(sql)) return { kind: "transaction.commit", module, symbol: name };
-        if (/^rollback\b/.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
-        const operation = /^(select|show|describe|explain)\b/.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\b/.test(sql) ? "database.write" : "database.query";
+        const queryArgument = node.arguments && node.arguments.length ? node.arguments[0] : null;
+        const sql = queryArgument && ts.isStringLiteralLike(queryArgument) ? queryArgument.text.trim() : "";
+        if (/^(begin|start transaction)\b/i.test(sql)) return { kind: "transaction.begin", module, symbol: name };
+        if (/^commit\b/i.test(sql)) return { kind: "transaction.commit", module, symbol: name };
+        if (/^rollback\b/i.test(sql)) return { kind: "transaction.rollback", module, symbol: name };
+        const queryEffectKnown = Boolean(queryArgument && ts.isStringLiteralLike(queryArgument));
+        const operation = !queryEffectKnown ? "database.query" : /^(select|show|describe|explain)\b/i.test(sql) ? "database.read" : /^(insert|update|delete|replace|create|alter|drop|truncate)\b/i.test(sql) ? "database.write" : "database.query";
         let database_table = "";
         let database_table_resolution = "unknown";
         const tableMatch = sql.match(/^\s*(?:select\b[\s\S]*?\bfrom|insert\b[\s\S]*?\binto|replace\b[\s\S]*?\binto|update|delete\b[\s\S]*?\bfrom|(?:create|alter|drop)\b[\s\S]*?\btable)\s+([`"\[]?[\w.]+[`"\]]?)/i);
@@ -511,7 +513,9 @@ function main() {
         } else if (sql) {
           database_table_resolution = "unsupported";
         }
-        return { kind: operation, module, symbol: name, database_table, database_table_resolution };
+        const database_query_inputs = node.arguments && node.arguments.length ? directValueIDsForExpression(node.arguments[0]) : [];
+        const database_query_resolution = queryArgument && ts.isStringLiteralLike(queryArgument) ? "literal" : database_query_inputs.length ? "dynamic" : "unknown";
+        return { kind: operation, module, symbol: name, database_table, database_table_resolution, database_query_inputs, database_query_resolution };
       }
       if (baseModule === "@prisma/client") {
         if (/^(findUnique|findFirst|findMany|count|aggregate|groupBy)$/.test(name)) return { kind: "database.read", module, symbol: name };
@@ -587,6 +591,15 @@ function main() {
             if (ts.isPropertyAssignment(property)) collect(property.initializer);
             else if (ts.isShorthandPropertyAssignment(property)) collect(property.name);
           }
+          return;
+        }
+        if (ts.isTemplateExpression(node)) {
+          for (const span of node.templateSpans) collect(span.expression);
+          return;
+        }
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+          collect(node.left);
+          collect(node.right);
         }
       };
       collect(expression);
@@ -867,6 +880,8 @@ function main() {
                 database_handle_type_resolution: databaseHandleTypeResolution,
                 database_table: operation.database_table || "",
                 database_table_resolution: operation.database_table_resolution || "",
+                database_query_inputs: operation.database_query_inputs || [],
+                database_query_resolution: operation.database_query_resolution || "",
                 file: fn.file,
                 line: position.line + 1,
                 column: position.character + 1,

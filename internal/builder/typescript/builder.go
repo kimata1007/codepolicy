@@ -318,6 +318,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if strings.HasPrefix(operation.Kind, "database.") {
 			attributes["table_name"] = operation.DatabaseTable
 			attributes["table_resolution"] = operation.DatabaseTableResolution
+			attributes["database_query_resolution"] = operation.DatabaseQueryResolution
 		}
 		if strings.HasPrefix(operation.Kind, "transaction.") || strings.HasPrefix(operation.Kind, "database.") {
 			attributes["database_handle_resolution"] = operation.DatabaseHandleResolution
@@ -435,7 +436,15 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}, evidence)
 		for _, inputValue := range operation.InputValues {
 			if from := dataValues[inputValue]; from != "" {
-				addEdge("flows_to", from, operationNode, "exact", site+":semantic_input:"+inputValue, []string{evidence}, map[string]map[string]any{"typescript": {"data_flow_kind": "direct_call_argument"}})
+				attributes := map[string]any{"data_flow_kind": "direct_call_argument"}
+				for _, queryInput := range operation.DatabaseQueryInputs {
+					if queryInput == inputValue {
+						attributes["data_flow_kind"] = "sql_query_input"
+						attributes["sql_query_input"] = true
+						break
+					}
+				}
+				addEdge("flows_to", from, operationNode, "exact", site+":semantic_input:"+inputValue, []string{evidence}, map[string]map[string]any{"typescript": attributes})
 			}
 		}
 		addEdge("contains", caller, operationNode, "exact", site, []string{evidence}, nil)
