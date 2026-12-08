@@ -1,0 +1,11 @@
+id: SEC-07
+title: Classified communications must not use plain HTTP
+query: data.codepolicy.security.sec07.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

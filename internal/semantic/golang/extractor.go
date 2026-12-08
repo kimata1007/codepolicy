@@ -11,25 +11,27 @@ import (
 // Operation describes a recognized side-effecting library call. Target retains
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
-	Kind                  string
-	CallKind              string
-	Caller                string
-	Target                string
-	Resolution            string
-	File                  string
-	Line                  int
-	Column                int
-	Package               string
-	Symbol                string
-	Destination           string
-	DestinationResolution string
-	RequestMethod         string
-	RequestPath           string
-	RequestResolution     string
-	DurationNanos         int64
-	DurationResolution    string
-	SSAOperationID        string
-	LockMode              string
+	Kind                    string
+	CallKind                string
+	Caller                  string
+	Target                  string
+	Resolution              string
+	File                    string
+	Line                    int
+	Column                  int
+	Package                 string
+	Symbol                  string
+	Destination             string
+	DestinationResolution   string
+	RequestMethod           string
+	RequestPath             string
+	RequestScheme           string
+	RequestSchemeResolution string
+	RequestResolution       string
+	DurationNanos           int64
+	DurationResolution      string
+	SSAOperationID          string
+	LockMode                string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -57,7 +59,8 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				Kind: operationKind, CallKind: call.Kind, Caller: call.Caller, Target: call.Target, Resolution: call.Resolution,
 				File: call.File, Line: call.Line, Column: call.Column, Package: packagePath, Symbol: symbol,
 				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
-				RequestMethod: call.RequestMethod, RequestPath: call.RequestPath, RequestResolution: call.RequestResolution,
+				RequestMethod: call.RequestMethod, RequestPath: call.RequestPath, RequestScheme: call.RequestScheme,
+				RequestSchemeResolution: call.RequestSchemeResolution, RequestResolution: call.RequestResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID,
 				LockMode:       lockMode(packagePath, symbol),

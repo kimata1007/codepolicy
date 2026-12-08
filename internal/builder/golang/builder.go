@@ -258,6 +258,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				if operation.RequestPath != "" {
 					codepolicyAttributes["request_path"] = operation.RequestPath
 				}
+				codepolicyAttributes["request_scheme_resolution"] = operation.RequestSchemeResolution
+				if operation.RequestScheme != "" {
+					codepolicyAttributes["request_scheme"] = operation.RequestScheme
+				}
 			}
 		}
 		if operation.Kind == "reliability.timeout" {
