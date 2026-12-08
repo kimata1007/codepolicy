@@ -438,3 +438,61 @@ func TestDOM07FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestDOM08FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-08" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-08 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-08: %v", err)
+	}
+	tests := []struct{ name, source, want string }{
+		{
+			name:   "successful audit dominates critical operation",
+			source: "package billing\nimport \"errors\"\ntype Payment struct { captured bool }\nfunc (p *Payment) Audit() error { if p == nil { return errors.New(\"missing payment\") }; return nil }\nfunc (p *Payment) CapturePayment() error { if err := p.Audit(); err != nil { return err }; p.captured = true; return nil }",
+			want:   evaluator.StatusPass,
+		},
+		{
+			name:   "critical operation without audit fails",
+			source: "package billing\ntype Payment struct { captured bool }\nfunc (p *Payment) CapturePayment() error { p.captured = true; return nil }",
+			want:   evaluator.StatusFail,
+		},
+		{
+			name:   "boolean audit has unknown success semantics",
+			source: "package billing\nimport \"errors\"\ntype Payment struct { captured bool }\nfunc (p *Payment) Audit() bool { return true }\nfunc (p *Payment) CapturePayment() error { if !p.Audit() { return errors.New(\"audit failed\") }; p.captured = true; return nil }",
+			want:   evaluator.StatusUnknown,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/billing/payment.go", test.source)
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "method", "name": "CapturePayment", "path": "internal/billing/payment.go"},
+				"values": map[string]string{
+					"critical_business_operation": "true",
+					"audit_methods":               "Audit",
+				},
+			}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-08 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
