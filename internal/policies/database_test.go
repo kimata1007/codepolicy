@@ -1,0 +1,83 @@
+package policies
+
+import (
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/kimata1007/codepolicy/internal/evaluator"
+	"github.com/kimata1007/codepolicy/internal/manifest"
+)
+
+func TestDB01FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-01")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"write in transaction", `package store
+import "database/sql"
+func Update(db *sql.DB) { tx, err := db.Begin(); if err != nil { return }; _, _ = tx.Exec("UPDATE users SET active = TRUE"); _ = tx.Commit() }`, evaluator.StatusPass},
+		{"write through database handle", `package store
+import "database/sql"
+func Update(db *sql.DB) { _, _ = db.Exec("UPDATE users SET active = TRUE") }`, evaluator.StatusFail},
+		{"transaction passed from caller", `package store
+import "database/sql"
+func Update(tx *sql.Tx) { _, _ = tx.Exec("UPDATE users SET active = TRUE") }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/store/store.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-01 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB01FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-01")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"write in transaction", `import { Client } from 'pg'; export async function update(client: Client): Promise<void> { await client.query('BEGIN'); await client.query('UPDATE users SET active = TRUE'); await client.query('COMMIT'); }`, evaluator.StatusPass},
+		{"write through pool", `import { Pool } from 'pg'; export async function update(pool: Pool): Promise<void> { await pool.query('UPDATE users SET active = TRUE'); }`, evaluator.StatusFail},
+		{"client transaction context is unresolved", `import { Client } from 'pg'; export async function update(client: Client): Promise<void> { await client.query('UPDATE users SET active = TRUE'); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Client { query(sql: string): Promise<unknown> }; export class Pool { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("DB-01 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func loadDatabasePolicy(t *testing.T, id string) manifest.Policy {
+	t.Helper()
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "database")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range loaded {
+		if policy.Manifest.ID == id {
+			return policy
+		}
+	}
+	t.Fatalf("%s policy is missing", id)
+	return manifest.Policy{}
+}
