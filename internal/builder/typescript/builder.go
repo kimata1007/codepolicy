@@ -508,6 +508,30 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	}
 	for index := range result.Facts {
 		fact := &result.Facts[index]
+		if fact.Kind != "transaction.commit" && fact.Kind != "transaction.rollback" {
+			continue
+		}
+		node := result.Nodes[fact.Subject]
+		attributes := fact.Attributes["codepolicy"]
+		handle, _ := attributes["database_handle"].(string)
+		caller, _ := node.Attributes["typescript"]["caller"].(string)
+		if handle == "" || attributes["database_handle_resolution"] != "exact" {
+			continue
+		}
+		matches := transactionBegins[caller+"\x00"+handle]
+		if len(matches) != 1 {
+			continue
+		}
+		fact.Related = unique(append(fact.Related, matches[0]))
+		for beginIndex := range result.Facts {
+			begin := &result.Facts[beginIndex]
+			if begin.Subject == matches[0] && begin.Kind == "transaction.begin" {
+				begin.Related = unique(append(begin.Related, fact.Subject))
+			}
+		}
+	}
+	for index := range result.Facts {
+		fact := &result.Facts[index]
 		if fact.Kind != "database.write" {
 			continue
 		}
