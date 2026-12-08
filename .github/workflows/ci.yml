@@ -43,8 +43,8 @@ jobs:
       - name: Build
         run: go build ./...
 
-  typescript:
-    name: TypeScript checks (Ubuntu Latest, Node 26)
+  typescript-analysis:
+    name: TypeScript analysis checks (Ubuntu Latest, Node 26)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -66,6 +66,28 @@ jobs:
           echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
       - name: Test TypeScript analysis
         run: go test ./internal/analyzer/typescript ./internal/builder/typescript ./internal/loader/typescript
+
+  typescript-policies:
+    name: TypeScript CLI and policy checks (Ubuntu Latest, Node 26)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.x
+      - name: Install TypeScript compiler API
+        shell: bash
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund typescript@6.0.3
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
       - name: Test TypeScript CLI and policies
         run: go test ./internal/cli ./internal/policies -run TypeScript
 
