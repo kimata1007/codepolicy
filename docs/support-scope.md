@@ -72,3 +72,25 @@ On a GitHub-hosted 4-core, 16-GiB Linux runner, a cold end-to-end analysis and e
 - [TypeScript release information](https://www.typescriptlang.org/)
 - [TypeScript 7.0 API status](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
 - [Node.js release schedule](https://nodejs.org/en/about/previous-releases)
+
+
+## API contracts (I18)
+
+API-01 currently scans repository-local OpenAPI and Swagger YAML, JSON, and YML
+documents without network access. It skips generated and dependency directories,
+and limits each document to 2 MiB and the repository scan to 128 valid documents.
+A named but malformed OpenAPI document is retained as partial coverage so that
+the policy reports UNKNOWN instead of treating the contract as absent.
+
+The route catalog currently includes Go `net/http.ServeMux` registrations and
+the supported TypeScript Express route calls inside modeled functions extracted by the language
+analyzers. Calls in module initializers are not yet modeled. API-01 compares literal HTTP method and path pairs. Dynamic route
+expressions, routes from unsupported frameworks, and contract endpoints for
+which no implementation route is found remain UNKNOWN.
+
+OpenAPI request and response schemas are detected, including inline schema and
+reference declarations. Handler input and output schemas are not yet extracted
+and compared, and external or local `$ref` targets are not resolved. A matched
+endpoint with a declared schema therefore reports UNKNOWN for schema
+consistency. API-01 is not complete until those comparisons and the remaining
+API policies are implemented.
