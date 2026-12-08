@@ -719,3 +719,67 @@ func TestSEC08FromGoSource(t *testing.T) {
 		})
 	}
 }
+
+func TestSEC09FromGoSource(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "security")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "SEC-09" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("SEC-09 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile SEC-09: %v", err)
+	}
+	const canary = "credential-canary-never-output"
+	tests := []struct {
+		name, source, want string
+		classifyCredential bool
+	}{
+		{name: "environment sourced credential is accepted", source: "func Token() string { return os.Getenv(\"API_TOKEN\") }", want: evaluator.StatusPass},
+		{name: "classified hard-coded credential is rejected", source: "var apiToken = " + strconv.Quote(canary), classifyCredential: true, want: evaluator.StatusFail},
+		{name: "unclassified credential-like literal is unknown", source: "var apiKey = " + strconv.Quote(canary), want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			imports := ""
+			if test.want == evaluator.StatusPass {
+				imports = "import \"os\"\n"
+			}
+			writeReferenceSource(t, root, "internal/config/credentials.go", "package config\n"+imports+"func Configure() {}\n"+test.source+"\n")
+			declarations := []map[string]any{{
+				"selector": map[string]string{"kind": "function", "name": "Configure", "path": "internal/config/credentials.go"},
+				"values":   map[string]string{"security_role": "credential_provider"},
+			}}
+			if test.classifyCredential {
+				declarations = append(declarations, map[string]any{
+					"selector": map[string]string{"kind": "language_specific.go_var", "name": "apiToken", "path": "internal/config/credentials.go"},
+					"values":   map[string]string{"security_role": "credential"},
+				})
+			}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("SEC-09 from source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+			serialized, err := json.Marshal(result)
+			if err != nil {
+				t.Fatalf("marshal result: %v", err)
+			}
+			if bytes.Contains(serialized, []byte(canary)) {
+				t.Fatal("SEC-09 result exposed a credential literal")
+			}
+		})
+	}
+}
