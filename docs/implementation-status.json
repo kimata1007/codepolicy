@@ -211,7 +211,15 @@
     },
     {
       "id": "I23",
-      "status": "not_started"
+      "status": "in_progress",
+      "branch": "codex/i23-typescript-go-integration",
+      "pull_request": 132,
+      "stacked_pull_requests": [
+        129,
+        130,
+        131,
+        132
+      ]
     },
     {
       "id": "I24",

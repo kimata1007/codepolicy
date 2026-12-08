@@ -251,27 +251,62 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func analyzeRepository(ctx context.Context, root string) (model.Model, error) {
-	repository, err := goloader.Load(goloader.Options{Root: root})
-	if err != nil {
-		if strings.Contains(err.Error(), "no go.mod or go.work module found") {
-			return analyzeTypeScriptRepository(ctx, root)
+	goRepository, goErr := goloader.Load(goloader.Options{Root: root})
+	hasGo := goErr == nil
+	if goErr != nil && !strings.Contains(goErr.Error(), "no go.mod or go.work module found") {
+		return model.Model{}, fmt.Errorf("load Go repository: %w", goErr)
+	}
+	tsRepository, tsErr := tsloader.Load(tsloader.Options{Root: root})
+	hasTypeScript := tsErr == nil
+	if tsErr != nil && !strings.Contains(tsErr.Error(), "no tsconfig.json found under repository root") {
+		return model.Model{}, fmt.Errorf("load TypeScript repository: %w", tsErr)
+	}
+	if !hasGo && !hasTypeScript {
+		return model.Model{}, errors.New("repository contains neither a Go module/workspace nor a TypeScript tsconfig.json")
+	}
+
+	conditions := map[string]any{"dependency_mode": "offline"}
+	if hasGo {
+		conditions["goos"] = goRepository.Conditions.GOOS
+		conditions["goarch"] = goRepository.Conditions.GOARCH
+		conditions["go_version"] = goRepository.Conditions.GoVersion
+		conditions["build_tags"] = append([]string(nil), goRepository.Conditions.BuildTags...)
+	}
+	if hasTypeScript {
+		conditions["typescript_compiler_api"] = "6.0.x"
+	}
+	metadata := func(language string) model.Metadata {
+		return model.Metadata{Generator: model.Generator{Name: "codepolicy", Version: "0.1.0-dev"}, Repository: model.Repository{Root: "."}, Languages: []string{language}, AnalysisConditions: conditions}
+	}
+	models := make([]model.Model, 0, 2)
+	if hasGo {
+		analysis, err := golang.Analyze(root, goRepository.Packages)
+		if err != nil {
+			return model.Model{}, fmt.Errorf("analyze Go source: %w", err)
 		}
-		return model.Model{}, fmt.Errorf("load repository: %w", err)
+		calls := golang.BuildCallGraph(analysis)
+		system, err := golangbuilder.Build(metadata("go"), goRepository, analysis, calls)
+		if err != nil {
+			return model.Model{}, fmt.Errorf("build Go System Model: %w", err)
+		}
+		models = append(models, system)
 	}
-	analysis, err := golang.Analyze(root, repository.Packages)
+	if hasTypeScript {
+		analysis, err := tsanalyzer.Analyze(ctx, tsanalyzer.Options{Root: root, Configs: tsRepository.Configs})
+		if err != nil {
+			return model.Model{}, fmt.Errorf("analyze TypeScript source: %w", err)
+		}
+		system, err := tsbuilder.Build(metadata("typescript"), tsRepository, analysis)
+		if err != nil {
+			return model.Model{}, fmt.Errorf("build TypeScript System Model: %w", err)
+		}
+		models = append(models, system)
+	}
+	merged, err := model.Merge(models...)
 	if err != nil {
-		return model.Model{}, fmt.Errorf("analyze Go source: %w", err)
+		return model.Model{}, fmt.Errorf("merge language System Models: %w", err)
 	}
-	calls := golang.BuildCallGraph(analysis)
-	system, err := golangbuilder.Build(model.Metadata{
-		Generator:  model.Generator{Name: "codepolicy", Version: "0.1.0-dev"},
-		Repository: model.Repository{Root: "."},
-		Languages:  []string{"go"},
-	}, repository, analysis, calls)
-	if err != nil {
-		return model.Model{}, fmt.Errorf("build System Model: %w", err)
-	}
-	return system, nil
+	return merged, nil
 }
 
 func analyzeTypeScriptRepository(ctx context.Context, root string) (model.Model, error) {

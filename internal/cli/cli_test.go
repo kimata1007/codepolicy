@@ -144,3 +144,49 @@ func TestAnalyzeCommandBuildsModelFromTypeScriptSource(t *testing.T) {
 		t.Fatalf("languages = %v", system.Metadata.Languages)
 	}
 }
+
+func TestAnalyzeRepositoryMergesGoAndTypeScriptSources(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	root := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.test/mixed\n\ngo 1.23\n")
+	write("app.go", "package mixed\n\nfunc Add(a, b int) int { return a + b }\n")
+	write("tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+	write("src/app.ts", "export function greet(name: string): string { return name }\n")
+	system, err := analyzeRepository(context.Background(), root)
+	if err != nil {
+		t.Fatalf("analyze mixed repository: %v", err)
+	}
+	if len(system.Metadata.Languages) != 2 || system.Metadata.Languages[0] != "go" || system.Metadata.Languages[1] != "typescript" {
+		t.Fatalf("languages = %v", system.Metadata.Languages)
+	}
+	foundGo, foundTypeScript := false, false
+	for _, node := range system.Nodes {
+		if node.Kind == "file" && node.Name == "app.go" && node.Language == "go" {
+			foundGo = true
+		}
+		if node.Kind == "file" && node.Name == "src/app.ts" && node.Language == "typescript" {
+			foundTypeScript = true
+		}
+	}
+	if !foundGo || !foundTypeScript {
+		t.Fatalf("merged files: Go=%t TypeScript=%t", foundGo, foundTypeScript)
+	}
+	if err := system.Validate(); err != nil {
+		t.Fatalf("merged System Model is invalid: %v", err)
+	}
+}

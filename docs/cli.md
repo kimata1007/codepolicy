@@ -1,6 +1,6 @@
 # Command line interface
 
-CodePolicy analyzes Go projects and TypeScript projects with a `tsconfig.json`.
+CodePolicy analyzes Go projects, TypeScript projects with a `tsconfig.json`, and repositories that contain both. Mixed repositories are analyzed by both front ends and merged into one validated System Model before policy evaluation.
 TypeScript analysis requires Node.js 24 or 26 LTS and a locally available
 TypeScript 6.0.x compiler API (in the project or through `NODE_PATH`). The analyzer
 records selected HTTP, database, cache, filesystem, process, logging, and tracing
@@ -8,6 +8,12 @@ operations when their library symbols resolve; dynamic SQL and unknown libraries
 remain partial coverage and can produce `UNKNOWN`. CodePolicy
 does not run repository code or package scripts, download project dependencies,
 or load modules through the network.
+
+When a repository contains both `go.mod`/`go.work` and one or more `tsconfig.json`
+files, the model lists both languages. Facts and coverage are merged by feature;
+if either language has unresolved or unsupported coverage, the merged feature is
+partial so policies can return `UNKNOWN`. Cross-language symbol references are
+not linked yet.
 
 ## Build and install
 

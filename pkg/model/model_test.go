@@ -111,6 +111,32 @@ func TestMergeCombinesCoverageConservativelyAndDoesNotMutateInputs(t *testing.T)
 	}
 }
 
+func TestMergePreservesEmptyNodeEvidenceArrays(t *testing.T) {
+	input := validModel()
+	input.Nodes["node:go:package"] = Node{ID: "node:go:package", Kind: "package", Name: "app", Language: "go", Attributes: map[string]map[string]any{}, EvidenceIDs: []string{}}
+	merged, err := Merge(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.Nodes["node:go:package"].EvidenceIDs == nil {
+		t.Fatal("Merge() converted an empty evidence array to null")
+	}
+}
+
+func TestMergeCoverageMarksLanguageSpecificSupportAsPartial(t *testing.T) {
+	left := validModel()
+	left.Coverage = []Coverage{{Feature: "semantic_operations", Scope: "repository", Status: "complete"}}
+	right := validModel()
+	right.Coverage = []Coverage{{Feature: "semantic_operations", Scope: "repository", Status: "unsupported", ReasonCode: "not_implemented", Reason: "no analyzer support"}}
+	merged, err := Merge(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(merged.Coverage) != 1 || merged.Coverage[0].Status != "partial" {
+		t.Fatalf("merged coverage = %#v, want partial because one language is unsupported", merged.Coverage)
+	}
+}
+
 func TestMergeRejectsConflictsAndIncompatibleMetadata(t *testing.T) {
 	left := validModel()
 	right := validModel()
