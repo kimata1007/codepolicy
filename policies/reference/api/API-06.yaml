@@ -1,0 +1,11 @@
+id: API-06
+title: Prohibit calls to deprecated APIs
+query: data.codepolicy.api.api06.result
+model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete
+  - feature: call_graph
+    scope: repository
+    coverage: complete

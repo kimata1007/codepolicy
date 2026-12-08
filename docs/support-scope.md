@@ -124,3 +124,10 @@ Express request-body types. Unsupported schemas and unclassified or indirect
 local helper calls remain UNKNOWN. The classification asserts that the helper
 performs validation; the analyzer does not prove that the decoded body reaches
 the helper or that validation covers every field.
+
+
+API-06 uses an explicit `deprecated_api: "true"` classification on a function
+and the shared call graph to detect exact calls from Go and TypeScript. Possible
+dispatch and incomplete call-graph coverage remain UNKNOWN. Language-specific
+documentation annotations such as `@deprecated` are not yet extracted
+automatically.
