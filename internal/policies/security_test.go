@@ -575,6 +575,79 @@ export async function handle(input: string): Promise<void> {
 	}
 }
 
+func TestSEC06FromGoSource(t *testing.T) {
+	policy := loadSecurityReferencePolicy(t, "SEC-06")
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "verification disabled in TLS config", body: "return &tls.Config{InsecureSkipVerify: true}", want: evaluator.StatusFail},
+		{name: "verification explicitly enabled in TLS config", body: "return &tls.Config{InsecureSkipVerify: false}", want: evaluator.StatusPass},
+		{name: "dynamic verification setting is unknown", body: "skip := shouldSkip(); return &tls.Config{InsecureSkipVerify: skip}", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "tlsconfig.go", `package app
+import "crypto/tls"
+func shouldSkip() bool { return true }
+func config() *tls.Config {
+  `+test.body+`
+}`)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("SEC-06 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
+func TestSEC06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	policy := loadSecurityReferencePolicy(t, "SEC-06")
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "verification disabled in HTTPS agent", body: "new Agent({ rejectUnauthorized: false });", want: evaluator.StatusFail},
+		{name: "verification explicitly enabled in HTTPS agent", body: "new Agent({ rejectUnauthorized: true });", want: evaluator.StatusPass},
+		{name: "dynamic verification setting is unknown", body: "const options: { rejectUnauthorized: boolean } = { rejectUnauthorized: flag }; new Agent(options);", want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/https.d.ts", `declare module "node:https" {
+  export class Agent { constructor(options?: { rejectUnauthorized?: boolean }); }
+}`)
+			writeReferenceSource(t, root, "src/agent.ts", `import { Agent } from "node:https";
+const flag: boolean = Math.random() > 0.5;
+export function createAgent(): Agent {
+  `+test.body+`
+  return new Agent();
+}`)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("SEC-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want != evaluator.StatusPass {
+				assertSecurityResultEvidence(t, result)
+			}
+		})
+	}
+}
+
 func loadSecurityReferencePolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

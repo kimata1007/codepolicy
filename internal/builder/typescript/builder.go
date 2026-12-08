@@ -228,6 +228,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				attributes["duration_ns"] = operation.DurationNanos
 			}
 		}
+		if operation.Kind == "security.tls_certificate_verification" {
+			attributes["enabled"] = operation.Enabled
+			attributes["resolution"] = operation.SettingResolution
+		}
 		if operation.Kind == "api.route" {
 			attributes["request_resolution"] = operation.RequestResolution
 			if operation.RequestMethod != "" {
@@ -259,7 +263,8 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		}
 		factID, _ := model.StableID("fact", factKind, operationNode, site)
 		certainty := "exact"
-		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) {
+		if operation.Resolution != "exact" || operation.Kind == "database.query" || (operation.Kind == "api.route" && (operation.RequestResolution != "exact" || operation.Handler == "")) ||
+			(operation.Kind == "security.tls_certificate_verification" && operation.SettingResolution != "exact") {
 			certainty = "unknown"
 		}
 		related := []string{}
@@ -331,6 +336,17 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		semanticUnknown++
 	}
 	addCoverage("semantic_operations", semanticStatus, "semantic_operations_partial", semanticReason, semanticUnknown)
+	securityConfigurationUnknown := 0
+	for _, operation := range analysis.SemanticOperations {
+		if operation.Kind == "security.tls_certificate_verification" && operation.SettingResolution != "exact" {
+			securityConfigurationUnknown++
+		}
+	}
+	securityConfigurationStatus, securityConfigurationReason := "complete", ""
+	if securityConfigurationUnknown > 0 {
+		securityConfigurationStatus, securityConfigurationReason = "partial", "one or more supported Node TLS verification settings are dynamic"
+	}
+	addCoverage("security_configuration", securityConfigurationStatus, "security_configuration_partial", securityConfigurationReason, securityConfigurationUnknown)
 	for _, feature := range []string{"classifications", "security_flows", "privacy_flows", "domain_constraints"} {
 		addCoverage(feature, "unsupported", "not_implemented", "this TypeScript analysis feature is implemented by later analysis stages", 0)
 	}
