@@ -122,3 +122,103 @@ func TestCOM08FromTypeScriptSource(t *testing.T) {
 		})
 	}
 }
+
+func TestCOM01AndCOM02FromGoSource(t *testing.T) {
+	tests := []struct {
+		id, name, destinations, destination, want string
+	}{
+		{"COM-01", "allowed component", "billing", "inventory", evaluator.StatusPass},
+		{"COM-01", "forbidden component", "billing", "billing", evaluator.StatusFail},
+		{"COM-01", "unclassified destination", "billing", "", evaluator.StatusUnknown},
+		{"COM-02", "allowed component", "billing,inventory", "billing", evaluator.StatusPass},
+		{"COM-02", "outside allowlist", "billing,inventory", "shipping", evaluator.StatusFail},
+		{"COM-02", "unclassified destination", "billing,inventory", "", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.id+"/"+test.name, func(t *testing.T) {
+			policy := loadCommunicationPolicy(t, test.id)
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/sender/sender.go", "package sender\nimport \"net/http\"\nfunc Send() { _, _ = http.Get(\"https://api.example.test\") }\n")
+			classification := map[string]string{"communication_governed": "true"}
+			if test.id == "COM-01" {
+				classification["forbidden_destinations"] = test.destinations
+			} else {
+				classification["allowed_destinations"] = test.destinations
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Send", "path": "internal/sender/sender.go"}, "values": classification}}
+			if test.destination != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "operation", "name": "network.request", "path": "internal/sender/sender.go"}, "values": map[string]string{"destination_component": test.destination}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("%s from Go source = %s, want %s; result: %#v", test.id, result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestCOM01AndCOM02FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	tests := []struct {
+		id, name, destinations, destination, want string
+	}{
+		{"COM-01", "allowed component", "billing", "inventory", evaluator.StatusPass},
+		{"COM-01", "forbidden component", "billing", "billing", evaluator.StatusFail},
+		{"COM-01", "unclassified destination", "billing", "", evaluator.StatusUnknown},
+		{"COM-02", "allowed component", "billing,inventory", "billing", evaluator.StatusPass},
+		{"COM-02", "outside allowlist", "billing,inventory", "shipping", evaluator.StatusFail},
+		{"COM-02", "unclassified destination", "billing,inventory", "", evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.id+"/"+test.name, func(t *testing.T) {
+			policy := loadCommunicationPolicy(t, test.id)
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/sender.ts", "export async function Send() { await fetch('https://api.example.test'); }")
+			classification := map[string]string{"communication_governed": "true"}
+			if test.id == "COM-01" {
+				classification["forbidden_destinations"] = test.destinations
+			} else {
+				classification["allowed_destinations"] = test.destinations
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Send", "path": "src/sender.ts"}, "values": classification}}
+			if test.destination != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "operation", "name": "network.request", "path": "src/sender.ts"}, "values": map[string]string{"destination_component": test.destination}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("%s from TypeScript source = %s, want %s; result: %#v", test.id, result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func loadCommunicationPolicy(t *testing.T, id string) manifest.Policy {
+	t.Helper()
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "communication")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range loaded {
+		if policy.Manifest.ID == id {
+			if _, err := rego.New(
+				rego.Query(policy.Manifest.Query),
+				rego.Module(policy.Path, policy.Module),
+				rego.Capabilities(ast.CapabilitiesForThisVersion()),
+			).PrepareForEval(context.Background()); err != nil {
+				t.Fatalf("compile %s policy: %v", id, err)
+			}
+			return policy
+		}
+	}
+	t.Fatalf("%s policy is missing", id)
+	return manifest.Policy{}
+}
