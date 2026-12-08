@@ -209,6 +209,13 @@ func loadCommunicationPolicy(t *testing.T, id string) manifest.Policy {
 	}
 	for _, policy := range loaded {
 		if policy.Manifest.ID == id {
+			if _, err := rego.New(
+				rego.Query(policy.Manifest.Query),
+				rego.Module(policy.Path, policy.Module),
+				rego.Capabilities(ast.CapabilitiesForThisVersion()),
+			).PrepareForEval(context.Background()); err != nil {
+				t.Fatalf("compile %s policy: %v", id, err)
+			}
 			return policy
 		}
 	}
