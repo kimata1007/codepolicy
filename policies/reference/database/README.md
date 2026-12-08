@@ -18,3 +18,7 @@ relationship between multiple writes cannot be established.
 `DB-06` requires every recognized database operation to belong to a function
 classified with `role: repository`. A known operation in another classified
 role fails; missing role or unresolved operations produce UNKNOWN.
+
+`DB-07` uses a `database_access` classification of `read_only` or `read_write`.
+Writes in read-only functions fail, while missing classifications or unresolved
+operations produce UNKNOWN.

@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
@@ -183,6 +184,71 @@ func TestDB06FromTypeScriptSource(t *testing.T) {
 			result := evaluateArchitectureSource(t, policy, root, declarations)
 			if result.Status != test.want {
 				t.Fatalf("DB-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB07FromGoSource(t *testing.T) {
+	policy := loadDatabasePolicy(t, "DB-07")
+	for _, test := range []struct {
+		name, function, access, want string
+	}{
+		{"read-only read passes", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT 1") }`, "read_only", evaluator.StatusPass},
+		{"read-only write fails", `func Update(db *sql.DB) { _, _ = db.Exec("UPDATE users SET active = TRUE") }`, "read_only", evaluator.StatusFail},
+		{"missing access mode is unknown", `func Read(db *sql.DB) { _ = db.QueryRow("SELECT 1") }`, "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "internal/store/store.go", "package store\nimport \"database/sql\"\n"+test.function+"\n")
+			var declarations []map[string]any
+			if test.access != "" {
+				name := "Read"
+				if test.access == "read_only" && strings.Contains(test.name, "write") {
+					name = "Update"
+				}
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": name, "path": "internal/store/store.go"}, "values": map[string]string{"database_access": test.access}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-07 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestDB07FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadDatabasePolicy(t, "DB-07")
+	for _, test := range []struct {
+		name, function, access, want string
+	}{
+		{"read-only read passes", `export async function Read(pool: Pool): Promise<void> { await pool.query('SELECT 1'); }`, "read_only", evaluator.StatusPass},
+		{"read-only write fails", `export async function Update(pool: Pool): Promise<void> { await pool.query('UPDATE users SET active = TRUE'); }`, "read_only", evaluator.StatusFail},
+		{"missing access mode is unknown", `export async function Read(pool: Pool): Promise<void> { await pool.query('SELECT 1'); }`, "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export class Pool { query(sql: string): Promise<unknown> } }`)
+			writeReferenceSource(t, root, "src/store.ts", "import { Pool } from 'pg'; "+test.function)
+			var declarations []map[string]any
+			if test.access != "" {
+				name := "Read"
+				if strings.Contains(test.name, "write") {
+					name = "Update"
+				}
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": name, "path": "src/store.ts"}, "values": map[string]string{"database_access": test.access}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("DB-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
 			}
 		})
 	}
