@@ -7,7 +7,7 @@ result := {"violations": violations, "unknowns": unknowns}
 
 successful_branch_pairs := {["error_nil", "branch.true"], ["error_non_nil", "branch.false"]}
 
-violations := array.concat(missing_audit_check, unguarded_audit_check)
+violations := array.concat(array.concat(missing_audit_check, unguarded_audit_check), typescript_critical_violations)
 
 missing_audit_check := [finding |
 	some edge in input.edges
@@ -43,7 +43,7 @@ unguarded_audit_check := [finding |
 	finding := {"message": "critical operation is reachable without a successful audit check", "subject": field.id, "related": [writer.id], "evidence": array.concat(object.get(edge, "evidence_ids", []), object.get(field, "evidence_ids", []))}
 ]
 
-unknowns := array.concat(missing_audit_check_configuration, array.concat(unrecognized_audit_guard, array.concat(missing_store_operation, unobserved_critical_effects)))
+unknowns := array.concat(array.concat(missing_audit_check_configuration, array.concat(unrecognized_audit_guard, array.concat(missing_store_operation, unobserved_critical_effects))), typescript_critical_unknowns)
 
 missing_audit_check_configuration := [finding |
 	some edge in input.edges
@@ -93,6 +93,7 @@ unobserved_critical_effects := [finding |
 	writer.kind == "method"
 	object.get(object.get(writer.attributes, "codepolicy", {}), "critical_business_operation", "") == "true"
 	function_id := object.get(object.get(writer.attributes, "go", {}), "declaration_id", "")
+	function_id != ""
 	not has_critical_state_write(function_id)
 	finding := {"message": "critical operation method has no directly analyzable critical state write to protect", "subject": writer.id, "related": [], "reason": "this Go slice proves the check guards direct field writes; indirect effects require additional data-flow support"}
 ]
@@ -190,6 +191,133 @@ successful_audit_check_dominates(writer_id, methods, store_operation) if {
 	dominates.from == branch.to
 	dominates_to := input.nodes[dominates.to]
 	dominates_to.name == store_operation
+}
+typescript_critical_violations := array.concat(typescript_missing_audit_check, typescript_audit_not_dominating)
+
+typescript_missing_audit_check := [finding |
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_critical_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "critical_business_operation", "") == "true"
+	methods := object.get(object.get(writer.attributes, "codepolicy", {}), "audit_methods", "")
+	methods != ""
+	not typescript_audit_call_exists(writer.id, methods)
+	finding := {"message": "critical state is changed without calling a designated audit check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
+]
+
+typescript_audit_not_dominating := [finding |
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_critical_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "critical_business_operation", "") == "true"
+	methods := object.get(object.get(writer.attributes, "codepolicy", {}), "audit_methods", "")
+	methods != ""
+	typescript_audit_call_exists(writer.id, methods)
+	typescript_audit_guard_exists(writer.id, methods)
+	not typescript_audit_success_dominates(writer.id, methods, operation)
+	finding := {"message": "critical operation is reachable without a successful audit check", "subject": operation.id, "related": [writer.id], "evidence": operation.evidence_ids}
+]
+
+typescript_critical_unknowns := array.concat(typescript_missing_audit_configuration, typescript_unrecognized_audit_guard)
+
+typescript_missing_audit_configuration := [finding |
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_critical_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "critical_business_operation", "") == "true"
+	object.get(object.get(writer.attributes, "codepolicy", {}), "audit_methods", "") == ""
+	finding := {"message": "critical operation audit check methods are not configured", "subject": operation.id, "related": [writer.id], "reason": "declare audit_methods on the classified critical operation method", "evidence": operation.evidence_ids}
+]
+
+typescript_unrecognized_audit_guard := [finding |
+	some operation_id
+	operation := input.nodes[operation_id]
+	operation.kind == "operation"
+	attributes := object.get(operation.attributes, "codepolicy", {})
+	object.get(attributes, "operation", "") == "domain.state_write"
+	writer := typescript_critical_writer_for(operation)
+	object.get(object.get(writer.attributes, "codepolicy", {}), "critical_business_operation", "") == "true"
+	methods := object.get(object.get(writer.attributes, "codepolicy", {}), "audit_methods", "")
+	methods != ""
+	typescript_audit_call_exists(writer.id, methods)
+	not typescript_audit_guard_exists(writer.id, methods)
+	finding := {"message": "audit check has no recognized successful boolean guard", "subject": operation.id, "related": [writer.id], "reason": "the TypeScript slice recognizes a direct boolean audit check in an if condition", "evidence": operation.evidence_ids}
+]
+
+typescript_critical_writer_for(operation) := writer if {
+	some edge in input.edges
+	edge.kind == "contains"
+	edge.to == operation.id
+	writer := input.nodes[edge.from]
+	writer.kind == "method"
+	object.get(object.get(operation.attributes, "typescript", {}), "caller", "") == object.get(object.get(writer.attributes, "typescript", {}), "declaration_id", "")
+}
+
+typescript_audit_call_exists(writer_id, methods) if {
+	some call in input.edges
+	call.kind == "calls"
+	call.from == writer_id
+	object.get(object.get(call.attributes, "typescript", {}), "resolution", "") == "exact"
+	target := input.nodes[call.to]
+	target.kind == "method"
+	approved_method(methods, target.name)
+}
+
+typescript_audit_guard_exists(writer_id, methods) if {
+	some call in input.edges
+	call.kind == "calls"
+	call.from == writer_id
+	object.get(object.get(call.attributes, "typescript", {}), "resolution", "") == "exact"
+	target := input.nodes[call.to]
+	target.kind == "method"
+	approved_method(methods, target.name)
+	object.get(object.get(call.attributes, "typescript", {}), "guard_resolution", "") == "exact"
+	object.get(object.get(call.attributes, "typescript", {}), "guard_success_branch", "") != ""
+	object.get(object.get(call.attributes, "typescript", {}), "control_flow_block", "") != ""
+}
+
+typescript_audit_success_dominates(writer_id, methods, operation) if {
+	some call in input.edges
+	call.kind == "calls"
+	call.from == writer_id
+	object.get(object.get(call.attributes, "typescript", {}), "resolution", "") == "exact"
+	target := input.nodes[call.to]
+	target.kind == "method"
+	approved_method(methods, target.name)
+	object.get(object.get(call.attributes, "typescript", {}), "guard_resolution", "") == "exact"
+	call_block_id := object.get(object.get(call.attributes, "typescript", {}), "control_flow_block", "")
+	success_branch := object.get(object.get(call.attributes, "typescript", {}), "guard_success_branch", "")
+	some branch_id
+	branch := input.nodes[branch_id]
+	object.get(object.get(branch.attributes, "typescript", {}), "block_id", "") == call_block_id
+	object.get(object.get(branch.attributes, "typescript", {}), "control_flow_kind", "") == "branch"
+	some success_edge in input.edges
+	success_edge.kind == "flows_to"
+	success_edge.from == branch.id
+	object.get(object.get(success_edge.attributes, "typescript", {}), "control_flow_condition", "") == success_branch
+	write_block_id := object.get(object.get(operation.attributes, "codepolicy", {}), "control_flow_block", "")
+	some write_block_id_node
+	write_block := input.nodes[write_block_id_node]
+	object.get(object.get(write_block.attributes, "typescript", {}), "block_id", "") == write_block_id
+	typescript_audit_block_dominates(success_edge.to, write_block.id)
+}
+
+typescript_audit_block_dominates(block_id, block_id)
+
+typescript_audit_block_dominates(from, to) if {
+	some dominance in input.edges
+	dominance.kind == "control_flow_dominates"
+	dominance.from == from
+	dominance.to == to
 }
 
 writer_exists(function_id) if {

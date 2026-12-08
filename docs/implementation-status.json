@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-dom07-refund-typescript",
-      "pull_request": 182,
+      "branch": "codex/i19-dom08-audit-typescript",
+      "pull_request": 183,
       "stacked_pull_requests": [
         99,
         100,
@@ -262,7 +262,8 @@
         179,
         180,
         181,
-        182
+        182,
+        183
       ]
     },
     {
@@ -1769,10 +1770,10 @@
           "evidence": "not_run"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
       },
       "branch": "codex/i19-dom07-refund-typescript",
@@ -1780,7 +1781,7 @@
     },
     {
       "id": "DOM-08",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
           "pass": "not_run",
@@ -1794,7 +1795,9 @@
           "unknown": "not_run",
           "evidence": "not_run"
         }
-      }
+      },
+      "branch": "codex/i19-dom08-audit-typescript",
+      "pull_request": 183
     },
     {
       "id": "DOM-09",
