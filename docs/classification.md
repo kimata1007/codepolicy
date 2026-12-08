@@ -152,3 +152,16 @@ operation is classified as `database.write`. An unresolved route, call, possible
 dispatch, or dynamic database query on a restricted route is UNKNOWN. This
 classification names the methods restricted for that handler; it does not
 infer application-specific HTTP semantics.
+
+
+For API-08, classify each required interface with
+`api_interface_implementation_required: "true"` and a unique
+`api_interface_key`. Classify each concrete type that the project declares as
+an implementation with `implements_api_interface` set to the same key. For
+example, use `example.com/orders.Store` on the interface and implementation
+type. The analyzer checks that the selected interface and type declarations
+exist and the policy matches their declared keys. The classification is an
+owner assertion that the type conforms; CodePolicy does not independently
+compare every interface method signature. In Go, use a compile-time assignment
+to check conformance; TypeScript can use an `implements` clause. Incomplete
+repository type analysis returns UNKNOWN.

@@ -1,0 +1,8 @@
+id: API-08
+title: Require declared implementations of selected interfaces
+query: data.codepolicy.api.api08.result
+model_version: "0.1"
+requires:
+  - feature: syntax
+    scope: repository
+    coverage: complete
