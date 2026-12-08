@@ -229,10 +229,11 @@
         142,
         143,
         144,
-        145
+        145,
+        146
       ],
-      "branch": "codex/i23-ts-sec02-async-auth",
-      "pull_request": 145
+      "branch": "codex/i23-sec02-bypass-paths",
+      "pull_request": 146
     },
     {
       "id": "I24",
