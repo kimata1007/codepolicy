@@ -30,3 +30,10 @@ destinations on a reachable path produce UNKNOWN.
 with `external_client`; a different client produces FAIL and a missing client
 classification produces UNKNOWN. This checks static call paths and does not
 prove which client is selected through runtime configuration or reflection.
+
+`COM-07` checks exact calls between functions classified with `component`. Add
+the target API identifier to the caller's comma-separated
+`allowed_component_apis` and classify the target function with the matching
+`component_api` identifier. A known cross-component call to another API fails;
+missing component or API information produces UNKNOWN. External library calls
+are excluded.

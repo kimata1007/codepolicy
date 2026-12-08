@@ -451,6 +451,68 @@ func TestCOM06FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestCOM07FromGoSource(t *testing.T) {
+	policy := loadCommunicationPolicy(t, "COM-07")
+	for _, test := range []struct {
+		name, api, want string
+	}{
+		{"declared API", "inventory.read", evaluator.StatusPass},
+		{"different API", "inventory.internal", evaluator.StatusFail},
+		{"unclassified API", "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/app/app.go", "package app\nfunc A() { B() }\nfunc B() {}")
+			declarations := []map[string]any{
+				{"selector": map[string]string{"kind": "function", "name": "A", "path": "internal/app/app.go"}, "values": map[string]string{"component": "billing", "allowed_component_apis": "inventory.read"}},
+				{"selector": map[string]string{"kind": "function", "name": "B", "path": "internal/app/app.go"}, "values": map[string]string{"component": "inventory"}},
+			}
+			if test.api != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "function", "name": "B", "path": "internal/app/app.go"}, "values": map[string]string{"component_api": test.api}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-07 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestCOM07FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadCommunicationPolicy(t, "COM-07")
+	for _, test := range []struct {
+		name, api, want string
+	}{
+		{"declared API", "inventory.read", evaluator.StatusPass},
+		{"different API", "inventory.internal", evaluator.StatusFail},
+		{"unclassified API", "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"commonjs","moduleResolution":"node","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/components.ts", "export function A() { B(); }\nexport function B() {}")
+			declarations := []map[string]any{
+				{"selector": map[string]string{"kind": "function", "name": "A", "path": "src/components.ts"}, "values": map[string]string{"component": "billing", "allowed_component_apis": "inventory.read"}},
+				{"selector": map[string]string{"kind": "function", "name": "B", "path": "src/components.ts"}, "values": map[string]string{"component": "inventory"}},
+			}
+			if test.api != "" {
+				declarations = append(declarations, map[string]any{"selector": map[string]string{"kind": "function", "name": "B", "path": "src/components.ts"}, "values": map[string]string{"component_api": test.api}})
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("COM-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadCommunicationPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

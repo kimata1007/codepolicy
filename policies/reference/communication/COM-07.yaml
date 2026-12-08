@@ -1,0 +1,8 @@
+id: COM-07
+title: Restrict cross-component calls to declared APIs
+query: data.codepolicy.communication.com07.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
