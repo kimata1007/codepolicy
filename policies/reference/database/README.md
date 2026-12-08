@@ -22,6 +22,11 @@ branch must reach that rollback before returning or exiting. TypeScript support
 is limited to direct `try`/`catch` blocks with a statically recognized rollback;
 unsupported exception flow is UNKNOWN.
 
+`DB-04` requires a recognized transaction to reach `Commit` or `Rollback` on
+every modeled exit path after it begins successfully. Same-function Go and
+TypeScript control-flow paths are checked. Incomplete control flow or an
+outcome delegated to another function yields UNKNOWN.
+
 `DB-06` requires every recognized database operation to belong to a function
 classified with `role: repository`. A known operation in another classified
 role fails; missing role or unresolved operations produce UNKNOWN.

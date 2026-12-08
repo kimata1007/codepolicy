@@ -358,6 +358,9 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if operation.OutcomeAttemptGuarantee != "" {
 			attributes["outcome_attempt_guarantee"] = operation.OutcomeAttemptGuarantee
 		}
+		if operation.OutcomeAttemptResolution != "" {
+			attributes["outcome_attempt_resolution"] = operation.OutcomeAttemptResolution
+		}
 		if operation.RollbackOnErrorResolution != "" {
 			attributes["rollback_on_error_resolution"] = operation.RollbackOnErrorResolution
 		}
