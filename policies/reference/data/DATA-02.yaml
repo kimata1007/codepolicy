@@ -1,0 +1,8 @@
+id: DATA-02
+title: Prohibit passwords and tokens in logs
+query: data.codepolicy.data.data02.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
