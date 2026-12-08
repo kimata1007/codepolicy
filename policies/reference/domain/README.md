@@ -25,3 +25,5 @@ For DOM-05, classify transfer methods with `transfer_operation: "true"`. The Go 
 | DOM-06 | Classified order confirmation methods must pass a designated inventory check before each direct order-state field write. Unsupported check results/guards are UNKNOWN. |
 
 For DOM-06, classify the confirmation method with `order_confirmation: "true"` and list exact inventory-check methods in `inventory_check_methods`. The Go slice recognizes error-returning checks and requires the successful error-nil branch to dominate each direct SSA field store. Boolean checks and unsupported guards are UNKNOWN; indirect state effects remain outside this slice.
+
+For DOM-07, classify each refund method with `refund_operation: "true"` and list exact approver names in `refund_approval_methods`. This Go slice requires the error-nil branch of a listed approval call to dominate direct refund state writes. Boolean approvals and unsupported guard patterns return UNKNOWN.
