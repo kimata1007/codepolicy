@@ -21,3 +21,7 @@ For DOM-04, classify the payment method with `payment_operation: "true"` and lis
 | DOM-05 | Classified transfer methods must write through a transaction handle with successful-path commit/rollback attempts. Direct database writes are FAIL; unresolved transaction identity is UNKNOWN. |
 
 For DOM-05, classify transfer methods with `transfer_operation: "true"`. The Go slice uses exact `database.write` receiver identity to link writes to one `transaction.begin` and requires its `outcome_attempt_guarantee` to be `all_success_paths`. Direct `*database/sql.DB` writes are FAIL. An externally supplied or ambiguous `*sql.Tx`, missing write fact, or unproven outcome is UNKNOWN.
+
+| DOM-06 | Classified order confirmation methods must pass a designated inventory check before each direct order-state field write. Unsupported check results/guards are UNKNOWN. |
+
+For DOM-06, classify the confirmation method with `order_confirmation: "true"` and list exact inventory-check methods in `inventory_check_methods`. The Go slice recognizes error-returning checks and requires the successful error-nil branch to dominate each direct SSA field store. Boolean checks and unsupported guards are UNKNOWN; indirect state effects remain outside this slice.
