@@ -30,7 +30,7 @@ unknowns := [finding |
 	owner := input.nodes[owner_edge.from]
 	object.get(object.get(owner.attributes, "codepolicy", {}), "sensitive_storage_input", "") == "true"
 	unproven_storage_flow(operation, fact)
-	finding := {"message": "sensitive storage encryption cannot be proven", "subject": operation.id, "reason": "the storage operation or the data flow to it is not proven by the current Go analysis", "evidence": fact.evidence_ids}
+	finding := {"message": "sensitive storage encryption cannot be proven", "subject": operation.id, "reason": "the storage operation, encryption, or data flow is not proven by the current analyzers", "evidence": fact.evidence_ids}
 ]
 
 unproven_storage_flow(operation, fact) if {
@@ -71,4 +71,14 @@ has_proven_encryption_flow(storage_operation) if {
 	encryption_operation := input.nodes[encryption_fact.subject]
 	object.get(object.get(encryption_operation.attributes, "codepolicy", {}), "ssa_operation_id", "") == encryption_call.name
 	has_direct_parameter_flow(encryption_operation)
+}
+
+has_direct_parameter_flow(operation) if {
+	some edge in input.edges
+	edge.kind == "flows_to"
+	edge.to == operation.id
+	edge.certainty == "exact"
+	object.get(object.get(edge.attributes, "typescript", {}), "data_flow_kind", "") == "direct_call_argument"
+	value := input.nodes[edge.from]
+	object.get(object.get(value.attributes, "typescript", {}), "value_kind", "") == "parameter"
 }
