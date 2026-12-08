@@ -220,8 +220,8 @@
     {
       "id": "I19",
       "status": "in_progress",
-      "branch": "codex/i19-data07-cache-privacy",
-      "pull_request": 174,
+      "branch": "codex/i19-data08-analytics",
+      "pull_request": 175,
       "stacked_pull_requests": [
         99,
         100,
@@ -254,7 +254,8 @@
         171,
         172,
         173,
-        174
+        174,
+        175
       ]
     },
     {
@@ -1166,21 +1167,23 @@
     },
     {
       "id": "DATA-08",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i19-data08-analytics",
+      "pull_request": 175
     },
     {
       "id": "REL-01",
