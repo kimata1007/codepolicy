@@ -21,12 +21,16 @@ const (
 )
 
 type operation struct {
-	method                string
-	path                  string
-	operationID           string
-	requestSchemaPresent  bool
-	responseSchemaPresent bool
-	file                  string
+	method                   string
+	path                     string
+	operationID              string
+	requestSchemaPresent     bool
+	responseSchemaPresent    bool
+	requestSchema            map[string]any
+	requestSchemaResolution  string
+	responseSchemas          []map[string]any
+	responseSchemaResolution string
+	file                     string
 }
 
 func Load(root string, metadata model.Metadata) (model.Model, bool, error) {
@@ -240,12 +244,18 @@ func extractOperations(document map[string]any, file string) ([]operation, error
 			if !ok {
 				continue
 			}
+			requestSchema, requestResolution := extractRequestSchema(pathItem, rawOperation)
+			responseSchemas, responseResolution := extractResponseSchemas(rawOperation)
 			item := operation{
 				method: method, path: pathName,
-				operationID:           stringValue(rawOperation["operationId"]),
-				file:                  file,
-				requestSchemaPresent:  hasRequestSchema(pathItem, rawOperation),
-				responseSchemaPresent: hasResponseSchema(rawOperation),
+				operationID:              stringValue(rawOperation["operationId"]),
+				file:                     file,
+				requestSchemaPresent:     hasRequestSchema(pathItem, rawOperation),
+				responseSchemaPresent:    hasResponseSchema(rawOperation),
+				requestSchema:            requestSchema,
+				requestSchemaResolution:  requestResolution,
+				responseSchemas:          responseSchemas,
+				responseSchemaResolution: responseResolution,
 			}
 			result = append(result, item)
 		}
@@ -257,21 +267,234 @@ func hasRequestSchema(pathItem, operation map[string]any) bool {
 	if hasSchemaBearingParameters(pathItem["parameters"]) || hasSchemaBearingParameters(operation["parameters"]) {
 		return true
 	}
-	if body, ok := asStringMap(operation["requestBody"]); ok {
-		if _, ref := body["$ref"]; ref {
-			return true
-		}
-		content, _ := asStringMap(body["content"])
-		for _, media := range content {
-			if item, ok := asStringMap(media); ok {
-				if _, exists := item["schema"]; exists {
-					return true
-				}
-			}
-		}
+	body, ok := asStringMap(operation["requestBody"])
+	if !ok {
 		return false
 	}
+	content, _ := asStringMap(body["content"])
+	for _, raw := range content {
+		media, _ := asStringMap(raw)
+		if _, exists := media["schema"]; exists {
+			return true
+		}
+	}
+	_, ref := body["$ref"]
+	return ref
+}
+
+func extractRequestSchema(pathItem, operation map[string]any) (map[string]any, string) {
+	if hasSchemaBearingParameters(pathItem["parameters"]) || hasSchemaBearingParameters(operation["parameters"]) {
+		return nil, "unsupported"
+	}
+	body, ok := asStringMap(operation["requestBody"])
+	if !ok {
+		return nil, "absent"
+	}
+	if _, ref := body["$ref"]; ref {
+		return nil, "unresolved"
+	}
+	content, _ := asStringMap(body["content"])
+	mediaTypes := make([]string, 0, len(content))
+	for mediaType := range content {
+		mediaTypes = append(mediaTypes, mediaType)
+	}
+	sort.Strings(mediaTypes)
+	var selected map[string]any
+	for _, mediaType := range mediaTypes {
+		media, _ := asStringMap(content[mediaType])
+		rawSchema, exists := media["schema"]
+		if !exists {
+			continue
+		}
+		if !isJSONMediaType(mediaType) {
+			return nil, "unsupported"
+		}
+		if containsSchemaReference(rawSchema) {
+			return nil, "unresolved"
+		}
+		normalized, supported := normalizeSchema(rawSchema)
+		if !supported {
+			return nil, "unsupported"
+		}
+		if selected != nil {
+			return nil, "unsupported"
+		}
+		selected = normalized
+	}
+	if selected == nil {
+		return nil, "absent"
+	}
+	return selected, "exact"
+}
+
+func extractResponseSchemas(operation map[string]any) ([]map[string]any, string) {
+	responses, ok := asStringMap(operation["responses"])
+	if !ok {
+		return nil, "absent"
+	}
+	statuses := make([]string, 0, len(responses))
+	for status := range responses {
+		statuses = append(statuses, status)
+	}
+	sort.Strings(statuses)
+	result := []map[string]any{}
+	resolution := "exact"
+	for _, status := range statuses {
+		response, _ := asStringMap(responses[status])
+		if _, ref := response["$ref"]; ref {
+			return nil, "unresolved"
+		}
+		content, _ := asStringMap(response["content"])
+		mediaTypes := make([]string, 0, len(content))
+		for mediaType := range content {
+			mediaTypes = append(mediaTypes, mediaType)
+		}
+		sort.Strings(mediaTypes)
+		for _, mediaType := range mediaTypes {
+			media, _ := asStringMap(content[mediaType])
+			rawSchema, exists := media["schema"]
+			if !exists {
+				continue
+			}
+			if !isJSONMediaType(mediaType) {
+				resolution = "unsupported"
+				continue
+			}
+			if containsSchemaReference(rawSchema) {
+				return nil, "unresolved"
+			}
+			normalized, supported := normalizeSchema(rawSchema)
+			if !supported {
+				resolution = "unsupported"
+				continue
+			}
+			result = append(result, map[string]any{"status": status, "media_type": mediaType, "schema": normalized})
+		}
+	}
+	if len(result) == 0 && hasResponseSchema(operation) {
+		return nil, "unsupported"
+	}
+	return result, resolution
+}
+
+func isJSONMediaType(mediaType string) bool {
+	mediaType = strings.ToLower(strings.TrimSpace(strings.Split(mediaType, ";")[0]))
+	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
+}
+
+func containsSchemaReference(value any) bool {
+	switch value := value.(type) {
+	case map[string]any:
+		if _, exists := value["$ref"]; exists {
+			return true
+		}
+		for _, nested := range value {
+			if containsSchemaReference(nested) {
+				return true
+			}
+		}
+	case []any:
+		for _, nested := range value {
+			if containsSchemaReference(nested) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// normalizeSchema keeps a conservative JSON Schema subset. Unknown constraints
+// remain UNKNOWN at policy evaluation time instead of being silently ignored.
+func normalizeSchema(value any) (map[string]any, bool) {
+	raw, ok := asStringMap(value)
+	if !ok || len(raw) == 0 {
+		return nil, false
+	}
+	for key := range raw {
+		switch key {
+		case "$ref", "allOf", "oneOf", "anyOf", "not", "nullable", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties", "readOnly", "writeOnly", "discriminator":
+			return nil, false
+		case "type", "properties", "required", "items", "additionalProperties", "enum", "format", "title", "description", "default", "example", "examples":
+		default:
+			return nil, false
+		}
+	}
+	result := map[string]any{}
+	if value, exists := raw["type"]; exists {
+		result["type"] = value
+	}
+	if properties, exists := raw["properties"]; exists {
+		source, ok := asStringMap(properties)
+		if !ok {
+			return nil, false
+		}
+		names := make([]string, 0, len(source))
+		for name := range source {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		normalized := make(map[string]any, len(source))
+		for _, name := range names {
+			property, supported := normalizeSchema(source[name])
+			if !supported {
+				return nil, false
+			}
+			normalized[name] = property
+		}
+		result["properties"] = normalized
+		if _, hasType := result["type"]; !hasType {
+			result["type"] = "object"
+		}
+	}
+	if required, exists := raw["required"]; exists {
+		items, ok := required.([]any)
+		if !ok {
+			return nil, false
+		}
+		values := make([]string, 0, len(items))
+		for _, item := range items {
+			value, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			values = append(values, value)
+		}
+		sort.Strings(values)
+		result["required"] = values
+	}
+	if items, exists := raw["items"]; exists {
+		item, supported := normalizeSchema(items)
+		if !supported {
+			return nil, false
+		}
+		result["items"] = item
+	}
+	if additional, exists := raw["additionalProperties"]; exists {
+		if value, ok := additional.(bool); ok {
+			result["additionalProperties"] = value
+		} else {
+			item, supported := normalizeSchema(additional)
+			if !supported {
+				return nil, false
+			}
+			result["additionalProperties"] = item
+		}
+	}
+	if enum, exists := raw["enum"]; exists {
+		values, ok := enum.([]any)
+		if !ok {
+			return nil, false
+		}
+		result["enum"] = values
+	}
+	if format, exists := raw["format"]; exists {
+		value, ok := format.(string)
+		if !ok {
+			return nil, false
+		}
+		result["format"] = value
+	}
+	return result, true
 }
 
 func hasSchemaBearingParameters(value any) bool {
@@ -330,11 +553,19 @@ func addOperation(result *model.Model, item operation) {
 	attributes := map[string]map[string]any{
 		"codepolicy": {
 			"method": item.method, "path": item.path,
-			"operation_id":            item.operationID,
-			"request_schema_present":  item.requestSchemaPresent,
-			"response_schema_present": item.responseSchemaPresent,
-			"schema_resolution":       "unsupported",
+			"operation_id":               item.operationID,
+			"request_schema_present":     item.requestSchemaPresent,
+			"response_schema_present":    item.responseSchemaPresent,
+			"schema_resolution":          "inline_subset",
+			"request_schema_resolution":  item.requestSchemaResolution,
+			"response_schema_resolution": item.responseSchemaResolution,
 		},
+	}
+	if item.requestSchema != nil {
+		attributes["codepolicy"]["request_schema"] = item.requestSchema
+	}
+	if len(item.responseSchemas) > 0 {
+		attributes["codepolicy"]["response_schemas"] = item.responseSchemas
 	}
 	evidenceID, _ := model.StableID("evidence", "source.api_contract", "openapi.loader", source)
 	result.Nodes[nodeID] = model.Node{

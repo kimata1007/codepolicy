@@ -88,9 +88,17 @@ analyzers. Calls in module initializers are not yet modeled. API-01 compares lit
 expressions, routes from unsupported frameworks, and contract endpoints for
 which no implementation route is found remain UNKNOWN.
 
-OpenAPI request and response schemas are detected, including inline schema and
-reference declarations. Handler input and output schemas are not yet extracted
-and compared, and external or local `$ref` targets are not resolved. A matched
-endpoint with a declared schema therefore reports UNKNOWN for schema
-consistency. API-01 is not complete until those comparisons and the remaining
-API policies are implemented.
+OpenAPI request and response schemas are detected. The current comparable
+subset is inline JSON schemas with primitive, object, array, required-field, and
+additional-properties constraints. References, composition keywords, and
+unsupported constraints remain unresolved and produce UNKNOWN.
+
+Go schema extraction currently covers direct `json.NewDecoder(request.Body).Decode(&value)`
+and `json.NewEncoder(responseWriter).Encode(value)` calls in a typed
+`net/http` handler. TypeScript extraction covers Express route handlers with a
+concrete third `Request<Params, ResponseBody, RequestBody>` type argument and
+`Response.json(value)` calls with an inferable static payload type. Dynamic
+schemas, multiple response schemas that cannot be reduced to one comparable
+shape, unsupported frameworks, and handlers outside the modeled route catalog
+remain UNKNOWN. API-01 stays in progress until the schema subset is fully
+validated and the remaining API policies are implemented.
