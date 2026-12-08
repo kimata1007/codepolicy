@@ -26,3 +26,5 @@ an unchecked result produces UNKNOWN.
 
 
 SEC-05 proves same-function, direct-parameter flow from a classified external-input function parameter through a classified validator and into a database update. The validator's error path must return before the update. Aliases, field-based inputs, and interprocedural transformations are not inferred by this policy and remain UNKNOWN when the required relationship cannot be established.
+
+SEC-06 extracts typed Go `crypto/tls.Config.InsecureSkipVerify` composite-literal values and direct field assignments. Constant `true` is a violation, constant `false` is accepted, and dynamic values are UNKNOWN. Other TLS implementations and indirect configuration flow are outside this extractor's current coverage.

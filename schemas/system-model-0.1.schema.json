@@ -148,7 +148,7 @@
       "additionalProperties": false,
       "required": ["feature", "scope", "status"],
       "properties": {
-        "feature": {"enum": ["source_files", "syntax", "types", "symbols", "dependencies", "call_graph", "control_flow", "data_flow", "semantic_operations", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"]},
+        "feature": {"enum": ["source_files", "syntax", "types", "symbols", "dependencies", "call_graph", "control_flow", "data_flow", "semantic_operations", "security_configuration", "component_communication", "transaction_state", "resource_state", "classifications", "api_contracts", "security_flows", "privacy_flows", "reliability", "observability", "domain_constraints"]},
         "scope": {"enum": ["repository", "package", "file", "symbol", "component", "dependency_endpoints", "api_endpoints"]},
         "scope_id": {"type": "string", "pattern": "^node:[A-Za-z0-9_.:/-]+$"},
         "status": {"enum": ["complete", "partial", "unsupported", "error"]},
