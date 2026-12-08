@@ -1,0 +1,11 @@
+id: COM-05
+title: Detect indirect communication with forbidden components
+query: data.codepolicy.communication.com05.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
