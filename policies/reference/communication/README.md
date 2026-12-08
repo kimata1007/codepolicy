@@ -18,3 +18,9 @@ service. Unresolved calls in a restricted function also produce UNKNOWN.
 fails when those calls create a cycle across components. Unclassified internal
 call endpoints produce UNKNOWN. External library calls are not component
 dependencies.
+
+`COM-05` checks whether a function classified with
+`communication_governed: "true"` can reach a helper that issues a request to a
+component in that function's `forbidden_destinations` list. Classify the
+request operation with `destination_component`. Unresolved calls, requests, or
+destinations on a reachable path produce UNKNOWN.
