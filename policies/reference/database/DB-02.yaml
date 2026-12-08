@@ -1,0 +1,8 @@
+id: DB-02
+title: Keep related database writes in one transaction
+query: data.codepolicy.database.db02.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
