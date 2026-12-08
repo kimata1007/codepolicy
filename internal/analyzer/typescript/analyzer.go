@@ -1,0 +1,200 @@
+// Package typescript extracts TypeScript syntax, types, symbols, and module
+// dependencies through the local TypeScript compiler API.
+package typescript
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	defaultTimeout  = 90 * time.Second
+	maxTimeout      = 5 * time.Minute
+	defaultMaxBytes = 32 << 20
+	defaultHeapMiB  = 2048
+)
+
+//go:embed bridge.js
+var bridgeFS embed.FS
+
+type Options struct {
+	Root      string
+	Configs   []string
+	Node      string
+	Timeout   time.Duration
+	MaxOutput int64
+	HeapMiB   int
+}
+
+type Analysis struct {
+	Files                []File        `json:"files"`
+	Declarations         []Declaration `json:"declarations"`
+	Dependencies         []Dependency  `json:"dependencies"`
+	Diagnostics          []Diagnostic  `json:"diagnostics"`
+	Syntax               string        `json:"syntax_coverage"`
+	Types                string        `json:"types_coverage"`
+	DependenciesCoverage string        `json:"dependencies_coverage"`
+}
+
+type File struct {
+	Path      string `json:"path"`
+	Config    string `json:"config"`
+	LineCount int    `json:"line_count"`
+}
+
+type Declaration struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Column   int    `json:"column"`
+	Type     string `json:"type"`
+	Exported bool   `json:"exported"`
+}
+
+type Dependency struct {
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Specifier  string `json:"specifier"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Resolution string `json:"resolution"`
+}
+
+type Diagnostic struct {
+	Code string `json:"code"`
+	Path string `json:"path"`
+	Line int    `json:"line"`
+}
+
+type bridgeRequest struct {
+	Root    string   `json:"root"`
+	Configs []string `json:"configs"`
+}
+
+type boundedBuffer struct {
+	buffer bytes.Buffer
+	limit  int64
+}
+
+func (b *boundedBuffer) Write(value []byte) (int, error) {
+	if int64(b.buffer.Len()+len(value)) > b.limit {
+		return 0, errors.New("TypeScript analyzer output limit exceeded")
+	}
+	return b.buffer.Write(value)
+}
+
+// Analyze runs the compiler API against source selected by tsconfig files.
+// It never runs package scripts, generators, application code, or dependency
+// installation commands. The TypeScript module must already be available to
+// Node.js in the project or through NODE_PATH.
+func Analyze(ctx context.Context, options Options) (Analysis, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if strings.TrimSpace(options.Root) == "" || len(options.Configs) == 0 {
+		return Analysis{}, errors.New("repository root and at least one TypeScript config are required")
+	}
+	root, err := filepath.Abs(options.Root)
+	if err != nil {
+		return Analysis{}, fmt.Errorf("resolve repository root: %w", err)
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return Analysis{}, fmt.Errorf("resolve repository root: %w", err)
+	}
+	node := options.Node
+	if node == "" {
+		node = "node"
+	}
+	timeout := options.Timeout
+	if timeout <= 0 || timeout > maxTimeout {
+		timeout = defaultTimeout
+	}
+	maxOutput := options.MaxOutput
+	if maxOutput <= 0 || maxOutput > defaultMaxBytes {
+		maxOutput = defaultMaxBytes
+	}
+	bridge, err := bridgeFS.ReadFile("bridge.js")
+	if err != nil {
+		return Analysis{}, errors.New("read embedded TypeScript analyzer")
+	}
+	bridgeFile, err := os.CreateTemp("", "codepolicy-typescript-*.cjs")
+	if err != nil {
+		return Analysis{}, fmt.Errorf("prepare TypeScript analyzer: %w", err)
+	}
+	bridgePath := bridgeFile.Name()
+	defer os.Remove(bridgePath)
+	if _, err := bridgeFile.Write(bridge); err != nil {
+		bridgeFile.Close()
+		return Analysis{}, fmt.Errorf("write TypeScript analyzer: %w", err)
+	}
+	if err := bridgeFile.Close(); err != nil {
+		return Analysis{}, fmt.Errorf("close TypeScript analyzer: %w", err)
+	}
+	request, err := json.Marshal(bridgeRequest{Root: root, Configs: options.Configs})
+	if err != nil {
+		return Analysis{}, errors.New("encode TypeScript analyzer request")
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, node, bridgePath)
+	command.Dir = root
+	command.Stdin = bytes.NewReader(request)
+	output := &boundedBuffer{limit: maxOutput}
+	command.Stdout = output
+	stderr := &boundedBuffer{limit: 1 << 20}
+	command.Stderr = stderr
+	command.Env = childEnvironment(os.Environ(), options.HeapMiB)
+	if err := command.Run(); err != nil {
+		if ctx.Err() != nil {
+			return Analysis{}, fmt.Errorf("TypeScript analysis exceeded its deadline")
+		}
+		message := strings.TrimSpace(stderr.buffer.String())
+		if message == "" {
+			return Analysis{}, fmt.Errorf("TypeScript compiler API failed: %w", err)
+		}
+		if len(message) > 2048 {
+			message = message[:2048]
+		}
+		return Analysis{}, fmt.Errorf("TypeScript compiler API failed: %s", message)
+	}
+	decoder := json.NewDecoder(io.LimitReader(bytes.NewReader(output.buffer.Bytes()), maxOutput))
+	decoder.DisallowUnknownFields()
+	var result Analysis
+	if err := decoder.Decode(&result); err != nil {
+		return Analysis{}, errors.New("decode TypeScript compiler API result")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return Analysis{}, errors.New("TypeScript compiler API returned trailing data")
+	}
+	if result.Syntax == "" || result.Types == "" || result.DependenciesCoverage == "" {
+		return Analysis{}, errors.New("TypeScript compiler API returned incomplete coverage metadata")
+	}
+	return result, nil
+}
+
+func childEnvironment(environment []string, heapMiB int) []string {
+	if heapMiB <= 0 || heapMiB > defaultHeapMiB {
+		heapMiB = defaultHeapMiB
+	}
+	result := make([]string, 0, len(environment)+1)
+	for _, item := range environment {
+		if !strings.HasPrefix(item, "NODE_OPTIONS=") {
+			result = append(result, item)
+		}
+	}
+	return append(result, fmt.Sprintf("NODE_OPTIONS=--max-old-space-size=%d", heapMiB))
+}
