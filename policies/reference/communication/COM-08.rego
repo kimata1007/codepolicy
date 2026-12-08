@@ -23,7 +23,7 @@ unclassified_destinations := [finding |
 	operation := input.nodes[fact.subject]
 	owner := operation_owner(operation.id)
 	object.get(object.get(owner.attributes, "codepolicy", {}), "external_communication_forbidden", "") == "true"
-	(fact.certainty != "exact" or object.get(object.get(operation.attributes, "codepolicy", {}), "destination_type", "") not in {"external", "internal"})
+	not request_destination_is_resolved(fact, operation)
 	finding := {"message": "external communication cannot be ruled out", "subject": operation.id, "reason": "request destination must be resolved and classified as internal or external", "evidence": fact.evidence_ids}
 ]
 
@@ -40,4 +40,14 @@ operation_owner(operation_id) := owner if {
 	edge.kind == "contains"
 	edge.to == operation_id
 	owner := input.nodes[edge.from]
+}
+
+request_destination_is_resolved(fact, operation) if {
+	fact.certainty == "exact"
+	object.get(object.get(operation.attributes, "codepolicy", {}), "destination_type", "") == "external"
+}
+
+request_destination_is_resolved(fact, operation) if {
+	fact.certainty == "exact"
+	object.get(object.get(operation.attributes, "codepolicy", {}), "destination_type", "") == "internal"
 }

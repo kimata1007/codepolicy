@@ -1,6 +1,7 @@
 package policies
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/kimata1007/codepolicy/internal/evaluator"
 	"github.com/kimata1007/codepolicy/internal/manifest"
+	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/open-policy-agent/opa/v1/rego"
 )
 
 func TestCOM08FromGoSource(t *testing.T) {
@@ -25,6 +28,13 @@ func TestCOM08FromGoSource(t *testing.T) {
 	}
 	if policy.Manifest.ID == "" {
 		t.Fatal("COM-08 policy is missing")
+	}
+	if _, err := rego.New(
+		rego.Query(policy.Manifest.Query),
+		rego.Module(policy.Path, policy.Module),
+		rego.Capabilities(ast.CapabilitiesForThisVersion()),
+	).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile COM-08 policy: %v", err)
 	}
 
 	for _, test := range []struct {
