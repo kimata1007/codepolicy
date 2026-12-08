@@ -349,6 +349,17 @@ function main() {
     };
     const semanticKind = (node, symbol) => {
       const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+          ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "AbortSignal" &&
+          node.expression.name.text === "timeout") {
+        const globalAbortSignal = checker.getSymbolAtLocation(node.expression.expression);
+        const isDOMGlobal = globalAbortSignal && (globalAbortSignal.declarations || []).some((declaration) =>
+          /[/\\]typescript[/\\]lib[/\\]lib\.dom(?:\.iterable)?\.d\.ts$/i.test(declaration.getSourceFile().fileName));
+        if (isDOMGlobal) {
+          const milliseconds = node.arguments && node.arguments[0] && ts.isNumericLiteral(node.arguments[0]) ? Number(node.arguments[0].text) : NaN;
+          return { kind: "reliability.timeout", module: "global", symbol: "AbortSignal.timeout", duration_ns: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? milliseconds * 1000000 : 0, duration_resolution: Number.isSafeInteger(milliseconds) && milliseconds >= 0 ? "exact" : "unknown" };
+        }
+      }
       let module = importModuleFor(symbol);
       if (symbol && (symbol.declarations || []).some((declaration) => /[/\\]typescript[/\\]lib[/\\]lib\.[^/\\]+\.d\.ts$/i.test(declaration.getSourceFile().fileName))) {
         module = "";
@@ -381,6 +392,13 @@ function main() {
         if (!object || !ts.isObjectLiteralExpression(object)) return "";
         const property = object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === key);
         return property && ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer) ? property.initializer.text : "";
+      };
+      const propertyExpression = (object, key) => {
+        if (!object || !ts.isObjectLiteralExpression(object)) return null;
+        const property = object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === key);
+        if (!property) return null;
+        if (ts.isPropertyAssignment(property)) return property.initializer;
+        return ts.isShorthandPropertyAssignment(property) ? property.name : null;
       };
       const tlsVerificationConfiguration = () => {
         const constructor = ts.isNewExpression(node);
@@ -418,6 +436,41 @@ function main() {
       if (tlsConfiguration) return { kind: "security.tls_certificate_verification", module, symbol: name, ...tlsConfiguration };
       const requestMetadata = () => {
         const options = node.arguments && node.arguments[1];
+        const timeoutOption = propertyExpression(options, "timeout");
+        const signalOption = propertyExpression(options, "signal");
+        const timeoutForSignal = (expression, seen = new Set()) => {
+          if (!expression) return { request_timeout_ns: 0, request_timeout_resolution: "absent" };
+          if (ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) &&
+              ts.isIdentifier(expression.expression.expression) && expression.expression.expression.text === "AbortSignal" &&
+              expression.expression.name.text === "timeout") {
+            const milliseconds = expression.arguments[0] && ts.isNumericLiteral(expression.arguments[0]) ? Number(expression.arguments[0].text) : NaN;
+            return Number.isSafeInteger(milliseconds) && milliseconds >= 0
+              ? { request_timeout_ns: milliseconds * 1000000, request_timeout_resolution: "exact" }
+              : { request_timeout_ns: 0, request_timeout_resolution: "unknown" };
+          }
+          if (ts.isIdentifier(expression)) {
+            const symbol = unwrapSymbol(checker.getSymbolAtLocation(expression));
+            const declaration = symbol && (symbol.valueDeclaration || (symbol.declarations || []).find(ts.isVariableDeclaration));
+            if (declaration && declaration.initializer && !seen.has(symbol)) {
+              seen.add(symbol);
+              return timeoutForSignal(declaration.initializer, seen);
+            }
+          }
+          return { request_timeout_ns: 0, request_timeout_resolution: "unknown" };
+        };
+        let timeout = { request_timeout_ns: 0, request_timeout_resolution: "absent" };
+        if (timeoutOption) {
+          const milliseconds = ts.isNumericLiteral(timeoutOption) ? Number(timeoutOption.text) : NaN;
+          timeout = Number.isSafeInteger(milliseconds) && milliseconds >= 0
+            ? { request_timeout_ns: milliseconds * 1000000, request_timeout_resolution: "exact" }
+            : { request_timeout_ns: 0, request_timeout_resolution: "unknown" };
+        } else if (signalOption) {
+          timeout = timeoutForSignal(signalOption);
+        } else if (options && !ts.isObjectLiteralExpression(options)) {
+          timeout = { request_timeout_ns: 0, request_timeout_resolution: "unknown" };
+        } else if (options && options.properties.some(ts.isSpreadAssignment)) {
+          timeout = { request_timeout_ns: 0, request_timeout_resolution: "unknown" };
+        }
         const rawURL = node.arguments && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) ? node.arguments[0].text : propertyLiteral(options, "url");
         const methodName = /^(get|post|put|patch|delete|head)$/.test(name.toLowerCase()) ? name.toUpperCase() : "";
         const hasMethodOption = options && ts.isObjectLiteralExpression(options) && options.properties.some((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)) && (ts.isIdentifier(item.name) || ts.isStringLiteralLike(item.name)) && item.name.text.toLowerCase() === "method");
@@ -441,7 +494,8 @@ function main() {
         return {
           destination, destination_resolution: destinationResolution,
           request_scheme: requestScheme, request_scheme_resolution: requestSchemeResolution,
-          request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown"
+          request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown",
+          ...timeout
         };
       };
       const resourceMetadata = () => {

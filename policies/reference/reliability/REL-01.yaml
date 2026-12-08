@@ -1,0 +1,11 @@
+id: REL-01
+title: Require a timeout for external HTTP requests
+query: data.codepolicy.reliability.rel01.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

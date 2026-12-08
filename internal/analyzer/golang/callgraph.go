@@ -42,6 +42,8 @@ type Call struct {
 	DestinationResolution    string
 	RequestMethod            string
 	RequestPath              string
+	RequestTimeoutNanos      int64
+	RequestTimeoutResolution string
 	RequestScheme            string
 	RequestSchemeResolution  string
 	RequestResolution        string
@@ -65,6 +67,22 @@ type Call struct {
 	SemanticTarget           string
 	StringArgument           string
 	DatabaseQueryValueID     string
+}
+
+type requestTimeout struct {
+	durationNanos int64
+	resolution    string
+}
+
+type httpRequestMetadata struct {
+	method                string
+	path                  string
+	requestResolution     string
+	destination           string
+	destinationResolution string
+	scheme                string
+	schemeResolution      string
+	timeout               requestTimeout
 }
 
 type ssaFunctionFlow struct {
@@ -141,6 +159,68 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					continue
 				}
 				asyncKinds := make(map[*ast.CallExpr]string)
+				timedOutContexts := make(map[types.Object]requestTimeout)
+				requestTimeouts := make(map[types.Object]requestTimeout)
+				requestMetadata := make(map[types.Object]httpRequestMetadata)
+				ast.Inspect(function.Body, func(node ast.Node) bool {
+					switch statement := node.(type) {
+					case *ast.AssignStmt:
+						for index, right := range statement.Rhs {
+							if index >= len(statement.Lhs) {
+								continue
+							}
+							call, ok := right.(*ast.CallExpr)
+							if !ok || index >= len(statement.Lhs) {
+								continue
+							}
+							target := calledFunctionName(pkg.typeInfo, call.Fun)
+							packagePath, symbol := splitQualifiedTarget(target)
+							left := objectForIdentifier(pkg.typeInfo, statement.Lhs[index])
+							if left == nil {
+								continue
+							}
+							if packagePath == "context" && (symbol == "WithTimeout" || symbol == "WithTimeoutCause") {
+								duration, resolution := resolveContextTimeout(pkg.typeInfo, call, target)
+								timedOutContexts[left] = requestTimeout{durationNanos: duration, resolution: resolution}
+							}
+							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequestWithContext" && len(call.Args) > 0 {
+								requestTimeouts[left] = contextTimeoutForExpression(pkg.typeInfo, call.Args[0], timedOutContexts)
+								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+							}
+							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequest" {
+								requestTimeouts[left] = requestTimeout{resolution: "unknown"}
+								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+							}
+						}
+					case *ast.ValueSpec:
+						for index, right := range statement.Values {
+							call, ok := right.(*ast.CallExpr)
+							if !ok || index >= len(statement.Names) {
+								continue
+							}
+							name := statement.Names[index]
+							left := objectForIdentifier(pkg.typeInfo, name)
+							if left == nil {
+								continue
+							}
+							target := calledFunctionName(pkg.typeInfo, call.Fun)
+							packagePath, symbol := splitQualifiedTarget(target)
+							if packagePath == "context" && (symbol == "WithTimeout" || symbol == "WithTimeoutCause") {
+								duration, resolution := resolveContextTimeout(pkg.typeInfo, call, target)
+								timedOutContexts[left] = requestTimeout{durationNanos: duration, resolution: resolution}
+							}
+							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequestWithContext" && len(call.Args) > 0 {
+								requestTimeouts[left] = contextTimeoutForExpression(pkg.typeInfo, call.Args[0], timedOutContexts)
+								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+							}
+							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequest" {
+								requestTimeouts[left] = requestTimeout{resolution: "unknown"}
+								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+							}
+						}
+					}
+					return true
+				})
 				ast.Inspect(function.Body, func(node ast.Node) bool {
 					switch statement := node.(type) {
 					case *ast.GoStmt:
@@ -195,6 +275,28 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.RequestScheme, item.RequestSchemeResolution = resolveHTTPScheme(pkg.typeInfo, call, item.Target)
 						item.RouteMethod, item.RoutePath, item.RouteHandler, item.RouteResolution, item.RouteHandlerResolution = resolveHTTPRoute(pkg.typeInfo, call, item.Target, functionIDs, pkg)
 						item.DurationNanos, item.DurationResolution = resolveContextTimeout(pkg.typeInfo, call, item.Target)
+					}
+					if strings.HasPrefix(item.Target, "net/http") {
+						_, symbol := splitQualifiedTarget(item.Target)
+						if symbol == "Do" && len(call.Args) > 0 {
+							if object := objectForIdentifier(pkg.typeInfo, call.Args[0]); object != nil {
+								if request, ok := requestMetadata[object]; ok {
+									item.RequestMethod = request.method
+									item.RequestPath = request.path
+									item.RequestResolution = request.requestResolution
+									item.Destination = request.destination
+									item.DestinationResolution = request.destinationResolution
+									item.RequestScheme = request.scheme
+									item.RequestSchemeResolution = request.schemeResolution
+									item.RequestTimeoutNanos = request.timeout.durationNanos
+									item.RequestTimeoutResolution = request.timeout.resolution
+								}
+							}
+						}
+					}
+					if timeout := resolveHTTPTimeout(pkg.typeInfo, call, item.Target, timedOutContexts, requestTimeouts); timeout.resolution != "" {
+						item.RequestTimeoutNanos = timeout.durationNanos
+						item.RequestTimeoutResolution = timeout.resolution
 					}
 					if item.Target != "" {
 						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
@@ -644,6 +746,86 @@ func goJSONSchema(valueType types.Type, response bool, visiting map[types.Type]b
 		return schema, true
 	default:
 		return nil, false
+	}
+}
+
+func calledFunctionName(info *types.Info, expression ast.Expr) string {
+	function, ok := calledObject(info, expression).(*types.Func)
+	if !ok {
+		return ""
+	}
+	return qualifiedObjectName(function)
+}
+
+func objectForIdentifier(info *types.Info, expression ast.Expr) types.Object {
+	identifier, ok := expression.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if object := info.Uses[identifier]; object != nil {
+		return object
+	}
+	return info.Defs[identifier]
+}
+
+func contextTimeoutForExpression(info *types.Info, expression ast.Expr, timeouts map[types.Object]requestTimeout) requestTimeout {
+	if object := objectForIdentifier(info, expression); object != nil {
+		if timeout := timeouts[object]; timeout.resolution != "" {
+			return timeout
+		}
+	}
+	if call, ok := expression.(*ast.CallExpr); ok {
+		packagePath, symbol := splitQualifiedTarget(calledFunctionName(info, call.Fun))
+		if packagePath == "context" && (symbol == "Background" || symbol == "TODO") {
+			return requestTimeout{resolution: "absent"}
+		}
+	}
+	return requestTimeout{resolution: "unknown"}
+}
+
+func newHTTPRequestMetadata(info *types.Info, call *ast.CallExpr, target string, timeout requestTimeout) httpRequestMetadata {
+	method, path, requestResolution := resolveHTTPClientRequest(info, call, target)
+	destination, destinationResolution := resolveNetworkDestination(info, call, target)
+	scheme, schemeResolution := resolveHTTPScheme(info, call, target)
+	return httpRequestMetadata{
+		method: method, path: path, requestResolution: requestResolution,
+		destination: destination, destinationResolution: destinationResolution,
+		scheme: scheme, schemeResolution: schemeResolution,
+		timeout: timeout,
+	}
+}
+
+func resolveHTTPTimeout(info *types.Info, call *ast.CallExpr, target string, contexts, requests map[types.Object]requestTimeout) requestTimeout {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if !strings.HasPrefix(packagePath, "net/http") {
+		return requestTimeout{}
+	}
+	clientMethod := strings.Contains(packagePath, "(*Client)")
+	switch symbol {
+	case "NewRequestWithContext":
+		if len(call.Args) == 0 {
+			return requestTimeout{resolution: "unknown"}
+		}
+		return contextTimeoutForExpression(info, call.Args[0], contexts)
+	case "NewRequest":
+		return requestTimeout{resolution: "unknown"}
+	case "Do":
+		if len(call.Args) == 0 {
+			return requestTimeout{resolution: "unknown"}
+		}
+		if object := objectForIdentifier(info, call.Args[0]); object != nil {
+			if timeout := requests[object]; timeout.resolution != "" {
+				return timeout
+			}
+		}
+		return requestTimeout{resolution: "unknown"}
+	case "Get", "Head", "Post", "PostForm":
+		if clientMethod {
+			return requestTimeout{resolution: "unknown"}
+		}
+		return requestTimeout{resolution: "absent"}
+	default:
+		return requestTimeout{}
 	}
 }
 
@@ -1239,6 +1421,30 @@ func mergeCalls(existing, added []Call) []Call {
 }
 
 func mergeSSAAttributes(existing *Call, added Call) {
+	if existing.RequestTimeoutResolution != "exact" && added.RequestTimeoutResolution == "exact" {
+		existing.RequestTimeoutNanos = added.RequestTimeoutNanos
+		existing.RequestTimeoutResolution = added.RequestTimeoutResolution
+	} else if existing.RequestTimeoutResolution == "" && added.RequestTimeoutResolution != "" {
+		existing.RequestTimeoutNanos = added.RequestTimeoutNanos
+		existing.RequestTimeoutResolution = added.RequestTimeoutResolution
+	}
+	if existing.RequestMethod == "" {
+		existing.RequestMethod = added.RequestMethod
+	}
+	if existing.RequestPath == "" {
+		existing.RequestPath = added.RequestPath
+	}
+	if existing.RequestResolution == "" {
+		existing.RequestResolution = added.RequestResolution
+	}
+	if existing.RequestSchemeResolution == "" {
+		existing.RequestScheme = added.RequestScheme
+		existing.RequestSchemeResolution = added.RequestSchemeResolution
+	}
+	if existing.DestinationResolution == "" {
+		existing.Destination = added.Destination
+		existing.DestinationResolution = added.DestinationResolution
+	}
 	if existing.DatabaseQueryValueID == "" {
 		existing.DatabaseQueryValueID = added.DatabaseQueryValueID
 	}

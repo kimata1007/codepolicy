@@ -492,6 +492,91 @@ func TestBuildPreservesNetworkDestinationUncertaintyWithoutURLSecrets(t *testing
 	}
 }
 
+func TestBuildLinksHTTPRequestsToPropagatedContextTimeouts(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", `package app
+import (
+	"context"
+	"net/http"
+	"time"
+)
+func Timed(ctx context.Context, client *http.Client) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example.test", nil)
+	if err != nil { return err }
+	resp, err := client.Do(req)
+	if err != nil { return err }
+	return resp.Body.Close()
+}
+func Untimed(client *http.Client) error {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.example.test", nil)
+	if err != nil { return err }
+	resp, err := client.Do(req)
+	if err != nil { return err }
+	return resp.Body.Close()
+}
+func Dynamic(ctx context.Context, client *http.Client, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example.test", nil)
+	if err != nil { return err }
+	resp, err := client.Do(req)
+	if err != nil { return err }
+	return resp.Body.Close()
+}
+`)
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]any{
+		"Timed":   {"request_timeout_resolution": "exact", "request_timeout_ns": int64(3000000000)},
+		"Untimed": {"request_timeout_resolution": "absent"},
+		"Dynamic": {"request_timeout_resolution": "unknown"},
+	}
+	found := map[string]bool{}
+	for _, fact := range got.Facts {
+		if fact.Kind != "network.request" {
+			continue
+		}
+		for _, edge := range got.Edges {
+			if edge.Kind != "contains" || edge.To != fact.Subject {
+				continue
+			}
+			node, ok := got.Nodes[edge.From]
+			if !ok || node.Kind != "function" {
+				continue
+			}
+			attributes := fact.Attributes["codepolicy"]
+			wantAttributes, ok := want[node.Name]
+			if !ok {
+				continue
+			}
+			for key, value := range wantAttributes {
+				if attributes[key] != value {
+					t.Fatalf("%s request timeout attribute %s = %#v, want %#v; fact=%#v", node.Name, key, attributes[key], value, fact)
+				}
+			}
+			found[node.Name] = true
+		}
+	}
+	for name := range want {
+		if !found[name] {
+			t.Errorf("no network.request fact found for %s", name)
+		}
+	}
+}
+
 func TestBuildExtractsResolvedNetHTTPRouteFacts(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")

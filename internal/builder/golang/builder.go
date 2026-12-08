@@ -267,6 +267,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			}
 			if operation.Kind == "network.request" {
 				codepolicyAttributes["request_resolution"] = operation.RequestResolution
+				codepolicyAttributes["request_timeout_resolution"] = operation.RequestTimeoutResolution
+				if operation.RequestTimeoutResolution == "exact" {
+					codepolicyAttributes["request_timeout_ns"] = operation.RequestTimeoutNanos
+				}
 				if operation.RequestMethod != "" {
 					codepolicyAttributes["request_method"] = operation.RequestMethod
 				}
