@@ -14,3 +14,7 @@ coverage remains partial for those cases.
 are proven to use different transactions or when a linked transactional write
 is paired with a known non-transactional handle. It reports UNKNOWN when the
 relationship between multiple writes cannot be established.
+
+`DB-06` requires every recognized database operation to belong to a function
+classified with `role: repository`. A known operation in another classified
+role fails; missing role or unresolved operations produce UNKNOWN.
