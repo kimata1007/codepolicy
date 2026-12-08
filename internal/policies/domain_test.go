@@ -647,6 +647,57 @@ func TestDOM07FromGoSource(t *testing.T) {
 	}
 }
 
+func TestDOM07FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed locally")
+	}
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
+	policies, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatalf("LoadDirectory() error = %v", err)
+	}
+	var policy manifest.Policy
+	for _, candidate := range policies {
+		if candidate.Manifest.ID == "DOM-07" {
+			policy = candidate
+		}
+	}
+	if policy.Manifest.ID == "" {
+		t.Fatal("DOM-07 policy is missing")
+	}
+	if _, err := rego.New(rego.Query(policy.Manifest.Query), rego.Module(policy.Path, policy.Module), rego.Capabilities(ast.CapabilitiesForThisVersion())).PrepareForEval(context.Background()); err != nil {
+		t.Fatalf("compile DOM-07: %v", err)
+	}
+	tests := []struct{ name, source, approvalMethods, want string }{
+		{name: "successful boolean approval dominates refund", source: `export class Refund { private refunded=false; private isApproved():boolean { return true; } refundPayment():boolean { if (!this.isApproved()) return false; this.refunded=true; return true; } }`, approvalMethods: "isApproved", want: evaluator.StatusPass},
+		{name: "refund without approval fails", source: `export class Refund { private refunded=false; refundPayment():boolean { this.refunded=true; return true; } }`, approvalMethods: "isApproved", want: evaluator.StatusFail},
+		{name: "approval call without a guard is unknown", source: `export class Refund { private refunded=false; private isApproved():boolean { return true; } refundPayment():boolean { this.isApproved(); this.refunded=true; return true; } }`, approvalMethods: "isApproved", want: evaluator.StatusUnknown},
+		{name: "missing approval configuration is unknown", source: `export class Refund { private refunded=false; refundPayment():boolean { this.refunded=true; return true; } }`, want: evaluator.StatusUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/refund.ts", test.source+"\n")
+			values := map[string]string{"refund_operation": "true"}
+			if test.approvalMethods != "" {
+				values["refund_approval_methods"] = test.approvalMethods
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "method", "name": "refundPayment", "path": "src/refund.ts"}, "values": values}}
+			system := analyzeSecuritySource(t, root, declarations)
+			result := evaluator.EvaluateWithLimits(context.Background(), policy, system, evaluator.DefaultLimits())
+			if result.Status != test.want {
+				t.Fatalf("DOM-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			assertSecurityResultEvidence(t, result)
+		})
+	}
+}
+
 func TestDOM08FromGoSource(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "domain")
