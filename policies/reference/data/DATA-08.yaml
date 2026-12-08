@@ -1,0 +1,8 @@
+id: DATA-08
+title: Prohibit sending personal data to analytics services
+query: data.codepolicy.data.data08.result
+model_version: "0.1"
+requires:
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete
