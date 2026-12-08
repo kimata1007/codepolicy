@@ -1,0 +1,8 @@
+id: DOM-02
+title: Restrict domain state changes to designated methods
+query: data.codepolicy.domain.dom02.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
