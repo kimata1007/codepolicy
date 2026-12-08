@@ -1410,3 +1410,43 @@ func coverageStatusFor(items []model.Coverage, feature string) string {
 	}
 	return "missing"
 }
+
+func TestBuildLinksDatabaseWriteToTransactionHandle(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.27.4\n")
+	write(t, root, "main.go", "package app\nimport (\"context\"; \"database/sql\")\nfunc Run(db *sql.DB, ctx context.Context) error { tx, err := db.BeginTx(ctx, nil); if err != nil { return err }; defer tx.Rollback(); if _, err := tx.ExecContext(ctx, \"UPDATE accounts SET balance = balance - 1\"); err != nil { return err }; return tx.Commit() }\n")
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writeFact, beginFact *model.Fact
+	for index := range got.Facts {
+		fact := &got.Facts[index]
+		if fact.Kind == "database.write" {
+			writeFact = fact
+		}
+		if fact.Kind == "transaction.begin" {
+			beginFact = fact
+		}
+	}
+	if writeFact == nil || beginFact == nil {
+		t.Fatalf("missing database or transaction facts: %#v", got.Facts)
+	}
+	if writeFact.Attributes["codepolicy"]["transaction_handle_resolution"] != "exact" {
+		t.Fatalf("database write transaction handle resolution = %#v", writeFact.Attributes["codepolicy"])
+	}
+	if writeFact.Attributes["codepolicy"]["ssa_receiver_type"] != "*database/sql.Tx" {
+		t.Fatalf("database write receiver type = %#v, want *database/sql.Tx", writeFact.Attributes["codepolicy"])
+	}
+	if !contains(writeFact.Related, beginFact.Subject) {
+		t.Fatalf("database write is not linked to its transaction begin: write=%#v begin=%#v", writeFact, beginFact)
+	}
+}
