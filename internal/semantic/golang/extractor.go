@@ -65,7 +65,10 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		packagePath, symbol := splitTarget(target)
 		aeadSeal := isAEADSealCall(call, packagePath, symbol)
 		kind := classify(packagePath, symbol)
-		if call.Resolution != "external" && !(call.Resolution == "exact" && kind != "") && !aeadSeal {
+		if isPotentialProcessTermination(call, symbol) {
+			kind = "reliability.panic"
+		}
+		if call.Resolution != "external" && !(call.Resolution == "exact" && kind != "") && !(call.Resolution == "possible" && kind == "reliability.panic") && !aeadSeal {
 			continue
 		}
 		if aeadSeal {
@@ -86,6 +89,9 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		var kinds []string
 		if kind != "" {
 			kinds = append(kinds, kind)
+		}
+		if kind != "reliability.panic" && isPanicCall(packagePath, symbol) {
+			kinds = append(kinds, "reliability.panic")
 		}
 		if acquiresResource(packagePath, symbol) {
 			kinds = append(kinds, "resource.acquire")
@@ -128,6 +134,10 @@ func Extract(calls []goanalyzer.Call) []Operation {
 		return left.Kind < right.Kind
 	})
 	return operations
+}
+
+func isPotentialProcessTermination(call goanalyzer.Call, symbol string) bool {
+	return call.Kind == "interface" && (symbol == "Exit" || symbol == "Abort") && strings.Contains(strings.ToLower(call.Interface), "process")
 }
 
 func databaseTable(query string) (string, string) {
@@ -250,6 +260,10 @@ func isAEADSealCall(call goanalyzer.Call, packagePath, symbol string) bool {
 
 func classify(packagePath, symbol string) string {
 	switch packagePath {
+	case "builtin":
+		if symbol == "panic" {
+			return "reliability.panic"
+		}
 	case "github.com/avast/retry-go", "github.com/avast/retry-go/v4", "github.com/avast/retry-go/v5":
 		if symbol == "Do" || symbol == "DoWithData" {
 			return "retry.boundary"
@@ -345,6 +359,8 @@ func classify(packagePath, symbol string) string {
 		}
 	case "os":
 		switch symbol {
+		case "Exit":
+			return "reliability.panic"
 		case "Open", "ReadFile":
 			return "file.read"
 		case "Create", "WriteFile":
@@ -376,4 +392,14 @@ func classify(packagePath, symbol string) string {
 		}
 	}
 	return ""
+}
+
+func isPanicCall(packagePath, symbol string) bool {
+	if packagePath == "log" {
+		switch symbol {
+		case "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln":
+			return true
+		}
+	}
+	return false
 }

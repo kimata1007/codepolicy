@@ -334,6 +334,14 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
 		attributes["caller_function"] = caller
+		if operation.Kind == "reliability.panic" {
+			file := strings.ToLower(strings.ReplaceAll(operation.File, "\\", "/"))
+			scope := "production"
+			if strings.Contains(file, "/__tests__/") || strings.HasPrefix(file, "__tests__/") || strings.Contains(file, "/tests/") || strings.HasPrefix(file, "tests/") || strings.Contains(file, "/test/") || strings.HasPrefix(file, "test/") || strings.HasSuffix(file, ".test.ts") || strings.HasSuffix(file, ".test.tsx") || strings.HasSuffix(file, ".spec.ts") || strings.HasSuffix(file, ".spec.tsx") {
+				scope = "test"
+			}
+			attributes["source_scope"] = scope
+		}
 		if operation.Kind == "retry.boundary" {
 			attributes["retry_callback_resolution"] = operation.RetryCallbackResolution
 			attributes["retry_limit_resolution"] = operation.RetryLimitResolution

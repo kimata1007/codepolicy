@@ -306,6 +306,12 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.SemanticTarget = qualifiedObjectName(function)
 					}
 					if _, ok := object.(*types.Builtin); ok {
+						if builtin, ok := object.(*types.Builtin); ok && builtin.Name() == "panic" {
+							item.Target = "builtin.panic"
+							item.SemanticTarget = item.Target
+							item.Resolution = "external"
+							result.Calls = append(result.Calls, item)
+						}
 						return true
 					}
 					if object == nil {
