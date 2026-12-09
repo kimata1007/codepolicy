@@ -46,6 +46,7 @@ type Call struct {
 	RequestTimeoutResolution  string
 	DatabaseTimeoutNanos      int64
 	DatabaseTimeoutResolution string
+	CancellationResolution    string
 	RequestScheme             string
 	RequestSchemeResolution   string
 	RequestResolution         string
@@ -85,6 +86,7 @@ type httpRequestMetadata struct {
 	scheme                string
 	schemeResolution      string
 	timeout               requestTimeout
+	cancellation          string
 }
 
 type ssaFunctionFlow struct {
@@ -162,9 +164,20 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 				}
 				asyncKinds := make(map[*ast.CallExpr]string)
 				timedOutContexts := make(map[types.Object]requestTimeout)
+				cancellationContexts := make(map[types.Object]string)
 				contextCancelFunctions := make(map[types.Object]bool)
 				requestTimeouts := make(map[types.Object]requestTimeout)
 				requestMetadata := make(map[types.Object]httpRequestMetadata)
+				for _, parameter := range function.Type.Params.List {
+					if !isContextType(pkg.typeInfo.TypeOf(parameter.Type)) {
+						continue
+					}
+					for _, name := range parameter.Names {
+						if object := objectForIdentifier(pkg.typeInfo, name); object != nil {
+							cancellationContexts[object] = "exact"
+						}
+					}
+				}
 				ast.Inspect(function.Body, func(node ast.Node) bool {
 					switch statement := node.(type) {
 					case *ast.AssignStmt:
@@ -191,13 +204,22 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 									}
 								}
 							}
+							if packagePath == "context" && isContextDerivation(symbol) && len(call.Args) > 0 {
+								cancellationContexts[left] = cancellationForExpression(pkg.typeInfo, call.Args[0], cancellationContexts)
+							}
 							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequestWithContext" && len(call.Args) > 0 {
 								requestTimeouts[left] = contextTimeoutForExpression(pkg.typeInfo, call.Args[0], timedOutContexts)
 								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+								request := requestMetadata[left]
+								request.cancellation = cancellationForExpression(pkg.typeInfo, call.Args[0], cancellationContexts)
+								requestMetadata[left] = request
 							}
 							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequest" {
 								requestTimeouts[left] = requestTimeout{resolution: "unknown"}
 								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+								request := requestMetadata[left]
+								request.cancellation = "absent"
+								requestMetadata[left] = request
 							}
 						}
 					case *ast.ValueSpec:
@@ -222,13 +244,22 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 									}
 								}
 							}
+							if packagePath == "context" && isContextDerivation(symbol) && len(call.Args) > 0 {
+								cancellationContexts[left] = cancellationForExpression(pkg.typeInfo, call.Args[0], cancellationContexts)
+							}
 							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequestWithContext" && len(call.Args) > 0 {
 								requestTimeouts[left] = contextTimeoutForExpression(pkg.typeInfo, call.Args[0], timedOutContexts)
 								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+								request := requestMetadata[left]
+								request.cancellation = cancellationForExpression(pkg.typeInfo, call.Args[0], cancellationContexts)
+								requestMetadata[left] = request
 							}
 							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequest" {
 								requestTimeouts[left] = requestTimeout{resolution: "unknown"}
 								requestMetadata[left] = newHTTPRequestMetadata(pkg.typeInfo, call, target, requestTimeouts[left])
+								request := requestMetadata[left]
+								request.cancellation = "absent"
+								requestMetadata[left] = request
 							}
 						}
 					}
@@ -305,6 +336,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 									item.RequestSchemeResolution = request.schemeResolution
 									item.RequestTimeoutNanos = request.timeout.durationNanos
 									item.RequestTimeoutResolution = request.timeout.resolution
+									item.CancellationResolution = request.cancellation
 								}
 							}
 						}
@@ -316,6 +348,9 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if timeout := resolveDatabaseTimeout(pkg.typeInfo, call, item.Target, timedOutContexts); timeout.resolution != "" {
 						item.DatabaseTimeoutNanos = timeout.durationNanos
 						item.DatabaseTimeoutResolution = timeout.resolution
+					}
+					if cancellation := resolveCancellation(pkg.typeInfo, call, item.Target, cancellationContexts, requestMetadata); cancellation != "" {
+						item.CancellationResolution = cancellation
 					}
 					if item.Target != "" {
 						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
@@ -800,6 +835,103 @@ func contextTimeoutForExpression(info *types.Info, expression ast.Expr, timeouts
 		}
 	}
 	return requestTimeout{resolution: "unknown"}
+}
+
+func isContextType(value types.Type) bool {
+	if value == nil {
+		return false
+	}
+	named, ok := types.Unalias(value).(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "context" && named.Obj().Name() == "Context"
+}
+
+func isContextDerivation(symbol string) bool {
+	switch symbol {
+	case "WithCancel", "WithCancelCause", "WithDeadline", "WithDeadlineCause", "WithTimeout", "WithTimeoutCause":
+		return true
+	default:
+		return false
+	}
+}
+
+func cancellationForExpression(info *types.Info, expression ast.Expr, contexts map[types.Object]string) string {
+	if object := objectForIdentifier(info, expression); object != nil {
+		if resolution := contexts[object]; resolution != "" {
+			return resolution
+		}
+	}
+	if call, ok := expression.(*ast.CallExpr); ok {
+		packagePath, symbol := splitQualifiedTarget(calledFunctionName(info, call.Fun))
+		if packagePath == "context" {
+			if symbol == "Background" || symbol == "TODO" {
+				return "absent"
+			}
+			if isContextDerivation(symbol) && len(call.Args) > 0 {
+				return cancellationForExpression(info, call.Args[0], contexts)
+			}
+		}
+	}
+	return "unknown"
+}
+
+func resolveCancellation(info *types.Info, call *ast.CallExpr, target string, contexts map[types.Object]string, requests map[types.Object]httpRequestMetadata) string {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if strings.HasPrefix(packagePath, "net/http") {
+		switch symbol {
+		case "NewRequestWithContext":
+			if len(call.Args) > 0 {
+				return cancellationForExpression(info, call.Args[0], contexts)
+			}
+			return "unknown"
+		case "NewRequest", "Get", "Head", "Post", "PostForm":
+			return "absent"
+		case "Do":
+			if len(call.Args) > 0 {
+				if object := objectForIdentifier(info, call.Args[0]); object != nil {
+					if request, ok := requests[object]; ok {
+						return request.cancellation
+					}
+				}
+			}
+			return "unknown"
+		}
+	}
+	if strings.HasPrefix(packagePath, "database/sql") || strings.HasPrefix(packagePath, "github.com/jmoiron/sqlx") {
+		if isDatabaseContextMethod(symbol) {
+			if len(call.Args) > 0 {
+				return cancellationForExpression(info, call.Args[0], contexts)
+			}
+			return "unknown"
+		}
+		if isDatabaseOperation(symbol) {
+			return "absent"
+		}
+	}
+	if packagePath == "os/exec" {
+		if symbol == "CommandContext" {
+			if len(call.Args) > 0 {
+				return cancellationForExpression(info, call.Args[0], contexts)
+			}
+			return "unknown"
+		}
+		if symbol == "Command" {
+			return "absent"
+		}
+	}
+	return ""
+}
+
+func isDatabaseContextMethod(symbol string) bool {
+	switch symbol {
+	case "QueryContext", "QueryRowContext", "ExecContext", "GetContext", "SelectContext", "NamedExecContext":
+		return true
+	default:
+		return false
+	}
+}
+
+func isDatabaseOperation(symbol string) bool {
+	return strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || strings.HasPrefix(symbol, "Exec") || symbol == "Get" || symbol == "Select" || symbol == "NamedExec"
 }
 
 func newHTTPRequestMetadata(info *types.Info, call *ast.CallExpr, target string, timeout requestTimeout) httpRequestMetadata {
@@ -1459,6 +1591,9 @@ func mergeCalls(existing, added []Call) []Call {
 }
 
 func mergeSSAAttributes(existing *Call, added Call) {
+	if existing.CancellationResolution == "" || existing.CancellationResolution == "unknown" && added.CancellationResolution != "" && added.CancellationResolution != "unknown" {
+		existing.CancellationResolution = added.CancellationResolution
+	}
 	if existing.RequestTimeoutResolution != "exact" && added.RequestTimeoutResolution == "exact" {
 		existing.RequestTimeoutNanos = added.RequestTimeoutNanos
 		existing.RequestTimeoutResolution = added.RequestTimeoutResolution

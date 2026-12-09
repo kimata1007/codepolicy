@@ -1248,21 +1248,22 @@
     },
     {
       "id": "REL-03",
-      "status": "not_started",
+      "status": "verified",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i29-rel03-cancellation"
     },
     {
       "id": "REL-04",

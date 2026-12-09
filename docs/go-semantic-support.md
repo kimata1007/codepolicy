@@ -144,3 +144,13 @@ durations are recorded as signed nanoseconds. Dynamic or out-of-range duration
 values are marked unknown and increase the unresolved count in `reliability`
 coverage. This records the timeout scope; it does not prove that returned
 cancellation functions are called or that the context reaches downstream work.
+
+REL-03 separately tracks cancellation propagation for inbound `context.Context`
+parameters and contexts derived by `context.WithCancel`, `WithCancelCause`,
+`WithDeadline`, `WithDeadlineCause`, `WithTimeout`, or `WithTimeoutCause`.
+Supported destinations are `http.NewRequestWithContext` through
+`http.Client.Do`, context-aware `database/sql` and sqlx methods, and
+`exec.CommandContext`. Contextless methods fail; `context.Background` and
+`context.TODO` do not count as propagated cancellation. Helper-returned contexts
+and unresolved aliases are UNKNOWN. This analysis does not verify that a
+returned `CancelFunc` is eventually called.

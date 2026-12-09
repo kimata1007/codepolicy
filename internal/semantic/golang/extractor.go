@@ -29,6 +29,7 @@ type Operation struct {
 	RequestTimeoutResolution  string
 	DatabaseTimeoutNanos      int64
 	DatabaseTimeoutResolution string
+	CancellationResolution    string
 	RequestScheme             string
 	RequestSchemeResolution   string
 	RequestResolution         string
@@ -96,7 +97,8 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				RequestSchemeResolution: call.RequestSchemeResolution, RequestResolution: call.RequestResolution,
 				RequestTimeoutNanos: call.RequestTimeoutNanos, RequestTimeoutResolution: call.RequestTimeoutResolution,
 				DatabaseTimeoutNanos: call.DatabaseTimeoutNanos, DatabaseTimeoutResolution: call.DatabaseTimeoutResolution,
-				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
+				CancellationResolution: call.CancellationResolution,
+				DurationNanos:          call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
 				LockMode:      lockMode(packagePath, symbol),
 				DatabaseTable: table, DatabaseTableResolution: tableResolution,

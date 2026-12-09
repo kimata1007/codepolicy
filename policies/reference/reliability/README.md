@@ -21,3 +21,13 @@ methods without context fail, while caller-supplied or dynamic contexts remain
 UNKNOWN. The TypeScript analyzer recognizes numeric `query_timeout`,
 `statement_timeout`, or `timeout` options on supported database query calls.
 Unsupported clients and dynamic option objects remain UNKNOWN.
+
+`REL-03` requires a cancellation source on modeled outbound requests, database
+operations, and process executions. Go recognizes incoming `context.Context`
+parameters, supported context derivations, `net/http` request construction and
+execution, context-aware `database/sql`/sqlx methods, and `exec.CommandContext`.
+TypeScript recognizes a typed `AbortSignal` or `AbortSignal.timeout(...)` on
+supported HTTP request options and database query options. Contextless calls
+fail; unresolved sources and dynamic options are UNKNOWN. This is a bounded
+source-to-call analysis: context values returned by arbitrary helpers and
+cross-function aliases remain UNKNOWN.
