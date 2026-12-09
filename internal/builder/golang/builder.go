@@ -266,6 +266,17 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 				codepolicyAttributes["retry_callback_function"] = callback
 			}
 		}
+		if operation.Kind == "reliability.circuit_breaker" {
+			codepolicyAttributes["circuit_breaker_callback_resolution"] = operation.CircuitBreakerCallbackResolution
+			callback := symbolIDs[operation.CircuitBreakerCallback]
+			if callback == "" && operation.CircuitBreakerCallback != "" {
+				callback = addNode("function", operation.CircuitBreakerCallback, nil, map[string]map[string]any{"go": {"synthetic": true}})
+				symbolIDs[operation.CircuitBreakerCallback] = callback
+			}
+			if callback != "" {
+				codepolicyAttributes["circuit_breaker_callback_function"] = callback
+			}
+		}
 		if operation.SSAOperationID != "" {
 			codepolicyAttributes["ssa_operation_id"] = operation.SSAOperationID
 		}

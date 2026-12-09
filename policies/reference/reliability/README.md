@@ -42,3 +42,12 @@ infer which hosts or operations require retry: repository owners select those
 request operation nodes through project classifications. This slice verifies
 the static retry boundary, not retry counts, backoff configuration, or runtime
 success behavior.
+
+`REL-05` requires a circuit breaker for HTTP requests explicitly classified
+with `circuit_breaker_required: "true"`. Go recognizes direct request calls
+inside `github.com/sony/gobreaker` `CircuitBreaker.Execute` callbacks. TypeScript
+recognizes direct request calls inside a Cockatiel `CircuitBreakerPolicy.execute`
+callback. A request outside a supported breaker callback fails; unresolved
+callbacks or requests produce UNKNOWN. Project owners select protected request
+operations. The policy does not check breaker thresholds, state transitions, or
+runtime behavior.

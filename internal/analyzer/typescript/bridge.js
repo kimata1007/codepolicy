@@ -396,6 +396,24 @@ function main() {
           retry_callback_resolution: retry_callback ? "exact" : "unknown"
         };
       }
+      if (module === "cockatiel" && name === "execute" && ts.isPropertyAccessExpression(node.expression) && node.arguments && node.arguments.length) {
+        const receiverType = checker.getTypeAtLocation(node.expression.expression);
+        const receiverSymbol = receiverType.aliasSymbol || receiverType.getSymbol();
+        if (receiverSymbol && /circuit.?breaker/i.test(receiverSymbol.getName())) {
+          const callback = node.arguments[0];
+          let circuit_breaker_callback = "";
+          if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) {
+            circuit_breaker_callback = functionIDsByNode.get(callback) || "";
+          } else if (ts.isIdentifier(callback)) {
+            const callbackSymbol = unwrapSymbol(checker.getSymbolAtLocation(callback));
+            circuit_breaker_callback = callbackSymbol ? functionIDsBySymbol.get(callbackSymbol) || "" : "";
+          }
+          return {
+            kind: "reliability.circuit_breaker", module, symbol: name, circuit_breaker_callback,
+            circuit_breaker_callback_resolution: circuit_breaker_callback ? "exact" : "unknown"
+          };
+        }
+      }
       if (module === "async-mutex" && name === "runExclusive") {
         const callback = (node.arguments || []).find((argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument));
         const lock_callback = callback ? functionIDsByNode.get(callback) || "" : "";
@@ -573,7 +591,14 @@ function main() {
           request_schema: requestSchema.schema, request_schema_resolution: requestSchema.resolution
         };
       }
-      if (!module && ts.isIdentifier(node.expression) && node.expression.text === "fetch") return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };
+      if (ts.isIdentifier(node.expression) && node.expression.text === "fetch") {
+        const directSymbol = checker.getSymbolAtLocation(node.expression);
+        const importedFetch = directSymbol && (directSymbol.flags & ts.SymbolFlags.Alias) !== 0;
+        const declarations = symbol ? (symbol.declarations || []) : [];
+        const globalFetch = !importedFetch && declarations.every((declaration) =>
+          !insideRoot(declaration.getSourceFile().fileName) || declarationFile.test(declaration.getSourceFile().fileName));
+        if (globalFetch) return { kind: "network.request", module: "global", symbol: "fetch", ...requestMetadata() };
+      }
       if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "console") {
         const consoleSymbol = checker.getSymbolAtLocation(node.expression.expression);
         const isLocalShadow = consoleSymbol && (consoleSymbol.declarations || []).some((declaration) => insideRoot(declaration.getSourceFile().fileName));

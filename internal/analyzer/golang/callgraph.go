@@ -30,48 +30,50 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller                    string
-	Target                    string
-	Interface                 string
-	Kind                      string
-	Resolution                string
-	File                      string
-	Line                      int
-	Column                    int
-	Destination               string
-	DestinationResolution     string
-	RequestMethod             string
-	RequestPath               string
-	RequestTimeoutNanos       int64
-	RequestTimeoutResolution  string
-	DatabaseTimeoutNanos      int64
-	DatabaseTimeoutResolution string
-	CancellationResolution    string
-	RetryCallback             string
-	RetryCallbackResolution   string
-	RequestScheme             string
-	RequestSchemeResolution   string
-	RequestResolution         string
-	RouteMethod               string
-	RoutePath                 string
-	RouteHandler              string
-	RouteResolution           string
-	RouteHandlerResolution    string
-	DurationNanos             int64
-	DurationResolution        string
-	ResponseStatus            int64
-	ResponseResolution        string
-	ResponseBodyResolution    string
-	RequestSchema             map[string]any
-	RequestSchemaResolution   string
-	ResponseSchema            map[string]any
-	ResponseSchemaResolution  string
-	SSAOperationID            string
-	SSAReceiverValueID        string
-	SSAReceiverType           string
-	SemanticTarget            string
-	StringArgument            string
-	DatabaseQueryValueID      string
+	Caller                           string
+	Target                           string
+	Interface                        string
+	Kind                             string
+	Resolution                       string
+	File                             string
+	Line                             int
+	Column                           int
+	Destination                      string
+	DestinationResolution            string
+	RequestMethod                    string
+	RequestPath                      string
+	RequestTimeoutNanos              int64
+	RequestTimeoutResolution         string
+	DatabaseTimeoutNanos             int64
+	DatabaseTimeoutResolution        string
+	CancellationResolution           string
+	RetryCallback                    string
+	RetryCallbackResolution          string
+	CircuitBreakerCallback           string
+	CircuitBreakerCallbackResolution string
+	RequestScheme                    string
+	RequestSchemeResolution          string
+	RequestResolution                string
+	RouteMethod                      string
+	RoutePath                        string
+	RouteHandler                     string
+	RouteResolution                  string
+	RouteHandlerResolution           string
+	DurationNanos                    int64
+	DurationResolution               string
+	ResponseStatus                   int64
+	ResponseResolution               string
+	ResponseBodyResolution           string
+	RequestSchema                    map[string]any
+	RequestSchemaResolution          string
+	ResponseSchema                   map[string]any
+	ResponseSchemaResolution         string
+	SSAOperationID                   string
+	SSAReceiverValueID               string
+	SSAReceiverType                  string
+	SemanticTarget                   string
+	StringArgument                   string
+	DatabaseQueryValueID             string
 }
 
 type requestTimeout struct {
@@ -348,6 +350,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						retryTarget = item.SemanticTarget
 					}
 					item.RetryCallback, item.RetryCallbackResolution = resolveRetryCallback(pkg.typeInfo, call, retryTarget, functionIDs, pkg)
+					item.CircuitBreakerCallback, item.CircuitBreakerCallbackResolution = resolveCircuitBreakerCallback(pkg.typeInfo, call, retryTarget, functionIDs, pkg)
 					if timeout := resolveHTTPTimeout(pkg.typeInfo, call, item.Target, timedOutContexts, requestTimeouts); timeout.resolution != "" {
 						item.RequestTimeoutNanos = timeout.durationNanos
 						item.RequestTimeoutResolution = timeout.resolution
@@ -428,7 +431,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 func resolveRetryCallback(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string) {
 	packagePath, symbol := splitQualifiedTarget(target)
 	callbackIndex := 0
-	known := strings.HasPrefix(packagePath, "github.com/avast/retry-go") && (symbol == "Do" || symbol == "DoWithData")
+	known := (packagePath == "github.com/avast/retry-go" || strings.HasPrefix(packagePath, "github.com/avast/retry-go/")) && (symbol == "Do" || symbol == "DoWithData")
 	switch packagePath {
 	case "github.com/cenkalti/backoff", "github.com/cenkalti/backoff/v4":
 		known = symbol == "Retry" || symbol == "RetryNotify"
@@ -443,6 +446,39 @@ func resolveRetryCallback(info *types.Info, call *ast.CallExpr, target string, f
 		return "", "unknown"
 	}
 	handler := call.Args[callbackIndex]
+	for {
+		parenthesized, ok := handler.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		handler = parenthesized.X
+	}
+	if literal, ok := handler.(*ast.FuncLit); ok {
+		position := pkg.fileSet.Position(literal.Pos())
+		if position.IsValid() {
+			return fmt.Sprintf("%s#literal:%d:%d", relativePathFromPackage(pkg, position.Filename), position.Line, position.Column), "exact"
+		}
+	}
+	if identifier, ok := handler.(*ast.Ident); ok {
+		if function, ok := info.Uses[identifier].(*types.Func); ok {
+			if id := functionIDs[function]; id != "" {
+				return id, "exact"
+			}
+			return qualifiedObjectName(function), "exact"
+		}
+	}
+	return "", "unknown"
+}
+
+func resolveCircuitBreakerCallback(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if (packagePath != "github.com/sony/gobreaker" && !strings.HasPrefix(packagePath, "github.com/sony/gobreaker/")) || symbol != "Execute" {
+		return "", ""
+	}
+	if len(call.Args) == 0 {
+		return "", "unknown"
+	}
+	handler := call.Args[0]
 	for {
 		parenthesized, ok := handler.(*ast.ParenExpr)
 		if !ok {
