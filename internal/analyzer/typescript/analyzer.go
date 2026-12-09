@@ -198,6 +198,10 @@ type SemanticOperation struct {
 	ResponseStatusResolution         string         `json:"response_status_resolution"`
 	ResourcePath                     string         `json:"resource_path"`
 	ResourceResolution               string         `json:"resource_resolution"`
+	ResourceHandle                   string         `json:"resource_handle,omitempty"`
+	ResourceHandleResolution         string         `json:"resource_handle_resolution,omitempty"`
+	ResourceReleaseObserved          bool           `json:"resource_release_observed,omitempty"`
+	ResourceReleaseGuarantee         string         `json:"resource_release_guarantee,omitempty"`
 	DurationNanos                    int64          `json:"duration_ns"`
 	DurationResolution               string         `json:"duration_resolution"`
 	Enabled                          bool           `json:"enabled"`

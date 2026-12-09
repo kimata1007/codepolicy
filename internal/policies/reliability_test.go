@@ -838,6 +838,67 @@ func TestREL08FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL09FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-09")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"direct close covers every exit", `package app
+import "os"
+func OpenFile(path string) { file, _ := os.Open(path); _ = file.Close() }`, evaluator.StatusPass},
+		{"conditional close misses an exit path", `package app
+import "os"
+func run(path string, closeFile bool) error { file, err := os.Open(path); if err != nil { return err }; if closeFile { _ = file.Close() }; return nil }`, evaluator.StatusFail},
+		{"returned handle has unresolved ownership", `package app
+import "os"
+func open(path string) (*os.File, error) { return os.Open(path) }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "main.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-09 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-09 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL09FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-09")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"direct stream close covers every exit", `import { createReadStream } from 'node:fs'; export function run(path: string) { const stream = createReadStream(path); stream.close(); }`, evaluator.StatusPass},
+		{"conditional close misses an exit path", `import { createReadStream } from 'node:fs'; export function run(path: string, closeStream: boolean) { const stream = createReadStream(path); if (closeStream) stream.close(); }`, evaluator.StatusFail},
+		{"dynamic resource handle is unknown", `import { createReadStream } from 'node:fs'; export function run(path: string) { const stream: any = createReadStream(path); stream.close(); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/fs.d.ts", `declare module 'node:fs' { export interface ReadStream { close(): void; destroy(): void; } export function createReadStream(path: string): ReadStream; }`)
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-09 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-09 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
