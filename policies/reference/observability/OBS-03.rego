@@ -112,13 +112,15 @@ ts_handled_errors := [call |
 	object.get(object.get(call.attributes, "typescript", {}), "error_handling_resolution", "") == "handled"
 ]
 
-ts_unresolved_error_path := [finding |
+ts_unresolved_error_path := array.concat(ts_unresolved_error_without_handled_call, ts_unresolved_error_handler)
+
+ts_unresolved_error_without_handled_call := [finding |
 	some fn in ts_functions
 	not ts_has_handled_error(fn.id)
 	finding := {"message": "no supported handled error path was identified", "subject": fn.id, "related": [], "reason": "this TypeScript slice recognizes promise catch callbacks; unhandled, try/catch, and unsupported async paths remain UNKNOWN", "evidence": fn.evidence_ids}
 ]
 
-ts_unresolved_error_path := [finding |
+ts_unresolved_error_handler := [finding |
 	some call in ts_handled_errors
 	object.get(object.get(call.attributes, "typescript", {}), "error_handler_function", "") == ""
 	fn := input.nodes[call.from]
