@@ -71,3 +71,9 @@ returned or thrown errors pass as propagated. Empty `catch` handlers fail,
 while non-empty handlers are treated as handled. Error values assigned to
 variables or used through unsupported expressions remain UNKNOWN when their
 handling cannot be resolved.
+
+`REL-08` rejects production Go `panic`, `os.Exit`, and `log.Fatal`/`log.Panic`
+calls, plus TypeScript `process.exit`/`process.abort` when the receiver resolves
+to Node.js `process`. Calls in recognized test files are excluded. A dynamic
+TypeScript receiver or a possible Go process-termination interface call is
+UNKNOWN because its behavior cannot be confirmed statically.

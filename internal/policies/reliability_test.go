@@ -768,6 +768,76 @@ func TestREL07FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL08FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-08")
+	for _, test := range []struct {
+		name, production, testSource, want string
+	}{
+		{"production code has no panic-like operation", `package app
+func run() {}`, "", evaluator.StatusPass},
+		{"production panic is rejected", `package app
+func run() { panic("failed") }`, "", evaluator.StatusFail},
+		{"production process exit is rejected", `package app
+import "os"
+func run() { os.Exit(1) }`, "", evaluator.StatusFail},
+		{"process terminator interface is unresolved", `package app
+type ProcessTerminator interface { Exit(int) }
+func run(process ProcessTerminator) { process.Exit(1) }`, "", evaluator.StatusUnknown},
+		{"test-only panic is ignored", `package app
+func run() {}`, `package app
+func TestRun() { panic("expected") }`, evaluator.StatusPass},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/app/app.go", test.production)
+			if test.testSource != "" {
+				writeReferenceSource(t, root, "internal/app/app_test.go", test.testSource)
+			}
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-08 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-08 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL08FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-08")
+	for _, test := range []struct {
+		name, path, source, want string
+	}{
+		{"production code has no panic-like operation", "src/client.ts", `export function run() { return 1; }`, evaluator.StatusPass},
+		{"production process exit is rejected", "src/client.ts", `import process from 'node:process'; export function run() { process.exit(1); }`, evaluator.StatusFail},
+		{"production process abort is rejected", "src/client.ts", `import process from 'node:process'; export function run() { process.abort(); }`, evaluator.StatusFail},
+		{"dynamic process receiver is unknown", "src/client.ts", `declare const process: any; export function run() { process.exit(1); }`, evaluator.StatusUnknown},
+		{"test-only process exit is ignored", "src/__tests__/client.test.ts", `import process from 'node:process'; export function run() { process.exit(1); }`, evaluator.StatusPass},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/process.d.ts", `declare module 'node:process' { const process: { exit(code?: number): never; abort(): never }; export default process; }`)
+			writeReferenceSource(t, root, test.path, test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-08 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-08 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

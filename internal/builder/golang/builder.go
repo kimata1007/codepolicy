@@ -267,6 +267,13 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
 		codepolicyAttributes["caller_function"] = caller
+		if operation.Kind == "reliability.panic" {
+			scope := "production"
+			if strings.HasSuffix(operation.File, "_test.go") {
+				scope = "test"
+			}
+			codepolicyAttributes["source_scope"] = scope
+		}
 		if operation.CancellationResolution != "" {
 			codepolicyAttributes["cancellation_resolution"] = operation.CancellationResolution
 		}
@@ -375,7 +382,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			related = append(related, target)
 			addEdge("references", operationNode, target, "extracted", "exact", "operation-target:"+operation.Kind+":"+source, []string{evidenceID}, nil)
 		}
-		addRelatedFact(operation.Kind, operationNode, "extracted", "exact", source, related, []string{evidenceID}, map[string]map[string]any{
+		certainty := "exact"
+		if operation.Kind == "reliability.panic" {
+			if operation.Resolution == "possible" {
+				certainty = "possible"
+			} else if operation.Resolution != "external" && operation.Resolution != "exact" {
+				certainty = "unknown"
+			}
+		}
+		addRelatedFact(operation.Kind, operationNode, "extracted", certainty, source, related, []string{evidenceID}, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,
 		})
 		if operation.Kind == "network.request" {

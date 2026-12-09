@@ -348,7 +348,7 @@ function main() {
       return { schema, resolution: schema ? "exact" : "unsupported" };
     };
     const semanticKind = (node, symbol) => {
-      const name = symbol ? symbol.getName() : (ts.isIdentifier(node.expression) ? node.expression.text : "");
+      const name = symbol ? symbol.getName() : (ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : ts.isIdentifier(node.expression) ? node.expression.text : "");
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
           ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "AbortSignal" &&
           node.expression.name.text === "timeout") {
@@ -382,6 +382,15 @@ function main() {
         }
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
+      if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "process" && (name === "exit" || name === "abort")) {
+        let knownNodeProcess = module === "node:process" || module === "process" || module === "@types/node";
+        try {
+          const receiverType = checker.getTypeAtLocation(node.expression.expression);
+          const receiver = receiverType.aliasSymbol || receiverType.getSymbol();
+          knownNodeProcess ||= (receiver && (receiver.declarations || []).some((declaration) => /[/\\]node_modules[/\\]@types[/\\]node[/\\]/i.test(declaration.getSourceFile().fileName)));
+        } catch (_) {}
+        return { kind: "reliability.panic", module: module || "dynamic", symbol: name, resolution: knownNodeProcess ? "exact" : "unknown" };
+      }
       if ((module === "p-retry" || module === "async-retry") && node.arguments && node.arguments.length) {
         const callbackIndex = module === "async-retry" ? 1 : 0;
         const optionsIndex = module === "async-retry" ? 0 : 1;
@@ -1159,7 +1168,7 @@ function main() {
                 ...operation,
                 caller: fn.id,
                 target: target.target,
-                resolution: "exact",
+                resolution: operation.resolution || "exact",
                 control_flow_block: controlBlockForNode(node),
                 input_values: (node.arguments || []).flatMap(directValueIDsForExpression),
                 database_handle: databaseHandle,
