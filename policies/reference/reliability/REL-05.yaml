@@ -1,0 +1,8 @@
+id: REL-05
+title: Require circuit breakers for classified external HTTP requests
+query: data.codepolicy.reliability.rel05.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete

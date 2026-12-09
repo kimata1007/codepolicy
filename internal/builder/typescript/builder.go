@@ -322,6 +322,12 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				attributes["retry_callback_function"] = callback
 			}
 		}
+		if operation.Kind == "reliability.circuit_breaker" {
+			attributes["circuit_breaker_callback_resolution"] = operation.CircuitBreakerCallbackResolution
+			if callback := symbols[operation.CircuitBreakerCallback]; callback != "" {
+				attributes["circuit_breaker_callback_function"] = callback
+			}
+		}
 		if operation.CancellationResolution != "" {
 			attributes["cancellation_resolution"] = operation.CancellationResolution
 		}

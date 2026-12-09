@@ -66,6 +66,12 @@ The selector must identify exactly one request. REL-04 recognizes Go
 `retry-go`/`backoff` callbacks and TypeScript `p-retry`/`async-retry` callbacks;
 an unresolved callback produces UNKNOWN.
 
+For REL-05, use the same operation selector with the value
+`circuit_breaker_required: "true"` for each protected request. Go recognizes a
+direct request callback passed to `github.com/sony/gobreaker`'s `Execute`;
+TypeScript recognizes a direct request callback passed to a Cockatiel
+`CircuitBreakerPolicy.execute`. An unresolved callback produces UNKNOWN.
+
 For an HTTP request whose destination component is known by the repository
 owner, classify that request operation with `destination_component`. Classify
 the local route handler with the same `component` value. The classifier can

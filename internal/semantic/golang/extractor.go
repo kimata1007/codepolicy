@@ -11,40 +11,42 @@ import (
 // Operation describes a recognized side-effecting library call. Target retains
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
-	Kind                      string
-	CallKind                  string
-	Caller                    string
-	Target                    string
-	Resolution                string
-	File                      string
-	Line                      int
-	Column                    int
-	Package                   string
-	Symbol                    string
-	Destination               string
-	DestinationResolution     string
-	RequestMethod             string
-	RequestPath               string
-	RequestTimeoutNanos       int64
-	RequestTimeoutResolution  string
-	DatabaseTimeoutNanos      int64
-	DatabaseTimeoutResolution string
-	CancellationResolution    string
-	RetryCallback             string
-	RetryCallbackResolution   string
-	RequestScheme             string
-	RequestSchemeResolution   string
-	RequestResolution         string
-	DurationNanos             int64
-	DurationResolution        string
-	SSAOperationID            string
-	SSAReceiverValueID        string
-	SSAReceiverType           string
-	LockMode                  string
-	DatabaseTable             string
-	DatabaseTableResolution   string
-	DatabaseQueryValueID      string
-	DatabaseQueryResolution   string
+	Kind                             string
+	CallKind                         string
+	Caller                           string
+	Target                           string
+	Resolution                       string
+	File                             string
+	Line                             int
+	Column                           int
+	Package                          string
+	Symbol                           string
+	Destination                      string
+	DestinationResolution            string
+	RequestMethod                    string
+	RequestPath                      string
+	RequestTimeoutNanos              int64
+	RequestTimeoutResolution         string
+	DatabaseTimeoutNanos             int64
+	DatabaseTimeoutResolution        string
+	CancellationResolution           string
+	RetryCallback                    string
+	RetryCallbackResolution          string
+	CircuitBreakerCallback           string
+	CircuitBreakerCallbackResolution string
+	RequestScheme                    string
+	RequestSchemeResolution          string
+	RequestResolution                string
+	DurationNanos                    int64
+	DurationResolution               string
+	SSAOperationID                   string
+	SSAReceiverValueID               string
+	SSAReceiverType                  string
+	LockMode                         string
+	DatabaseTable                    string
+	DatabaseTableResolution          string
+	DatabaseQueryValueID             string
+	DatabaseQueryResolution          string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -101,6 +103,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				DatabaseTimeoutNanos: call.DatabaseTimeoutNanos, DatabaseTimeoutResolution: call.DatabaseTimeoutResolution,
 				CancellationResolution: call.CancellationResolution,
 				RetryCallback:          call.RetryCallback, RetryCallbackResolution: call.RetryCallbackResolution,
+				CircuitBreakerCallback: call.CircuitBreakerCallback, CircuitBreakerCallbackResolution: call.CircuitBreakerCallbackResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
 				LockMode:      lockMode(packagePath, symbol),
@@ -221,6 +224,11 @@ func splitTarget(target string) (string, string) {
 	if strings.HasPrefix(packagePath, "crypto/aes.(*") {
 		packagePath = "crypto/aes"
 	}
+	if strings.HasPrefix(packagePath, "github.com/sony/gobreaker") {
+		if receiver := strings.Index(packagePath, ".(*CircuitBreaker"); receiver >= 0 {
+			packagePath = packagePath[:receiver]
+		}
+	}
 	if packagePath == "crypto/cipher.AEAD" {
 		packagePath = "crypto/cipher"
 	}
@@ -251,6 +259,10 @@ func classify(packagePath, symbol string) string {
 	case "github.com/cenkalti/backoff/v5":
 		if symbol == "Retry" {
 			return "retry.boundary"
+		}
+	case "github.com/sony/gobreaker", "github.com/sony/gobreaker/v2":
+		if symbol == "Execute" {
+			return "reliability.circuit_breaker"
 		}
 	case "context":
 		if symbol == "CancelFunc" {

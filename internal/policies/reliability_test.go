@@ -425,6 +425,95 @@ func Fetch() error {
 	}
 }
 
+func TestREL05FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-05")
+	classification := []map[string]any{{
+		"selector": map[string]any{"kind": "operation", "name": "network.request", "path": "internal/client/client.go"},
+		"values":   map[string]string{"circuit_breaker_required": "true"},
+	}}
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"HTTP request runs in a gobreaker callback", `package client
+import (
+	"net/http"
+	gobreaker "github.com/sony/gobreaker"
+)
+func Fetch() error {
+	cb := &gobreaker.CircuitBreaker{}
+	_, err := cb.Execute(func() (interface{}, error) { _, err := http.Get("https://api.example.test"); return nil, err })
+	return err
+}`, evaluator.StatusPass},
+		{"classified HTTP request has no circuit breaker", `package client
+import "net/http"
+func Fetch() { _, _ = http.Get("https://api.example.test") }`, evaluator.StatusFail},
+		{"circuit breaker callback is supplied by caller", `package client
+import (
+	"net/http"
+	gobreaker "github.com/sony/gobreaker"
+)
+func Fetch(callback func() (interface{}, error), cb *gobreaker.CircuitBreaker) {
+	_, _ = http.Get("https://api.example.test")
+	_, _ = cb.Execute(callback)
+}`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n\nrequire github.com/sony/gobreaker v0.5.0\n\nreplace github.com/sony/gobreaker => ./stubs/gobreaker\n")
+			writeReferenceSource(t, root, "stubs/gobreaker/go.mod", "module github.com/sony/gobreaker\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "stubs/gobreaker/gobreaker.go", "package gobreaker\ntype CircuitBreaker struct{}\nfunc (*CircuitBreaker) Execute(req func() (interface{}, error)) (interface{}, error) { return nil, nil }\n")
+			writeReferenceSource(t, root, "internal/client/client.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, classification)
+			if result.Status != test.want {
+				t.Fatalf("REL-05 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-05 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL05FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-05")
+	classification := []map[string]any{{
+		"selector": map[string]any{"kind": "operation", "name": "network.request", "path": "src/client.ts"},
+		"values":   map[string]string{"circuit_breaker_required": "true"},
+	}}
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"fetch runs in a cockatiel circuit breaker", `import { ConsecutiveBreaker, Policy, circuitBreaker } from 'cockatiel'; const breaker = circuitBreaker(Policy.handleAll(), { halfOpenAfter: 1000, breaker: new ConsecutiveBreaker(5) }); export async function Fetch(): Promise<Response> { return breaker.execute(() => fetch('https://api.example.test')); }`, evaluator.StatusPass},
+		{"classified fetch has no circuit breaker", `export async function Fetch(): Promise<Response> { return fetch('https://api.example.test'); }`, evaluator.StatusFail},
+		{"circuit breaker callback is supplied by caller", `import { ConsecutiveBreaker, Policy, circuitBreaker } from 'cockatiel'; const breaker = circuitBreaker(Policy.handleAll(), { halfOpenAfter: 1000, breaker: new ConsecutiveBreaker(5) }); export async function Fetch(operation: () => Promise<unknown>): Promise<unknown> { await fetch('https://api.example.test'); return breaker.execute(operation); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/cockatiel.d.ts", `declare module 'cockatiel' {
+  export class ConsecutiveBreaker { constructor(threshold: number); }
+  export class Policy { static handleAll(): Policy; }
+  export class CircuitBreakerPolicy { execute<T>(operation: () => Promise<T>): Promise<T>; }
+  export function circuitBreaker(policy: Policy, options: { halfOpenAfter: number; breaker: ConsecutiveBreaker }): CircuitBreakerPolicy;
+}`)
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, classification)
+			if result.Status != test.want {
+				t.Fatalf("REL-05 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-05 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
