@@ -1,0 +1,14 @@
+id: REL-10
+title: Require designated idempotency checks before state changes
+query: data.codepolicy.reliability.rel10.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete

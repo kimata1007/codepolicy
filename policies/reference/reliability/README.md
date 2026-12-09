@@ -85,3 +85,10 @@ network handles, and selected database resources. TypeScript recognizes direct
 `destroy()` in the same function. A visible release that is bypassed on some
 exit path fails; unresolved ownership, aliases, and cross-function handoff are
 UNKNOWN.
+
+`REL-10` requires state-changing methods classified with
+`idempotency_required: "true"` to call a designated check listed in
+`idempotency_check_methods` before direct state updates. Go requires the
+successful `error == nil` path to dominate the updates; TypeScript requires a
+listed boolean check's successful branch to dominate them. Missing checks
+fail, while unknown guard semantics or indirect state changes are UNKNOWN.
