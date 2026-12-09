@@ -81,6 +81,12 @@ jobs:
     with:
       test-pattern: 'Test(DB|COM|API).*TypeScript'
 
+  typescript-policy-reliability:
+    name: TypeScript reliability policies
+    uses: ./.github/workflows/typescript-policy-tests.yml
+    with:
+      test-pattern: 'TestREL.*TypeScript'
+
   typescript-policy-security-data:
     name: TypeScript security and data policies
     uses: ./.github/workflows/typescript-policy-tests.yml
