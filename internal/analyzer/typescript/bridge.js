@@ -382,6 +382,20 @@ function main() {
         }
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
+      if ((module === "p-retry" || module === "async-retry") && node.arguments && node.arguments.length) {
+        const callback = node.arguments[0];
+        let retry_callback = "";
+        if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) {
+          retry_callback = functionIDsByNode.get(callback) || "";
+        } else if (ts.isIdentifier(callback)) {
+          const callbackSymbol = unwrapSymbol(checker.getSymbolAtLocation(callback));
+          retry_callback = callbackSymbol ? functionIDsBySymbol.get(callbackSymbol) || "" : "";
+        }
+        return {
+          kind: "retry.boundary", module, symbol: name, retry_callback,
+          retry_callback_resolution: retry_callback ? "exact" : "unknown"
+        };
+      }
       if (module === "async-mutex" && name === "runExclusive") {
         const callback = (node.arguments || []).find((argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument));
         const lock_callback = callback ? functionIDsByNode.get(callback) || "" : "";
@@ -1116,7 +1130,10 @@ function main() {
         ts.forEachChild(node, walk);
       };
       if (ts.isBlock(body)) walk(body);
-      else connectExpression(body, returnID, "return");
+      else {
+        connectExpression(body, returnID, "return");
+        walk(body);
+      }
     }
 
     for (const source of program.getSourceFiles()) {

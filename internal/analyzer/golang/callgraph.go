@@ -47,6 +47,8 @@ type Call struct {
 	DatabaseTimeoutNanos      int64
 	DatabaseTimeoutResolution string
 	CancellationResolution    string
+	RetryCallback             string
+	RetryCallbackResolution   string
 	RequestScheme             string
 	RequestSchemeResolution   string
 	RequestResolution         string
@@ -341,6 +343,11 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 							}
 						}
 					}
+					retryTarget := item.Target
+					if item.SemanticTarget != "" {
+						retryTarget = item.SemanticTarget
+					}
+					item.RetryCallback, item.RetryCallbackResolution = resolveRetryCallback(pkg.typeInfo, call, retryTarget, functionIDs, pkg)
 					if timeout := resolveHTTPTimeout(pkg.typeInfo, call, item.Target, timedOutContexts, requestTimeouts); timeout.resolution != "" {
 						item.RequestTimeoutNanos = timeout.durationNanos
 						item.RequestTimeoutResolution = timeout.resolution
@@ -416,6 +423,48 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 		return result.Diagnostics[i].Path < result.Diagnostics[j].Path
 	})
 	return result
+}
+
+func resolveRetryCallback(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string) {
+	packagePath, symbol := splitQualifiedTarget(target)
+	callbackIndex := 0
+	known := strings.HasPrefix(packagePath, "github.com/avast/retry-go") && (symbol == "Do" || symbol == "DoWithData")
+	switch packagePath {
+	case "github.com/cenkalti/backoff", "github.com/cenkalti/backoff/v4":
+		known = symbol == "Retry" || symbol == "RetryNotify"
+	case "github.com/cenkalti/backoff/v5":
+		known = symbol == "Retry"
+		callbackIndex = 1
+	}
+	if !known {
+		return "", ""
+	}
+	if len(call.Args) <= callbackIndex {
+		return "", "unknown"
+	}
+	handler := call.Args[callbackIndex]
+	for {
+		parenthesized, ok := handler.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		handler = parenthesized.X
+	}
+	if literal, ok := handler.(*ast.FuncLit); ok {
+		position := pkg.fileSet.Position(literal.Pos())
+		if position.IsValid() {
+			return fmt.Sprintf("%s#literal:%d:%d", relativePathFromPackage(pkg, position.Filename), position.Line, position.Column), "exact"
+		}
+	}
+	if identifier, ok := handler.(*ast.Ident); ok {
+		if function, ok := info.Uses[identifier].(*types.Func); ok {
+			if id := functionIDs[function]; id != "" {
+				return id, "exact"
+			}
+			return qualifiedObjectName(function), "exact"
+		}
+	}
+	return "", "unknown"
 }
 
 func resolveHTTPRoute(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string, string, string, string) {
@@ -1081,7 +1130,6 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 	functionIDs := make(map[*ssa.Function]string)
 	functionList := make([]*ssa.Function, 0)
 	createdPackages := make(map[*types.Package]bool)
-	var importedPackages []*types.Package
 	for _, pkg := range analysis.Packages {
 		if !pkg.TypeChecked || pkg.typesPackage == nil || pkg.typeInfo == nil {
 			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_missing_types", Message: "SSA construction requires complete type information for every package"})
@@ -1089,18 +1137,27 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		}
 		program.CreatePackage(pkg.typesPackage, pkg.astFiles, pkg.typeInfo, true)
 		createdPackages[pkg.typesPackage] = true
-		importedPackages = append(importedPackages, pkg.typesPackage.Imports()...)
 	}
-	for len(importedPackages) > 0 {
-		imported := importedPackages[0]
-		importedPackages = importedPackages[1:]
-		if imported == nil || createdPackages[imported] {
-			continue
+	for _, pkg := range analysis.Packages {
+		for _, imported := range pkg.typesPackage.Imports() {
+			if imported == nil || createdPackages[imported] {
+				continue
+			}
+			program.CreatePackage(imported, nil, nil, true)
+			createdPackages[imported] = true
 		}
-		program.CreatePackage(imported, nil, nil, true)
-		createdPackages[imported] = true
 	}
-	program.Build()
+	// Build analyzed packages synchronously. Dependency implementations are
+	// kept opaque so unsupported generic code outside the repository cannot
+	// panic in the SSA builder or be mistaken for analyzed application code.
+	for _, pkg := range analysis.Packages {
+		ssaPackage := program.Package(pkg.typesPackage)
+		if !buildSSAPackage(ssaPackage) {
+			diagnostics = append(diagnostics, Diagnostic{Code: "ssa_build_failed", Message: "SSA construction failed for a Go package"})
+			dataFlow = DataFlowGraph{Coverage: "partial", Diagnostics: []Diagnostic{{Code: "data_flow_ssa_build_failed", Message: "SSA data-flow construction failed"}}}
+			return nil, diagnostics, "partial", nil, dataFlow
+		}
+	}
 	allFunctions := ssautil.AllFunctions(program)
 	functionRoots := make([]*ssa.Function, 0, len(allFunctions))
 	for function := range allFunctions {
@@ -1291,6 +1348,19 @@ func buildSSAEdges(analysis Analysis) (calls []Call, diagnostics []Diagnostic, c
 		}
 	}
 	return calls, diagnostics, "complete", flows, dataFlow
+}
+
+func buildSSAPackage(pkg *ssa.Package) (ok bool) {
+	if pkg == nil {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	pkg.Build()
+	return true
 }
 
 func snapshotSSAFunctions(functions []*ssa.Function, functionIDs map[*ssa.Function]string, fset *token.FileSet, analysis Analysis) []ssaFunctionFlow {

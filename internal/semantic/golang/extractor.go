@@ -30,6 +30,8 @@ type Operation struct {
 	DatabaseTimeoutNanos      int64
 	DatabaseTimeoutResolution string
 	CancellationResolution    string
+	RetryCallback             string
+	RetryCallbackResolution   string
 	RequestScheme             string
 	RequestSchemeResolution   string
 	RequestResolution         string
@@ -98,7 +100,8 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				RequestTimeoutNanos: call.RequestTimeoutNanos, RequestTimeoutResolution: call.RequestTimeoutResolution,
 				DatabaseTimeoutNanos: call.DatabaseTimeoutNanos, DatabaseTimeoutResolution: call.DatabaseTimeoutResolution,
 				CancellationResolution: call.CancellationResolution,
-				DurationNanos:          call.DurationNanos, DurationResolution: call.DurationResolution,
+				RetryCallback:          call.RetryCallback, RetryCallbackResolution: call.RetryCallbackResolution,
+				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
 				LockMode:      lockMode(packagePath, symbol),
 				DatabaseTable: table, DatabaseTableResolution: tableResolution,
@@ -237,6 +240,18 @@ func isAEADSealCall(call goanalyzer.Call, packagePath, symbol string) bool {
 
 func classify(packagePath, symbol string) string {
 	switch packagePath {
+	case "github.com/avast/retry-go", "github.com/avast/retry-go/v4", "github.com/avast/retry-go/v5":
+		if symbol == "Do" || symbol == "DoWithData" {
+			return "retry.boundary"
+		}
+	case "github.com/cenkalti/backoff", "github.com/cenkalti/backoff/v4":
+		if symbol == "Retry" || symbol == "RetryNotify" {
+			return "retry.boundary"
+		}
+	case "github.com/cenkalti/backoff/v5":
+		if symbol == "Retry" {
+			return "retry.boundary"
+		}
 	case "context":
 		if symbol == "CancelFunc" {
 			return "reliability.timeout.cancel"

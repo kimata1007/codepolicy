@@ -314,6 +314,117 @@ func TestREL03FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL04FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-04")
+	classification := []map[string]any{{
+		"selector": map[string]any{"kind": "operation", "name": "network.request", "path": "internal/client/client.go"},
+		"values":   map[string]string{"retry_required": "true"},
+	}}
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"HTTP request runs in a retry callback", `package client
+import (
+	"net/http"
+	retry "github.com/avast/retry-go/v4"
+)
+func Fetch() error {
+	return retry.Do(func() error { _, err := http.Get("https://api.example.test"); return err })
+}`, evaluator.StatusPass},
+		{"classified HTTP request has no retry", `package client
+import "net/http"
+func Fetch() { _, _ = http.Get("https://api.example.test") }`, evaluator.StatusFail},
+		{"retry callback is supplied by caller", `package client
+import (
+	"net/http"
+	retry "github.com/avast/retry-go/v4"
+)
+func Fetch(callback func() error) {
+	_, _ = http.Get("https://api.example.test")
+	_ = retry.Do(callback)
+}`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n\nrequire github.com/avast/retry-go/v4 v4.0.0\n\nreplace github.com/avast/retry-go/v4 => ./stubs/retry-go\n")
+			writeReferenceSource(t, root, "stubs/retry-go/go.mod", "module github.com/avast/retry-go/v4\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "stubs/retry-go/retry.go", "package retry\ntype Option func()\nfunc Do(_ func() error, _ ...Option) error { return nil }\n")
+			writeReferenceSource(t, root, "internal/client/client.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, classification)
+			if result.Status != test.want {
+				t.Fatalf("REL-04 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-04 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL04FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-04")
+	classification := []map[string]any{{
+		"selector": map[string]any{"kind": "operation", "name": "network.request", "path": "src/client.ts"},
+		"values":   map[string]string{"retry_required": "true"},
+	}}
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"fetch runs in a p-retry callback", `import pRetry from 'p-retry'; export async function Fetch(): Promise<Response> { return pRetry(() => fetch('https://api.example.test')); }`, evaluator.StatusPass},
+		{"classified fetch has no retry", `export async function Fetch(): Promise<Response> { return fetch('https://api.example.test'); }`, evaluator.StatusFail},
+		{"retry callback is supplied by caller", `import pRetry from 'p-retry'; export async function Fetch(operation: () => Promise<unknown>): Promise<unknown> { await fetch('https://api.example.test'); return pRetry(operation); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/p-retry.d.ts", "declare module 'p-retry' { export default function pRetry<T>(operation: () => Promise<T>): Promise<T>; }\n")
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, classification)
+			if result.Status != test.want {
+				t.Fatalf("REL-04 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-04 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL04FromGoBackoffV5Source(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-04")
+	root := t.TempDir()
+	writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n\nrequire github.com/cenkalti/backoff/v5 v5.0.0\n\nreplace github.com/cenkalti/backoff/v5 => ./stubs/backoff\n")
+	writeReferenceSource(t, root, "stubs/backoff/go.mod", "module github.com/cenkalti/backoff/v5\n\ngo 1.23\n")
+	writeReferenceSource(t, root, "stubs/backoff/backoff.go", "package backoff\nimport \"context\"\ntype RetryOption func()\nfunc Retry[T any](_ context.Context, _ func() (T, error), _ ...RetryOption) (T, error) { var zero T; return zero, nil }\n")
+	writeReferenceSource(t, root, "internal/client/client.go", `package client
+import (
+	"context"
+	"net/http"
+	"github.com/cenkalti/backoff/v5"
+)
+func Fetch() error {
+	_, err := backoff.Retry(context.Background(), func() (struct{}, error) {
+		_, err := http.Get("https://api.example.test")
+		return struct{}{}, err
+	})
+	return err
+}`)
+	classification := []map[string]any{{
+		"selector": map[string]any{"kind": "operation", "name": "network.request", "path": "internal/client/client.go"},
+		"values":   map[string]string{"retry_required": "true"},
+	}}
+	result := evaluateArchitectureSource(t, policy, root, classification)
+	if result.Status != evaluator.StatusPass {
+		t.Fatalf("REL-04 from cenkalti/backoff v5 source = %s, want PASS; result: %#v", result.Status, result)
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

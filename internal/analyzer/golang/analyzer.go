@@ -180,6 +180,7 @@ func Analyze(root string, loadedPackages []loader.Package) (Analysis, error) {
 			Uses:       make(map[*ast.Ident]types.Object),
 			Selections: make(map[*ast.SelectorExpr]*types.Selection),
 			Implicits:  make(map[ast.Node]types.Object),
+			Instances:  make(map[*ast.Ident]types.Instance),
 		}
 		config := types.Config{
 			Importer: packageImporter{base: baseImporter, packages: packages, check: checkPackage, owner: pkg},

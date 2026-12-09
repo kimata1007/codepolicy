@@ -251,8 +251,20 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			location = &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		}
 		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
+		codepolicyAttributes["caller_function"] = caller
 		if operation.CancellationResolution != "" {
 			codepolicyAttributes["cancellation_resolution"] = operation.CancellationResolution
+		}
+		if operation.Kind == "retry.boundary" {
+			codepolicyAttributes["retry_callback_resolution"] = operation.RetryCallbackResolution
+			callback := symbolIDs[operation.RetryCallback]
+			if callback == "" && operation.RetryCallback != "" {
+				callback = addNode("function", operation.RetryCallback, nil, map[string]map[string]any{"go": {"synthetic": true}})
+				symbolIDs[operation.RetryCallback] = callback
+			}
+			if callback != "" {
+				codepolicyAttributes["retry_callback_function"] = callback
+			}
 		}
 		if operation.SSAOperationID != "" {
 			codepolicyAttributes["ssa_operation_id"] = operation.SSAOperationID

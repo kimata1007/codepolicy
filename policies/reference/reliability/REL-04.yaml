@@ -1,0 +1,8 @@
+id: REL-04
+title: Require retries for classified external HTTP requests
+query: data.codepolicy.reliability.rel04.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
