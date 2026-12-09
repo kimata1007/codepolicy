@@ -184,6 +184,7 @@ type SemanticOperation struct {
 	CancellationResolution           string         `json:"cancellation_resolution"`
 	RetryCallback                    string         `json:"retry_callback,omitempty"`
 	RetryCallbackResolution          string         `json:"retry_callback_resolution,omitempty"`
+	RetryLimitResolution             string         `json:"retry_limit_resolution,omitempty"`
 	CircuitBreakerCallback           string         `json:"circuit_breaker_callback,omitempty"`
 	CircuitBreakerCallbackResolution string         `json:"circuit_breaker_callback_resolution,omitempty"`
 	Handler                          string         `json:"handler"`

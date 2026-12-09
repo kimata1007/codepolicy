@@ -383,7 +383,9 @@ function main() {
       }
       const baseModule = module.replace(/^node:/, "").split("/")[0];
       if ((module === "p-retry" || module === "async-retry") && node.arguments && node.arguments.length) {
-        const callback = node.arguments[0];
+        const callbackIndex = module === "async-retry" ? 1 : 0;
+        const optionsIndex = module === "async-retry" ? 0 : 1;
+        const callback = node.arguments[callbackIndex];
         let retry_callback = "";
         if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) {
           retry_callback = functionIDsByNode.get(callback) || "";
@@ -391,9 +393,28 @@ function main() {
           const callbackSymbol = unwrapSymbol(checker.getSymbolAtLocation(callback));
           retry_callback = callbackSymbol ? functionIDsBySymbol.get(callbackSymbol) || "" : "";
         }
+        let retry_limit_resolution = module === "async-retry" ? "unbounded" : "bounded";
+        const options = node.arguments[optionsIndex];
+        if (options) {
+          if (ts.isObjectLiteralExpression(options)) {
+            const retries = options.properties.find((property) =>
+              (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) && property.name &&
+              (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text === "retries");
+            if (retries) {
+              const value = ts.isPropertyAssignment(retries) ? retries.initializer : retries.name;
+              const infinite = ts.isIdentifier(value) && value.text === "Infinity" ||
+                ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === "Number" && value.name.text === "POSITIVE_INFINITY";
+              retry_limit_resolution = infinite ? "unbounded" : ts.isNumericLiteral(value) ? "bounded" : "unknown";
+            } else if (options.properties.some((property) => ts.isSpreadAssignment(property))) {
+              retry_limit_resolution = "unknown";
+            }
+          } else {
+            retry_limit_resolution = "unknown";
+          }
+        }
         return {
           kind: "retry.boundary", module, symbol: name, retry_callback,
-          retry_callback_resolution: retry_callback ? "exact" : "unknown"
+          retry_callback_resolution: retry_callback ? "exact" : "unknown", retry_limit_resolution
         };
       }
       if (module === "cockatiel" && name === "execute" && ts.isPropertyAccessExpression(node.expression) && node.arguments && node.arguments.length) {

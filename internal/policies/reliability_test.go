@@ -514,6 +514,71 @@ func TestREL05FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL06FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-06")
+	for _, test := range []struct {
+		name, option, want string
+	}{
+		{"retry has finite attempt limit", "retry.Attempts(3)", evaluator.StatusPass},
+		{"retry explicitly retries until success", "retry.Attempts(0)", evaluator.StatusFail},
+		{"retry uses UntilSucceeded", "retry.UntilSucceeded()", evaluator.StatusFail},
+		{"retry attempt limit is dynamic", "retry.Attempts(attempts)", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n\nrequire github.com/avast/retry-go v4.6.0+incompatible\n\nreplace github.com/avast/retry-go => ./stubs/retry\n")
+			writeReferenceSource(t, root, "stubs/retry/go.mod", "module github.com/avast/retry-go\n\ngo 1.23\n")
+			writeReferenceSource(t, root, "stubs/retry/retry.go", "package retry\ntype Option func()\nfunc Attempts(uint) Option { return nil }\nfunc UntilSucceeded() Option { return nil }\nfunc Do(func() error, ...Option) error { return nil }\n")
+			writeReferenceSource(t, root, "internal/client/client.go", `package client
+import retry "github.com/avast/retry-go"
+func Fetch(attempts uint) error {
+	return retry.Do(func() error { return nil }, `+test.option+`)
+}`)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-06 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-06 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-06")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"p-retry has a finite retry count", `import pRetry from 'p-retry'; export function Fetch() { return pRetry(() => fetch('https://api.example.test'), { retries: 3 }); }`, evaluator.StatusPass},
+		{"p-retry uses Infinity", `import pRetry from 'p-retry'; export function Fetch() { return pRetry(() => fetch('https://api.example.test'), { retries: Infinity }); }`, evaluator.StatusFail},
+		{"p-retry retry count is dynamic", `import pRetry from 'p-retry'; declare const retries: number; export function Fetch() { return pRetry(() => fetch('https://api.example.test'), { retries }); }`, evaluator.StatusUnknown},
+		{"async-retry default is unlimited", `import retry from 'async-retry'; export function Fetch() { return retry({}, async () => fetch('https://api.example.test')); }`, evaluator.StatusFail},
+		{"async-retry has a finite retry count", `import retry from 'async-retry'; export function Fetch() { return retry({ retries: 3 }, async () => fetch('https://api.example.test')); }`, evaluator.StatusPass},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/p-retry.d.ts", `declare module 'p-retry' { export default function pRetry<T>(fn: () => Promise<T>, options?: { retries?: number }): Promise<T>; }`)
+			writeReferenceSource(t, root, "src/async-retry.d.ts", `declare module 'async-retry' { export default function retry<T>(options: { retries?: number }, fn: () => Promise<T>): Promise<T>; }`)
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-06 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

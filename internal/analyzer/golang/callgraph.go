@@ -49,6 +49,7 @@ type Call struct {
 	CancellationResolution           string
 	RetryCallback                    string
 	RetryCallbackResolution          string
+	RetryLimitResolution             string
 	CircuitBreakerCallback           string
 	CircuitBreakerCallbackResolution string
 	RequestScheme                    string
@@ -350,6 +351,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						retryTarget = item.SemanticTarget
 					}
 					item.RetryCallback, item.RetryCallbackResolution = resolveRetryCallback(pkg.typeInfo, call, retryTarget, functionIDs, pkg)
+					item.RetryLimitResolution = resolveRetryLimit(pkg.typeInfo, call, retryTarget)
 					item.CircuitBreakerCallback, item.CircuitBreakerCallbackResolution = resolveCircuitBreakerCallback(pkg.typeInfo, call, retryTarget, functionIDs, pkg)
 					if timeout := resolveHTTPTimeout(pkg.typeInfo, call, item.Target, timedOutContexts, requestTimeouts); timeout.resolution != "" {
 						item.RequestTimeoutNanos = timeout.durationNanos
@@ -468,6 +470,54 @@ func resolveRetryCallback(info *types.Info, call *ast.CallExpr, target string, f
 		}
 	}
 	return "", "unknown"
+}
+
+func resolveRetryLimit(info *types.Info, call *ast.CallExpr, target string) string {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if (packagePath != "github.com/avast/retry-go" && !strings.HasPrefix(packagePath, "github.com/avast/retry-go/")) || (symbol != "Do" && symbol != "DoWithData") {
+		if strings.HasPrefix(packagePath, "github.com/cenkalti/backoff") {
+			return "unknown"
+		}
+		return ""
+	}
+	for _, argument := range call.Args[1:] {
+		option, ok := argument.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		selector, ok := option.Fun.(*ast.SelectorExpr)
+		if !ok || info == nil {
+			continue
+		}
+		function, _ := info.Uses[selector.Sel].(*types.Func)
+		if function == nil || function.Pkg() == nil || !strings.HasPrefix(function.Pkg().Path(), "github.com/avast/retry-go") {
+			continue
+		}
+		switch function.Name() {
+		case "UntilSucceeded":
+			return "unbounded"
+		case "Attempts":
+			if len(option.Args) != 1 {
+				return "unknown"
+			}
+			if info.Types == nil {
+				return "unknown"
+			}
+			value := info.Types[option.Args[0]].Value
+			if value == nil || value.Kind() != constant.Int {
+				return "unknown"
+			}
+			attempts, ok := constant.Uint64Val(value)
+			if !ok {
+				return "unknown"
+			}
+			if attempts == 0 {
+				return "unbounded"
+			}
+			return "bounded"
+		}
+	}
+	return "bounded"
 }
 
 func resolveCircuitBreakerCallback(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string) {

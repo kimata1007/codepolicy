@@ -318,6 +318,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		attributes["caller_function"] = caller
 		if operation.Kind == "retry.boundary" {
 			attributes["retry_callback_resolution"] = operation.RetryCallbackResolution
+			attributes["retry_limit_resolution"] = operation.RetryLimitResolution
 			if callback := symbols[operation.RetryCallback]; callback != "" {
 				attributes["retry_callback_function"] = callback
 			}
@@ -687,7 +688,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	if reliabilityCount > 0 {
 		reliabilityStatus = "partial"
 	}
-	addCoverage("reliability", reliabilityStatus, "reliability_partial", "literal AbortSignal.timeout calls are extracted; timeout propagation and retry behavior remain unresolved", countTimeoutsWithoutDuration(analysis.SemanticOperations))
+	addCoverage("reliability", reliabilityStatus, "reliability_partial", "literal AbortSignal.timeout, p-retry, and async-retry operations are extracted; dynamic timeout propagation, custom retry loops, and runtime behavior remain unresolved", countTimeoutsWithoutDuration(analysis.SemanticOperations))
 	observabilityStatus := "unsupported"
 	if countSemanticKinds(analysis.SemanticOperations, "observability.trace") > 0 {
 		observabilityStatus = "partial"
