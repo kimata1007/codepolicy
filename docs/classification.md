@@ -151,6 +151,8 @@ For DOM-07, classify each refund method with `refund_operation: "true"` and set 
 
 For DOM-08, classify high-impact business methods with `critical_business_operation: "true"` and set `audit_methods` to comma-separated exact method names. The Go slice requires a listed error-returning audit call's successful error-nil branch to dominate each direct business-state field write. Boolean audit results and unsupported guards return UNKNOWN; indirect effects require additional data-flow support.
 
+For OBS-01, classify sensitive read methods with `sensitive_data_access: "true"` and set `audit_methods` to comma-separated exact method names. Recognized database, file, and cache reads must be dominated by a successful audit branch. Go supports error-nil guards and TypeScript supports direct boolean guards; unsupported guard forms and missing control-flow locations return UNKNOWN.
+
 For DOM-09, classify each governed domain type with `domain_object_type: "true"` and set `domain_object_factory_methods` to a comma-separated list of exact, package-qualified Go function names (for example, `example.com/app.NewRefund`). The Go slice records named-struct composite literals, `new(T)`, conversions, and calls returning the classified type. Direct constructions must occur inside a listed factory; calls returning the type must target a listed factory. Unresolved type or call identity and missing factory configuration return UNKNOWN.
 
 

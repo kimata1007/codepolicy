@@ -293,7 +293,7 @@
     },
     {
       "id": "I29",
-      "status": "not_started"
+      "status": "in_progress"
     },
     {
       "id": "I20",
@@ -1558,21 +1558,22 @@
     },
     {
       "id": "OBS-01",
-      "status": "not_started",
+      "status": "in_progress",
       "cases": {
         "go": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         },
         "typescript": {
-          "pass": "not_run",
-          "fail": "not_run",
-          "unknown": "not_run",
-          "evidence": "not_run"
+          "pass": "verified",
+          "fail": "verified",
+          "unknown": "verified",
+          "evidence": "verified"
         }
-      }
+      },
+      "branch": "codex/i29-obs01-sensitive-access-audit"
     },
     {
       "id": "OBS-02",

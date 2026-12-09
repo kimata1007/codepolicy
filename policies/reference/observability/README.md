@@ -1,5 +1,13 @@
 # Observability reference policies
 
+`OBS-01` requires methods classified with `sensitive_data_access: "true"` to
+call a method listed in `audit_methods` before each recognized database, file,
+or cache read. The Go slice requires a successful error-nil branch to reach and
+dominate the read; TypeScript requires a listed boolean check's successful
+branch to dominate it. Missing audit calls fail. Unrecognized guards or missing
+control-flow locations are UNKNOWN. Only read operations in the semantic
+extractor's supported catalog are considered.
+
 `OBS-02` requires methods classified with `admin_operation: "true"` to call a
 method listed in `audit_methods` before directly updating state. Go requires
 the successful error-nil branch to dominate the write; TypeScript requires a
