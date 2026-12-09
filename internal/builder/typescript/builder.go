@@ -315,6 +315,9 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		evidence := addEvidence("source.operation", operation.File, operation.Line, operation.Column)
 		location := &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		attributes := map[string]any{"operation": operation.Kind, "module": operation.Module, "symbol": operation.Symbol, "target": operation.Target}
+		if operation.CancellationResolution != "" {
+			attributes["cancellation_resolution"] = operation.CancellationResolution
+		}
 		if strings.HasPrefix(operation.Kind, "database.") {
 			attributes["table_name"] = operation.DatabaseTable
 			attributes["table_resolution"] = operation.DatabaseTableResolution

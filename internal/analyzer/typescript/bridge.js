@@ -438,6 +438,27 @@ function main() {
         const options = node.arguments && node.arguments[1];
         const timeoutOption = propertyExpression(options, "timeout");
         const signalOption = propertyExpression(options, "signal");
+        const cancellationForSignal = (expression, seen = new Set()) => {
+          if (!expression) return "absent";
+          if (ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) &&
+              ts.isIdentifier(expression.expression.expression) && expression.expression.expression.text === "AbortSignal" &&
+              expression.expression.name.text === "timeout") return "exact";
+          if (ts.isIdentifier(expression)) {
+            const signalType = checker.getTypeAtLocation(expression);
+            const signalSymbol = signalType.aliasSymbol || signalType.getSymbol();
+            if (signalSymbol && signalSymbol.getName() === "AbortSignal") return "exact";
+            const symbol = unwrapSymbol(checker.getSymbolAtLocation(expression));
+            const declaration = symbol && (symbol.valueDeclaration || (symbol.declarations || []).find(ts.isVariableDeclaration));
+            if (declaration && declaration.initializer && !seen.has(symbol)) {
+              seen.add(symbol);
+              return cancellationForSignal(declaration.initializer, seen);
+            }
+          }
+          return "unknown";
+        };
+        let cancellationResolution = "absent";
+        if (signalOption) cancellationResolution = cancellationForSignal(signalOption);
+        else if ((options && !ts.isObjectLiteralExpression(options)) || (options && options.properties.some(ts.isSpreadAssignment))) cancellationResolution = "unknown";
         const timeoutForSignal = (expression, seen = new Set()) => {
           if (!expression) return { request_timeout_ns: 0, request_timeout_resolution: "absent" };
           if (ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) &&
@@ -495,6 +516,7 @@ function main() {
           destination, destination_resolution: destinationResolution,
           request_scheme: requestScheme, request_scheme_resolution: requestSchemeResolution,
           request_method: requestMethod, request_resolution: requestMethod ? "exact" : "unknown",
+          cancellation_resolution: cancellationResolution,
           ...timeout
         };
       };
@@ -561,6 +583,24 @@ function main() {
             ? node.arguments[1] : null;
         const databaseTimeoutOption = ["query_timeout", "statement_timeout", "timeout"]
           .map((key) => propertyExpression(timeoutOptions, key)).find(Boolean);
+        const databaseSignalOption = propertyExpression(timeoutOptions, "signal");
+        let databaseCancellationResolution = "absent";
+        if (databaseSignalOption) {
+          if (ts.isCallExpression(databaseSignalOption) && ts.isPropertyAccessExpression(databaseSignalOption.expression) &&
+              ts.isIdentifier(databaseSignalOption.expression.expression) && databaseSignalOption.expression.expression.text === "AbortSignal" &&
+              databaseSignalOption.expression.name.text === "timeout") {
+            databaseCancellationResolution = "exact";
+          } else if (ts.isIdentifier(databaseSignalOption)) {
+            const signalType = checker.getTypeAtLocation(databaseSignalOption);
+            const signalSymbol = signalType.aliasSymbol || signalType.getSymbol();
+            databaseCancellationResolution = signalSymbol && signalSymbol.getName() === "AbortSignal" ? "exact" : "unknown";
+          } else {
+            databaseCancellationResolution = "unknown";
+          }
+        } else if ((timeoutOptions && timeoutOptions.properties.some(ts.isSpreadAssignment)) ||
+                   (node.arguments && node.arguments.length > 1 && !ts.isObjectLiteralExpression(node.arguments[1]))) {
+          databaseCancellationResolution = "unknown";
+        }
         let databaseTimeout = { database_timeout_ns: 0, database_timeout_resolution: "absent" };
         if (databaseTimeoutOption) {
           const milliseconds = ts.isNumericLiteral(databaseTimeoutOption) ? Number(databaseTimeoutOption.text) :
@@ -595,7 +635,7 @@ function main() {
         }
         const database_query_inputs = node.arguments && node.arguments.length ? directValueIDsForExpression(node.arguments[0]) : [];
         const database_query_resolution = queryArgument && ts.isStringLiteralLike(queryArgument) ? "literal" : database_query_inputs.length ? "dynamic" : "unknown";
-        return { kind: operation, module, symbol: name, database_table, database_table_resolution, database_query_inputs, database_query_resolution, ...databaseTimeout };
+        return { kind: operation, module, symbol: name, database_table, database_table_resolution, database_query_inputs, database_query_resolution, cancellation_resolution: databaseCancellationResolution, ...databaseTimeout };
       }
       if (baseModule === "@prisma/client") {
         if (/^(findUnique|findFirst|findMany|count|aggregate|groupBy)$/.test(name)) return { kind: "database.read", module, symbol: name };

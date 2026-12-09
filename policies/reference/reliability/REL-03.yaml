@@ -1,0 +1,11 @@
+id: REL-03
+title: Require cancellation propagation to operations
+query: data.codepolicy.reliability.rel03.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: semantic_operations
+    scope: repository
+    coverage: complete

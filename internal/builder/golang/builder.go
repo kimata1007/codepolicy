@@ -251,6 +251,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			location = &model.Location{Path: operation.File, StartLine: operation.Line, StartColumn: operation.Column}
 		}
 		codepolicyAttributes := map[string]any{"operation": operation.Kind, "package": operation.Package, "symbol": operation.Symbol, "target": operation.Target}
+		if operation.CancellationResolution != "" {
+			codepolicyAttributes["cancellation_resolution"] = operation.CancellationResolution
+		}
 		if operation.SSAOperationID != "" {
 			codepolicyAttributes["ssa_operation_id"] = operation.SSAOperationID
 		}

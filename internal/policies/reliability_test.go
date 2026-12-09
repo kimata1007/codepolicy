@@ -223,6 +223,97 @@ func TestREL02FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL03FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-03")
+	for _, test := range []struct{ name, source, want string }{
+		{"request propagates an incoming context", `package app
+import (
+	"context"
+	"net/http"
+)
+func Fetch(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.example.test", nil)
+	if err != nil { return err }
+	_, err = http.DefaultClient.Do(req)
+	return err
+}`, evaluator.StatusPass},
+		{"request without context fails", `package app
+import "net/http"
+func Fetch() { _, _ = http.Get("https://api.example.test") }`, evaluator.StatusFail},
+		{"background context fails", `package app
+import (
+	"context"
+	"database/sql"
+)
+func Read(db *sql.DB) { _, _ = db.QueryContext(context.Background(), "SELECT 1") }`, evaluator.StatusFail},
+		{"database query propagates an incoming context", `package app
+import (
+	"context"
+	"database/sql"
+)
+func Read(ctx context.Context, db *sql.DB) { _, _ = db.QueryContext(ctx, "SELECT 1") }`, evaluator.StatusPass},
+		{"unknown context source is unknown", `package app
+import (
+	"context"
+	"database/sql"
+)
+func obtain() context.Context { return nil }
+func Read(db *sql.DB) { _, _ = db.QueryContext(obtain(), "SELECT 1") }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/client/client.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-03 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want == evaluator.StatusFail && (len(result.Violations) == 0 || len(result.Violations[0].Evidence) == 0) {
+				t.Fatalf("REL-03 Go violation lacks source evidence: %#v", result.Violations)
+			}
+			if test.want == evaluator.StatusUnknown && (len(result.Unknowns) == 0 || len(result.Unknowns[0].Evidence) == 0) {
+				t.Fatalf("REL-03 Go unknown lacks source evidence: %#v", result.Unknowns)
+			}
+		})
+	}
+}
+
+func TestREL03FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-03")
+	for _, test := range []struct{ name, source, want string }{
+		{"fetch propagates an incoming AbortSignal", `export async function Fetch(signal: AbortSignal): Promise<Response> { return fetch('https://api.example.test', { signal }); }`, evaluator.StatusPass},
+		{"fetch without a signal fails", `export async function Fetch(): Promise<Response> { return fetch('https://api.example.test'); }`, evaluator.StatusFail},
+		{"timeout signal propagates cancellation", `export async function Fetch(): Promise<Response> { return fetch('https://api.example.test', { signal: AbortSignal.timeout(3000) }); }`, evaluator.StatusPass},
+		{"dynamic options are unknown", `export async function Fetch(options: RequestInit): Promise<Response> { return fetch('https://api.example.test', options); }`, evaluator.StatusUnknown},
+		{"database query propagates an AbortSignal", `import type { Client } from 'pg'; export function Read(db: Client, signal: AbortSignal) { return db.query('SELECT 1', { signal }); }`, evaluator.StatusPass},
+		{"database query without a signal fails", `import type { Client } from 'pg'; export function Read(db: Client) { return db.query('SELECT 1'); }`, evaluator.StatusFail},
+		{"dynamic database options are unknown", `import type { Client } from 'pg'; export function Read(db: Client, options: object) { return db.query('SELECT 1', options); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true,"lib":["ES2022","DOM"]},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", "declare module 'pg' { export interface Client { query(sql: string, options?: { signal?: AbortSignal } | object): Promise<unknown> } }\n")
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-03 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if test.want == evaluator.StatusFail && (len(result.Violations) == 0 || len(result.Violations[0].Evidence) == 0) {
+				t.Fatalf("REL-03 TypeScript violation lacks source evidence: %#v", result.Violations)
+			}
+			if test.want == evaluator.StatusUnknown && (len(result.Unknowns) == 0 || len(result.Unknowns[0].Evidence) == 0) {
+				t.Fatalf("REL-03 TypeScript unknown lacks source evidence: %#v", result.Unknowns)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
