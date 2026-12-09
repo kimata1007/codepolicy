@@ -161,7 +161,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
-		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}})
+		callAttributes := map[string]any{"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}
+		if call.RetryLoopResolution != "" {
+			callAttributes["retry_loop_resolution"] = call.RetryLoopResolution
+		}
+		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": callAttributes})
 	}
 	for _, construction := range analysis.ObjectConstructions {
 		caller := symbols[construction.Caller]
@@ -318,6 +322,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		attributes["caller_function"] = caller
 		if operation.Kind == "retry.boundary" {
 			attributes["retry_callback_resolution"] = operation.RetryCallbackResolution
+			attributes["retry_limit_resolution"] = operation.RetryLimitResolution
 			if callback := symbols[operation.RetryCallback]; callback != "" {
 				attributes["retry_callback_function"] = callback
 			}
@@ -687,7 +692,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	if reliabilityCount > 0 {
 		reliabilityStatus = "partial"
 	}
-	addCoverage("reliability", reliabilityStatus, "reliability_partial", "literal AbortSignal.timeout calls are extracted; timeout propagation and retry behavior remain unresolved", countTimeoutsWithoutDuration(analysis.SemanticOperations))
+	addCoverage("reliability", reliabilityStatus, "reliability_partial", "literal AbortSignal.timeout, p-retry, and async-retry operations are extracted; dynamic timeout propagation, custom retry loops, and runtime behavior remain unresolved", countTimeoutsWithoutDuration(analysis.SemanticOperations))
 	observabilityStatus := "unsupported"
 	if countSemanticKinds(analysis.SemanticOperations, "observability.trace") > 0 {
 		observabilityStatus = "partial"

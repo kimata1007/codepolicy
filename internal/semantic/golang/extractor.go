@@ -32,6 +32,7 @@ type Operation struct {
 	CancellationResolution           string
 	RetryCallback                    string
 	RetryCallbackResolution          string
+	RetryLimitResolution             string
 	CircuitBreakerCallback           string
 	CircuitBreakerCallbackResolution string
 	RequestScheme                    string
@@ -103,6 +104,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				DatabaseTimeoutNanos: call.DatabaseTimeoutNanos, DatabaseTimeoutResolution: call.DatabaseTimeoutResolution,
 				CancellationResolution: call.CancellationResolution,
 				RetryCallback:          call.RetryCallback, RetryCallbackResolution: call.RetryCallbackResolution,
+				RetryLimitResolution:   call.RetryLimitResolution,
 				CircuitBreakerCallback: call.CircuitBreakerCallback, CircuitBreakerCallbackResolution: call.CircuitBreakerCallbackResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,

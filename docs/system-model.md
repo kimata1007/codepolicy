@@ -53,7 +53,7 @@ Edge kind と fact kind は小文字のドット区切り名とし、Analyzer �
 | 通信 | fact `network.request`、`component.communication`、`trace.propagate` |
 | Database | fact `database.read`、`database.write`、`transaction.begin`、`transaction.commit`、`transaction.rollback`、`lock.acquire`、`lock.release` |
 | Security / privacy | fact `auth.authenticate`、`auth.authorize`、`input.validate`、`crypto.encrypt`、`data.classification`、`data.mask`、`data.access` |
-| 副作用・信頼性 | fact `log.write`、`file.read`、`file.write`、`cache.read`、`cache.write`、`resource.acquire`、`resource.release`、`reliability.timeout`、`retry.boundary`、`circuit_breaker.protect`、`error.handled` |
+| 副作用・信頼性 | fact `log.write`、`file.read`、`file.write`、`cache.read`、`cache.write`、`resource.acquire`、`resource.release`、`reliability.timeout`、`retry.boundary`（`attributes.codepolicy.retry_limit_resolution`）、retry loop (`calls` edge `attributes.go.retry_loop_resolution` / `attributes.typescript.retry_loop_resolution`)、`circuit_breaker.protect`、`error.handled` |
 | API・観測性・domain | fact `api.route`、`api.response`、`audit.write`、`metric.record`、`domain.operation`、`domain.state.write`、`domain.factory.create` |
 
 Fact の `subject` は意味を持つ node（通常は operation または function）を指し、対象・呼び出し・値の node は `related` で結ぶ。追加属性は `attributes.codepolicy` に共通属性を、他の namespace に拡張属性を置く。機密値やリテラル本文を属性に複製しない。

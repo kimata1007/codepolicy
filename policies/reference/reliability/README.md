@@ -43,6 +43,19 @@ request operation nodes through project classifications. This slice verifies
 the static retry boundary, not retry counts, backoff configuration, or runtime
 success behavior.
 
+`REL-06` prohibits recognized retry boundaries without a finite limit. Go
+`retry-go` checks `Attempts(0)` and `UntilSucceeded()` as unbounded, positive
+literal attempt counts as bounded, and dynamic counts as UNKNOWN. TypeScript
+`p-retry` checks literal `Infinity` or `Number.POSITIVE_INFINITY` as unbounded;
+`async-retry` defaults to unbounded unless a finite literal `retries` option is
+provided. Dynamic options and supported `backoff` boundaries whose elapsed-time
+limit cannot be resolved are UNKNOWN. Go also checks calls returning `error`,
+and TypeScript checks Promise-returning calls, in loops with an error retry
+branch. Literal finite `for` bounds pass, unconditional loops that repeat after
+an error fail, and dynamic bounds are UNKNOWN. The loop association is based
+on the direct source call; indirect helper behavior and unsupported loop shapes
+remain unresolved.
+
 `REL-05` requires a circuit breaker for HTTP requests explicitly classified
 with `circuit_breaker_required: "true"`. Go recognizes direct request calls
 inside `github.com/sony/gobreaker` `CircuitBreaker.Execute` callbacks. TypeScript

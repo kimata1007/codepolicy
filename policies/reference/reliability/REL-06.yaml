@@ -1,0 +1,8 @@
+id: REL-06
+title: Prohibit unlimited retries
+query: data.codepolicy.reliability.rel06.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete

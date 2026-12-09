@@ -222,6 +222,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		if call.SSAOperationID != "" {
 			callAttributes["ssa_operation_id"] = call.SSAOperationID
 		}
+		if call.RetryLoopResolution != "" {
+			callAttributes["retry_loop_resolution"] = call.RetryLoopResolution
+		}
 		addEdge("calls", caller, target, "extracted", certainty,
 			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
 			map[string]map[string]any{"go": callAttributes})
@@ -257,6 +260,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if operation.Kind == "retry.boundary" {
 			codepolicyAttributes["retry_callback_resolution"] = operation.RetryCallbackResolution
+			codepolicyAttributes["retry_limit_resolution"] = operation.RetryLimitResolution
 			callback := symbolIDs[operation.RetryCallback]
 			if callback == "" && operation.RetryCallback != "" {
 				callback = addNode("function", operation.RetryCallback, nil, map[string]map[string]any{"go": {"synthetic": true}})
@@ -1123,7 +1127,7 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 	}
 	addCoverage("component_communication", "partial", "component_communication_partial", "net/http request method and path can be compared with extracted routes, but hostname-to-component mapping, RPC frameworks, and indirect transport configuration remain unresolved", componentCommunicationUnresolved)
 	addCoverage("api_contracts", "partial", "api_contracts_partial", "net/http request method/path, Handle and HandleFunc routes, and selected response status calls are extracted; host mapping, other frameworks, and unresolved contracts remain unknown", apiRouteUnresolved+apiResponseUnresolved)
-	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations are extracted; dynamic timeouts, deadlines, retries, and circuit breakers remain unknown", countUnknownDurations(semanticOperations))
+	addCoverage("reliability", "partial", "reliability_partial", "constant context.WithTimeout durations, supported retry boundaries and circuit breaker callbacks are extracted; dynamic timeout propagation, custom retry loops, and runtime behavior remain unresolved", countUnknownDurations(semanticOperations))
 	addCoverage("transaction_state", "partial", "transaction_state_partial", "transaction identity and successful-path outcome attempts are proven only for supported same-function flows; cross-function outcomes, ambiguous error values, and unfinished paths remain unresolved", countUnprovenTransactionOperations(handleOperationNodes, provenTransactionOperations))
 	addCoverage("resource_state", "partial", "resource_state_partial", "selected resource and lock handles are paired; unsupported APIs, process exits, and paths without a proven release remain unresolved", countUnprovenResourceOperations(handleOperationNodes, provenResourceHandles))
 
