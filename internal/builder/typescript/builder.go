@@ -371,6 +371,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			attributes["destination_resolution"] = operation.DestinationResolution
 			attributes["request_resolution"] = operation.RequestResolution
 			attributes["request_scheme_resolution"] = operation.RequestSchemeResolution
+			attributes["request_timeout_resolution"] = operation.RequestTimeoutResolution
+			if operation.RequestTimeoutResolution == "exact" {
+				attributes["request_timeout_ns"] = operation.RequestTimeoutNanos
+			}
 			if operation.RequestScheme != "" {
 				attributes["request_scheme"] = operation.RequestScheme
 			}

@@ -179,6 +179,8 @@ type SemanticOperation struct {
 	RequestSchemeResolution      string         `json:"request_scheme_resolution"`
 	RequestResolution            string         `json:"request_resolution"`
 	RequestPath                  string         `json:"request_path"`
+	RequestTimeoutNanos          int64          `json:"request_timeout_ns"`
+	RequestTimeoutResolution     string         `json:"request_timeout_resolution"`
 	Handler                      string         `json:"handler"`
 	RequestSchema                map[string]any `json:"request_schema"`
 	RequestSchemaResolution      string         `json:"request_schema_resolution"`

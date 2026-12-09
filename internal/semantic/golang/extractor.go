@@ -11,33 +11,35 @@ import (
 // Operation describes a recognized side-effecting library call. Target retains
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
-	Kind                    string
-	CallKind                string
-	Caller                  string
-	Target                  string
-	Resolution              string
-	File                    string
-	Line                    int
-	Column                  int
-	Package                 string
-	Symbol                  string
-	Destination             string
-	DestinationResolution   string
-	RequestMethod           string
-	RequestPath             string
-	RequestScheme           string
-	RequestSchemeResolution string
-	RequestResolution       string
-	DurationNanos           int64
-	DurationResolution      string
-	SSAOperationID          string
-	SSAReceiverValueID      string
-	SSAReceiverType         string
-	LockMode                string
-	DatabaseTable           string
-	DatabaseTableResolution string
-	DatabaseQueryValueID    string
-	DatabaseQueryResolution string
+	Kind                     string
+	CallKind                 string
+	Caller                   string
+	Target                   string
+	Resolution               string
+	File                     string
+	Line                     int
+	Column                   int
+	Package                  string
+	Symbol                   string
+	Destination              string
+	DestinationResolution    string
+	RequestMethod            string
+	RequestPath              string
+	RequestTimeoutNanos      int64
+	RequestTimeoutResolution string
+	RequestScheme            string
+	RequestSchemeResolution  string
+	RequestResolution        string
+	DurationNanos            int64
+	DurationResolution       string
+	SSAOperationID           string
+	SSAReceiverValueID       string
+	SSAReceiverType          string
+	LockMode                 string
+	DatabaseTable            string
+	DatabaseTableResolution  string
+	DatabaseQueryValueID     string
+	DatabaseQueryResolution  string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -90,6 +92,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				Destination: call.Destination, DestinationResolution: call.DestinationResolution,
 				RequestMethod: call.RequestMethod, RequestPath: call.RequestPath, RequestScheme: call.RequestScheme,
 				RequestSchemeResolution: call.RequestSchemeResolution, RequestResolution: call.RequestResolution,
+				RequestTimeoutNanos: call.RequestTimeoutNanos, RequestTimeoutResolution: call.RequestTimeoutResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
 				LockMode:      lockMode(packagePath, symbol),
