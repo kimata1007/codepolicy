@@ -1,0 +1,14 @@
+id: OBS-02
+title: Require audits before classified administrator state changes
+query: data.codepolicy.observability.obs02.result
+model_version: "0.1"
+requires:
+  - feature: types
+    scope: repository
+    coverage: complete
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete
