@@ -148,6 +148,17 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			continue
 		}
 		evidence := addEvidence("source.call", call.File, call.Line, call.Column)
+		if call.ErrorHandlingResolution != "" {
+			certainty := "exact"
+			if call.Resolution == "possible" {
+				certainty = "possible"
+			} else if call.Resolution == "unknown" {
+				certainty = "unknown"
+			}
+			source := fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target)
+			id, _ := model.StableID("fact", "error.handled", caller, source)
+			result.Facts = append(result.Facts, model.Fact{ID: id, Kind: "error.handled", Subject: caller, Related: []string{}, Provenance: "extracted", Certainty: certainty, EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"codepolicy": {"handling": call.ErrorHandlingResolution}}})
+		}
 		if call.Resolution == "unknown" || call.Target == "" {
 			id, _ := model.StableID("fact", "call.unresolved", caller, fmt.Sprintf("%s:%d:%d", call.File, call.Line, call.Column))
 			result.Facts = append(result.Facts, model.Fact{ID: id, Kind: "call.unresolved", Subject: caller, Related: []string{}, Provenance: "extracted", Certainty: "unknown", EvidenceIDs: []string{evidence}, Attributes: map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface}}})
@@ -164,6 +175,9 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		callAttributes := map[string]any{"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}
 		if call.RetryLoopResolution != "" {
 			callAttributes["retry_loop_resolution"] = call.RetryLoopResolution
+		}
+		if call.ErrorHandlingResolution != "" {
+			callAttributes["error_handling_resolution"] = call.ErrorHandlingResolution
 		}
 		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": callAttributes})
 	}

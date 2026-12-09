@@ -92,20 +92,21 @@ type Diagnostic struct {
 }
 
 type Call struct {
-	Caller              string `json:"caller"`
-	Target              string `json:"target"`
-	Kind                string `json:"kind"`
-	DispatchKind        string `json:"dispatch_kind"`
-	Interface           string `json:"interface_name"`
-	ControlFlowBlock    string `json:"control_flow_block"`
-	GuardResolution     string `json:"guard_resolution,omitempty"`
-	GuardSuccessBranch  string `json:"guard_success_branch,omitempty"`
-	ResultStatus        string `json:"result_status"`
-	RetryLoopResolution string `json:"retry_loop_resolution,omitempty"`
-	Resolution          string `json:"resolution"`
-	File                string `json:"file"`
-	Line                int    `json:"line"`
-	Column              int    `json:"column"`
+	Caller                  string `json:"caller"`
+	Target                  string `json:"target"`
+	Kind                    string `json:"kind"`
+	DispatchKind            string `json:"dispatch_kind"`
+	Interface               string `json:"interface_name"`
+	ControlFlowBlock        string `json:"control_flow_block"`
+	GuardResolution         string `json:"guard_resolution,omitempty"`
+	GuardSuccessBranch      string `json:"guard_success_branch,omitempty"`
+	ResultStatus            string `json:"result_status"`
+	RetryLoopResolution     string `json:"retry_loop_resolution,omitempty"`
+	ErrorHandlingResolution string `json:"error_handling_resolution,omitempty"`
+	Resolution              string `json:"resolution"`
+	File                    string `json:"file"`
+	Line                    int    `json:"line"`
+	Column                  int    `json:"column"`
 }
 
 type ObjectConstruction struct {

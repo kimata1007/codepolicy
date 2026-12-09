@@ -51,6 +51,7 @@ type Call struct {
 	RetryCallbackResolution          string
 	RetryLimitResolution             string
 	RetryLoopResolution              string
+	ErrorHandlingResolution          string
 	CircuitBreakerCallback           string
 	CircuitBreakerCallbackResolution string
 	RequestScheme                    string
@@ -170,6 +171,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 				}
 				asyncKinds := make(map[*ast.CallExpr]string)
 				retryLoops := retryLoopResolutions(function.Body, pkg)
+				errorHandling := errorHandlingResolutions(function.Body, pkg)
 				timedOutContexts := make(map[types.Object]requestTimeout)
 				cancellationContexts := make(map[types.Object]string)
 				contextCancelFunctions := make(map[types.Object]bool)
@@ -292,6 +294,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					position := pkg.fileSet.Position(call.Lparen)
 					item := Call{Caller: caller, Kind: "direct", Resolution: "unresolved", File: relativePathFromPackage(pkg, position.Filename), Line: position.Line, Column: position.Column}
 					item.RetryLoopResolution = retryLoops[call]
+					item.ErrorHandlingResolution = errorHandling[call]
 					if len(call.Args) > 0 {
 						item.StringArgument = constantStringArgument(pkg.typeInfo, call.Args[0])
 					}
@@ -590,6 +593,114 @@ func callReturnsError(info *types.Info, call *ast.CallExpr) bool {
 		return false
 	}
 	return types.AssignableTo(result, errorType)
+}
+
+func errorHandlingResolutions(function *ast.BlockStmt, pkg Package) map[*ast.CallExpr]string {
+	resolutions := make(map[*ast.CallExpr]string)
+	if function == nil || pkg.typeInfo == nil {
+		return resolutions
+	}
+	parents := make(map[ast.Node]ast.Node)
+	var stack []ast.Node
+	ast.Inspect(function, func(node ast.Node) bool {
+		if node == nil {
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+			return false
+		}
+		if len(stack) > 0 {
+			parents[node] = stack[len(stack)-1]
+		}
+		stack = append(stack, node)
+		return true
+	})
+	ast.Inspect(function, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || !callReturnsError(pkg.typeInfo, call) {
+			return true
+		}
+		switch parent := parents[call].(type) {
+		case *ast.ExprStmt:
+			resolutions[call] = "ignored"
+		case *ast.ReturnStmt:
+			resolutions[call] = "propagated"
+		case *ast.AssignStmt:
+			resolutions[call] = assignedErrorHandling(pkg.typeInfo, function, call, parent, parents)
+		default:
+			resolutions[call] = "unknown"
+		}
+		return true
+	})
+	return resolutions
+}
+
+func assignedErrorHandling(info *types.Info, function *ast.BlockStmt, call *ast.CallExpr, assignment *ast.AssignStmt, parents map[ast.Node]ast.Node) string {
+	callIndex := -1
+	for index, right := range assignment.Rhs {
+		if right == call {
+			callIndex = index
+			break
+		}
+	}
+	if callIndex < 0 {
+		return "unknown"
+	}
+	resultType := info.Types[call].Type
+	errorIndex := 0
+	if tuple, ok := resultType.(*types.Tuple); ok {
+		errorIndex = -1
+		for index := 0; index < tuple.Len(); index++ {
+			if types.AssignableTo(tuple.At(index).Type(), types.Universe.Lookup("error").Type()) {
+				errorIndex = index
+				break
+			}
+		}
+	}
+	if errorIndex < 0 {
+		return "unknown"
+	}
+	leftIndex := callIndex + errorIndex
+	if len(assignment.Rhs) == 1 && len(assignment.Lhs) > 1 {
+		leftIndex = errorIndex
+	}
+	if leftIndex >= len(assignment.Lhs) {
+		return "unknown"
+	}
+	identifier, ok := assignment.Lhs[leftIndex].(*ast.Ident)
+	if !ok {
+		return "unknown"
+	}
+	if identifier.Name == "_" {
+		return "ignored"
+	}
+	object := info.Defs[identifier]
+	if object == nil {
+		object = info.Uses[identifier]
+	}
+	if object == nil {
+		return "unknown"
+	}
+	used := false
+	ast.Inspect(function, func(node ast.Node) bool {
+		usage, ok := node.(*ast.Ident)
+		if ok && info.Uses[usage] == object {
+			if discard, ok := parents[usage].(*ast.AssignStmt); ok {
+				for _, left := range discard.Lhs {
+					if identifier, ok := left.(*ast.Ident); ok && identifier.Name == "_" {
+						return true
+					}
+				}
+			}
+			used = true
+			return false
+		}
+		return !used
+	})
+	if !used {
+		return "ignored"
+	}
+	return "handled"
 }
 
 func hasRetryErrorBranch(body *ast.BlockStmt) bool {
