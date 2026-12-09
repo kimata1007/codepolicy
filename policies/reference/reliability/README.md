@@ -64,3 +64,10 @@ callback. A request outside a supported breaker callback fails; unresolved
 callbacks or requests produce UNKNOWN. Project owners select protected request
 operations. The policy does not check breaker thresholds, state transitions, or
 runtime behavior.
+
+`REL-07` checks modeled Go calls returning `error` and TypeScript calls
+returning `Promise`. Discarded Go error values and unobserved promises fail;
+returned or thrown errors pass as propagated. Empty `catch` handlers fail,
+while non-empty handlers are treated as handled. Error values assigned to
+variables or used through unsupported expressions remain UNKNOWN when their
+handling cannot be resolved.

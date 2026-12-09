@@ -200,6 +200,15 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			symbolIDs[call.Caller] = caller
 		}
 		evidenceID := addEvidence("source.call", "go.callgraph", call.File, call.Line, call.Column)
+		if call.ErrorHandlingResolution != "" {
+			handlingCertainty := "exact"
+			if call.ErrorHandlingResolution == "unknown" {
+				handlingCertainty = "unknown"
+			}
+			addFact("error.handled", caller, "extracted", handlingCertainty,
+				fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Target), []string{evidenceID},
+				map[string]map[string]any{"codepolicy": {"handling": call.ErrorHandlingResolution}})
+		}
 		if call.Resolution == "unknown" || call.Target == "" {
 			addFact("call.unresolved", caller, "extracted", "unknown",
 				fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},
@@ -224,6 +233,9 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 		}
 		if call.RetryLoopResolution != "" {
 			callAttributes["retry_loop_resolution"] = call.RetryLoopResolution
+		}
+		if call.ErrorHandlingResolution != "" {
+			callAttributes["error_handling_resolution"] = call.ErrorHandlingResolution
 		}
 		addEdge("calls", caller, target, "extracted", certainty,
 			fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidenceID},

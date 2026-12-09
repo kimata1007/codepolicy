@@ -1,0 +1,8 @@
+id: REL-07
+title: Prohibit ignored errors and rejected operations
+query: data.codepolicy.reliability.rel07.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete

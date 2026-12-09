@@ -700,6 +700,74 @@ func TestREL06FromTypeScriptDatabaseRetryLoop(t *testing.T) {
 	}
 }
 
+func TestREL07FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-07")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"error is propagated to caller", `package app
+import "os"
+func create() (string, error) { return os.MkdirTemp("", "codepolicy") }`, evaluator.StatusPass},
+		{"error is explicitly checked", `package app
+import "os"
+func create() error { _, err := os.MkdirTemp("", "codepolicy"); if err != nil { return err }; return nil }`, evaluator.StatusPass},
+		{"error result is assigned to blank identifiers", `package app
+import "os"
+func create() { _, _ = os.MkdirTemp("", "codepolicy") }`, evaluator.StatusFail},
+		{"error variable is later discarded", `package app
+import "os"
+func create() { name, err := os.MkdirTemp("", "codepolicy"); _ = name; _ = err }`, evaluator.StatusFail},
+		{"error is passed through an unresolved handling expression", `package app
+func create() { consume(doWork()) }
+func doWork() error { return nil }
+func consume(error) {}`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/app/app.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-07 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-07 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL07FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-07")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"rejection propagates to caller", `export async function run(): Promise<Response> { return await fetch('https://api.example.test'); }`, evaluator.StatusPass},
+		{"promise result is discarded", `export function run(): void { fetch('https://api.example.test'); }`, evaluator.StatusFail},
+		{"empty catch swallows rejection", `export async function run(): Promise<void> { try { await fetch('https://api.example.test'); } catch {} }`, evaluator.StatusFail},
+		{"promise result use is unresolved", `export function run(): void { const pending = fetch('https://api.example.test'); console.log(pending); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-07 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-07 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

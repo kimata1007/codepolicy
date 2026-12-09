@@ -1043,6 +1043,42 @@ function main() {
         }
         return "";
       };
+      const errorHandlingResolutionForCall = (node, signature) => {
+        if (!signature) return "";
+        let awaited;
+        try {
+          const returnType = signature.getReturnType();
+          awaited = checker.getAwaitedType(returnType);
+          if (awaited && checker.typeToString(awaited) === checker.typeToString(returnType)) return "";
+        } catch (_) {
+          return "unknown";
+        }
+        if (!awaited) return "";
+        const parent = node.parent;
+        if (parent && ts.isReturnStatement(parent)) return "propagated";
+        if (parent && ts.isPrefixUnaryExpression(parent) && parent.operator === ts.SyntaxKind.VoidKeyword) return "ignored";
+        if (parent && ts.isPropertyAccessExpression(parent) && parent.name.text === "catch" && ts.isCallExpression(parent.parent)) {
+          const handler = parent.parent.arguments && parent.parent.arguments[0];
+          if (!handler) return "unknown";
+          if ((ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) && ts.isBlock(handler.body)) {
+            return handler.body.statements.length === 0 ? "ignored" : "handled";
+          }
+          return "handled";
+        }
+        if (parent && ts.isAwaitExpression(parent)) {
+          let current = parent.parent;
+          while (current && !isFunctionNode(current)) {
+            if (ts.isTryStatement(current) && node.getStart() >= current.tryBlock.getStart() && node.getEnd() <= current.tryBlock.getEnd() && current.catchClause) {
+              return current.catchClause.block.statements.length === 0 ? "ignored" : "handled";
+            }
+            if (ts.isReturnStatement(current)) return "propagated";
+            current = current.parent;
+          }
+          return "propagated";
+        }
+        if (parent && ts.isExpressionStatement(parent)) return "ignored";
+        return "unknown";
+      };
       const walk = (node) => {
         if (node !== body && isFunctionNode(node)) return;
         const retryLoopNode = ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node) || ts.isWhileStatement(node) || ts.isDoStatement(node);
@@ -1065,7 +1101,7 @@ function main() {
             } catch (_) {}
           }
           const guard = validationGuard(node, signature);
-          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, retry_loop_resolution: retryLoopResolutionForCall(signature), resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, retry_loop_resolution: retryLoopResolutionForCall(signature), error_handling_resolution: errorHandlingResolutionForCall(node, signature), resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
           const objectType = objectTypeForConstruction(node);
