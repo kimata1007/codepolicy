@@ -976,10 +976,96 @@ func TestREL10FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestOBS06FromGoSource(t *testing.T) {
+	policy := loadObservabilityPolicy(t, "OBS-06")
+	for _, test := range []struct {
+		name, source, modules, want string
+	}{
+		{"structured slog module is allowed", `package app
+import "log/slog"
+func Run() { slog.Info("ready") }`, "log/slog", evaluator.StatusPass},
+		{"standard log is rejected", `package app
+import "log"
+func Run() { log.Print("ready") }`, "log/slog", evaluator.StatusFail},
+		{"missing logger configuration is unknown", `package app
+import "log"
+func Run() { log.Print("ready") }`, "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/app/app.go", test.source)
+			var declarations []map[string]any
+			if test.modules != "" {
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": "Run", "path": "internal/app/app.go"}, "values": map[string]string{"structured_logger_modules": test.modules}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("OBS-06 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("OBS-06 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestOBS06FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadObservabilityPolicy(t, "OBS-06")
+	for _, test := range []struct {
+		name, source, modules, want string
+	}{
+		{"configured pino module is allowed", `import pino from 'pino'; const logger = pino(); export function run() { logger.info("ready"); }`, "pino", evaluator.StatusPass},
+		{"console logger is rejected", `export function run() { console.info("ready"); }`, "pino", evaluator.StatusFail},
+		{"missing logger configuration is unknown", `export function run() { console.info("ready"); }`, "", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pino.d.ts", `declare module 'pino' { interface Logger { info(message: string): void; } function pino(): Logger; export default pino; }`)
+			writeReferenceSource(t, root, "src/app.ts", test.source)
+			var declarations []map[string]any
+			if test.modules != "" {
+				declarations = []map[string]any{{"selector": map[string]string{"kind": "function", "name": "run", "path": "src/app.ts"}, "values": map[string]string{"structured_logger_modules": test.modules}}}
+			}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("OBS-06 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("OBS-06 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
 	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "reliability")
+	loaded, err := manifest.LoadDirectory(policyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range loaded {
+		if policy.Manifest.ID == id {
+			return policy
+		}
+	}
+	t.Fatalf("%s policy is missing", id)
+	return manifest.Policy{}
+}
+
+func loadObservabilityPolicy(t *testing.T, id string) manifest.Policy {
+	t.Helper()
+	_, source, _, _ := runtime.Caller(0)
+	policyDir := filepath.Join(filepath.Dir(source), "..", "..", "policies", "reference", "observability")
 	loaded, err := manifest.LoadDirectory(policyDir)
 	if err != nil {
 		t.Fatal(err)
