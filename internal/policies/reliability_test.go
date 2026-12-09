@@ -112,6 +112,117 @@ func TestREL01FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL02FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-02")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{
+			name: "database query uses a propagated fixed timeout",
+			source: `package app
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+func Load(ctx context.Context, db *sql.DB) error {
+	queryCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := db.QueryContext(queryCtx, "SELECT 1")
+	return err
+}`,
+			want: evaluator.StatusPass,
+		},
+		{
+			name: "database query without context fails",
+			source: `package app
+import "database/sql"
+func Load(db *sql.DB) { _, _ = db.Query("SELECT 1") }`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "zero database timeout fails",
+			source: `package app
+import (
+	"context"
+	"database/sql"
+)
+func Load(ctx context.Context, db *sql.DB) {
+	queryCtx, cancel := context.WithTimeout(ctx, 0)
+	defer cancel()
+	_, _ = db.ExecContext(queryCtx, "UPDATE users SET active = true")
+}`,
+			want: evaluator.StatusFail,
+		},
+		{
+			name: "dynamic database timeout is unknown",
+			source: `package app
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+func Load(ctx context.Context, db *sql.DB, timeout time.Duration) {
+	queryCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, _ = db.ExecContext(queryCtx, "UPDATE users SET active = true")
+}`,
+			want: evaluator.StatusUnknown,
+		},
+		{
+			name: "injected context deadline is unknown",
+			source: `package app
+import (
+	"context"
+	"database/sql"
+)
+func Load(ctx context.Context, db *sql.DB) { _, _ = db.QueryContext(ctx, "SELECT 1") }`,
+			want: evaluator.StatusUnknown,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/client/client.go", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-02 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
+func TestREL02FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-02")
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"query uses a fixed statement timeout", `import type { Client } from 'pg'; export function load(db: Client) { return db.query('SELECT 1', { statement_timeout: 1500 }); }`, evaluator.StatusPass},
+		{"query without timeout fails", `import type { Client } from 'pg'; export function load(db: Client) { return db.query('SELECT 1'); }`, evaluator.StatusFail},
+		{"zero timeout fails", `import type { Client } from 'pg'; export function load(db: Client) { return db.query('SELECT 1', { query_timeout: 0 }); }`, evaluator.StatusFail},
+		{"negative timeout fails", `import type { Client } from 'pg'; export function load(db: Client) { return db.query('SELECT 1', { query_timeout: -1 }); }`, evaluator.StatusFail},
+		{"dynamic timeout is unknown", `import type { Client } from 'pg'; export function load(db: Client, timeout: number) { return db.query('SELECT 1', { query_timeout: timeout }); }`, evaluator.StatusUnknown},
+		{"dynamic options are unknown", `import type { Client } from 'pg'; export function load(db: Client, options: object) { return db.query('SELECT 1', options); }`, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/pg.d.ts", "declare module 'pg' { export interface Client { query(sql: string, options?: { query_timeout?: number; statement_timeout?: number; timeout?: number } | object): Promise<unknown> } }\n")
+			writeReferenceSource(t, root, "src/client.ts", test.source)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-02 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

@@ -213,6 +213,8 @@ type SemanticOperation struct {
 	DatabaseTableResolution      string         `json:"database_table_resolution,omitempty"`
 	DatabaseQueryInputs          []string       `json:"database_query_inputs,omitempty"`
 	DatabaseQueryResolution      string         `json:"database_query_resolution,omitempty"`
+	DatabaseTimeoutNanos         int64          `json:"database_timeout_ns,omitempty"`
+	DatabaseTimeoutResolution    string         `json:"database_timeout_resolution,omitempty"`
 	LockMode                     string         `json:"lock_mode,omitempty"`
 	LockCallback                 string         `json:"lock_callback,omitempty"`
 	LockCallbackResolution       string         `json:"lock_callback_resolution,omitempty"`

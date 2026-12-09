@@ -296,6 +296,10 @@ func Build(metadata model.Metadata, repository goloader.Result, analysis goanaly
 			codepolicyAttributes["table_name"] = operation.DatabaseTable
 			codepolicyAttributes["table_resolution"] = operation.DatabaseTableResolution
 			codepolicyAttributes["database_query_resolution"] = operation.DatabaseQueryResolution
+			codepolicyAttributes["database_timeout_resolution"] = operation.DatabaseTimeoutResolution
+			if operation.DatabaseTimeoutResolution == "exact" {
+				codepolicyAttributes["database_timeout_ns"] = operation.DatabaseTimeoutNanos
+			}
 		}
 		operationNode := addNodeWithKey("operation", operation.Kind, operation.Kind+":"+source, location, map[string]map[string]any{
 			"codepolicy": codepolicyAttributes,

@@ -319,6 +319,10 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 			attributes["table_name"] = operation.DatabaseTable
 			attributes["table_resolution"] = operation.DatabaseTableResolution
 			attributes["database_query_resolution"] = operation.DatabaseQueryResolution
+			attributes["database_timeout_resolution"] = operation.DatabaseTimeoutResolution
+			if operation.DatabaseTimeoutResolution == "exact" {
+				attributes["database_timeout_ns"] = operation.DatabaseTimeoutNanos
+			}
 		}
 		if strings.HasPrefix(operation.Kind, "transaction.") || strings.HasPrefix(operation.Kind, "database.") {
 			attributes["database_handle_resolution"] = operation.DatabaseHandleResolution

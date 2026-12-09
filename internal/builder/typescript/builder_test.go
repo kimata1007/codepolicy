@@ -36,6 +36,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	write("src/pg.d.ts", "declare module 'pg' { export class Client { query(sql: string, ...values: unknown[]): Promise<unknown> } }\n")
 	write("src/express.d.ts", "declare module 'express' { export interface Router { get(path: string, handler: (request: unknown, response: unknown) => void): void; post(path: string, handler: (request: unknown, response: unknown) => void): void } }\n")
 	write("src/fs.d.ts", "declare module 'node:fs/promises' { export function readFile(path: string): Promise<string> }\n")
+	write("src/db.ts", "import { Client } from 'pg'\nexport async function timeoutLoad(client: Client): Promise<unknown> { return client.query('SELECT 1', { query_timeout: 2500 }) }\nexport async function negativeTimeoutLoad(client: Client): Promise<unknown> { return client.query('SELECT 1', { query_timeout: -1 }) }\nexport async function dynamicTimeoutLoad(client: Client, timeout: number): Promise<unknown> { return client.query('SELECT 1', { query_timeout: timeout }) }\n")
 	write("src/handler.ts", "import { user } from './model.js'\nimport { Client } from 'pg'\nimport { readFile } from 'node:fs/promises'\nimport type { Router } from 'express'\nexport function current(id: string): User { if (id.length > 0) return user(id); return { id: '' } }\nexport function dispatch(fn: (value: string) => string, value: string): string { return fn(value) }\nexport async function request(): Promise<Response> { console.info('request'); return fetch('https://api.example.test/health', { method: 'GET', signal: AbortSignal.timeout(5000) }) }\nexport async function defaultRequest(): Promise<Response> { return fetch('https://defaults.example.test/health') }\nexport async function dynamicTimeout(milliseconds: number): Promise<Response> { const signal = AbortSignal.timeout(milliseconds); return fetch('https://dynamic.example.test/health', { signal }) }\nexport async function load(client: Client): Promise<unknown> { return client.query('SELECT 1') }\nexport async function persist(client: Client, value: string): Promise<unknown> { return client.query('UPDATE users SET name = $1', value) }\nexport async function loadFile(): Promise<string> { return readFile('./data.json') }\nexport function route(router: Router, handler: (request: unknown, response: unknown) => void): void { router.get('/health', handler); router.post('/users', (_request, _response) => {}) }\n")
 	repository, err := loader.Load(loader.Options{Root: root})
 	if err != nil {
@@ -55,7 +56,7 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 	if len(system.Metadata.Languages) != 1 || system.Metadata.Languages[0] != "typescript" {
 		t.Fatalf("languages = %v", system.Metadata.Languages)
 	}
-	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasSemanticInput, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasDefaultFetchMethod, hasRoute, hasFileRead, hasExactRequestTimeout, hasUnknownRequestTimeout, hasAbsentRequestTimeout bool
+	var hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasSemanticInput, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasDefaultFetchMethod, hasRoute, hasFileRead, hasExactRequestTimeout, hasUnknownRequestTimeout, hasAbsentRequestTimeout, hasExactDatabaseTimeout, hasUnknownDatabaseTimeout, hasNegativeDatabaseTimeout bool
 	for _, item := range system.Nodes {
 		if item.Name == "user" && item.Attributes["typescript"]["type"] != "" {
 			hasTypedDeclaration = true
@@ -79,6 +80,15 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "database.read" {
 			hasDatabaseRead = len(item.EvidenceIDs) > 0
+			if item.Attributes["codepolicy"]["database_timeout_ns"] == int64(2500000000) && item.Attributes["codepolicy"]["database_timeout_resolution"] == "exact" {
+				hasExactDatabaseTimeout = true
+			}
+			if item.Attributes["codepolicy"]["database_timeout_resolution"] == "unknown" {
+				hasUnknownDatabaseTimeout = true
+			}
+			if item.Attributes["codepolicy"]["database_timeout_ns"] == int64(-1000000) && item.Attributes["codepolicy"]["database_timeout_resolution"] == "exact" {
+				hasNegativeDatabaseTimeout = true
+			}
 		}
 		if item.Kind == "operation" && item.Attributes["codepolicy"]["operation"] == "api.route" {
 			hasRoute = hasRoute || (item.Attributes["codepolicy"]["method"] == "POST" && item.Attributes["codepolicy"]["path"] == "/users")
@@ -113,8 +123,8 @@ func TestBuildEndToEndTypeScriptSystemModel(t *testing.T) {
 			hasUnknownCallFact = true
 		}
 	}
-	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasSemanticInput || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead || !hasSafeDestination || !hasDefaultFetchMethod || !hasRoute || !hasFileRead || !hasExactRequestTimeout || !hasUnknownRequestTimeout || !hasAbsentRequestTimeout {
-		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t semantic input=%t unknown call=%t network operation=%t log operation=%t database read=%t safe destination=%t default fetch method=%t route=%t file read=%t calls=%+v operations=%+v", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasSemanticInput, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasSafeDestination, hasDefaultFetchMethod, hasRoute, hasFileRead, analysis.Calls, analysis.SemanticOperations)
+	if !hasTypedDeclaration || !hasDependency || !hasCall || !hasBranch || !hasInterproceduralFlow || !hasSemanticInput || !hasUnknownCallFact || !hasNetworkOperation || !hasLogOperation || !hasDatabaseRead || !hasSafeDestination || !hasDefaultFetchMethod || !hasRoute || !hasFileRead || !hasExactRequestTimeout || !hasUnknownRequestTimeout || !hasAbsentRequestTimeout || !hasExactDatabaseTimeout || !hasUnknownDatabaseTimeout || !hasNegativeDatabaseTimeout {
+		t.Fatalf("typed declaration=%t dependency=%t call=%t branch=%t interprocedural flow=%t semantic input=%t unknown call=%t network operation=%t log operation=%t database read=%t database timeout exact=%t unknown=%t negative=%t safe destination=%t default fetch method=%t route=%t file read=%t calls=%+v operations=%+v", hasTypedDeclaration, hasDependency, hasCall, hasBranch, hasInterproceduralFlow, hasSemanticInput, hasUnknownCallFact, hasNetworkOperation, hasLogOperation, hasDatabaseRead, hasExactDatabaseTimeout, hasUnknownDatabaseTimeout, hasNegativeDatabaseTimeout, hasSafeDestination, hasDefaultFetchMethod, hasRoute, hasFileRead, analysis.Calls, analysis.SemanticOperations)
 	}
 	coverage := map[string]string{}
 	for _, item := range system.Coverage {
