@@ -899,6 +899,83 @@ func TestREL09FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL10FromGoSource(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-10")
+	for _, test := range []struct {
+		name, source string
+		checkMethod  bool
+		want         string
+	}{
+		{"successful idempotency check guards update", `package app
+import "errors"
+type Processor struct { complete bool }
+func (p *Processor) CheckRequest(key string) error { if key == "" { return errors.New("missing key") }; return nil }
+func (p *Processor) Apply(key string) error { if err := p.CheckRequest(key); err != nil { return err }; p.complete = true; return nil }`, true, evaluator.StatusPass},
+		{"update without a check fails", `package app
+type Processor struct { complete bool }
+func (p *Processor) Apply(key string) error { p.complete = true; return nil }`, true, evaluator.StatusFail},
+		{"boolean check semantics are unknown", `package app
+type Processor struct { complete bool }
+func (p *Processor) CheckRequest(key string) bool { return key != "" }
+func (p *Processor) Apply(key string) error { if !p.CheckRequest(key) { return nil }; p.complete = true; return nil }`, true, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			writeReferenceSource(t, root, "internal/app/app.go", test.source)
+			values := map[string]string{"idempotency_required": "true"}
+			if test.checkMethod {
+				values["idempotency_check_methods"] = "CheckRequest"
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "method", "name": "Apply", "path": "internal/app/app.go"}, "values": values}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("REL-10 from Go source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-10 Go non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL10FromTypeScriptSource(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-10")
+	for _, test := range []struct {
+		name, source string
+		checkMethod  bool
+		want         string
+	}{
+		{"successful boolean check guards update", `export class Processor { private complete = false; private checkRequest(key: string): boolean { return key.length > 0; } apply(key: string): boolean { if (!this.checkRequest(key)) return false; this.complete = true; return true; } }`, true, evaluator.StatusPass},
+		{"update without a check fails", `export class Processor { private complete = false; apply(key: string): boolean { this.complete = true; return true; } }`, true, evaluator.StatusFail},
+		{"check call without a guard is unknown", `export class Processor { private complete = false; private checkRequest(key: string): boolean { return key.length > 0; } apply(key: string): boolean { this.checkRequest(key); this.complete = true; return true; } }`, true, evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/app.ts", test.source)
+			values := map[string]string{"idempotency_required": "true"}
+			if test.checkMethod {
+				values["idempotency_check_methods"] = "checkRequest"
+			}
+			declarations := []map[string]any{{"selector": map[string]string{"kind": "method", "name": "apply", "path": "src/app.ts"}, "values": values}}
+			result := evaluateArchitectureSource(t, policy, root, declarations)
+			if result.Status != test.want {
+				t.Fatalf("REL-10 from TypeScript source = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-10 TypeScript non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
