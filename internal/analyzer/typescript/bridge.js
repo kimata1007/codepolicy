@@ -1130,7 +1130,10 @@ function main() {
         ts.forEachChild(node, walk);
       };
       if (ts.isBlock(body)) walk(body);
-      else connectExpression(body, returnID, "return");
+      else {
+        connectExpression(body, returnID, "return");
+        walk(body);
+      }
     }
 
     for (const source of program.getSourceFiles()) {
