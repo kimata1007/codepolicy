@@ -555,6 +555,24 @@ function main() {
       if (baseModule === "pg" && name === "release") return { kind: "database.connection.release", module, symbol: name };
       if (["pg", "mysql", "mysql2", "sequelize", "knex"].includes(baseModule) && /^(query|execute|raw)$/.test(name)) {
         const queryArgument = node.arguments && node.arguments.length ? node.arguments[0] : null;
+        const timeoutOptions = queryArgument && ts.isObjectLiteralExpression(queryArgument)
+          ? queryArgument
+          : node.arguments && node.arguments[1] && ts.isObjectLiteralExpression(node.arguments[1])
+            ? node.arguments[1] : null;
+        const databaseTimeoutOption = ["query_timeout", "statement_timeout", "timeout"]
+          .map((key) => propertyExpression(timeoutOptions, key)).find(Boolean);
+        let databaseTimeout = { database_timeout_ns: 0, database_timeout_resolution: "absent" };
+        if (databaseTimeoutOption) {
+          const milliseconds = ts.isNumericLiteral(databaseTimeoutOption) ? Number(databaseTimeoutOption.text) :
+            ts.isPrefixUnaryExpression(databaseTimeoutOption) && databaseTimeoutOption.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(databaseTimeoutOption.operand)
+              ? -Number(databaseTimeoutOption.operand.text) : NaN;
+          databaseTimeout = Number.isSafeInteger(milliseconds)
+            ? { database_timeout_ns: milliseconds * 1000000, database_timeout_resolution: "exact" }
+            : { database_timeout_ns: 0, database_timeout_resolution: "unknown" };
+        } else if ((timeoutOptions && timeoutOptions.properties.some(ts.isSpreadAssignment)) ||
+                   (node.arguments && node.arguments.length > 1 && !ts.isObjectLiteralExpression(node.arguments[1]))) {
+          databaseTimeout = { database_timeout_ns: 0, database_timeout_resolution: "unknown" };
+        }
         const sql = queryArgument && ts.isStringLiteralLike(queryArgument) ? queryArgument.text.trim() : "";
         if (/^(begin|start transaction)\b/i.test(sql)) return { kind: "transaction.begin", module, symbol: name };
         if (/^commit\b/i.test(sql)) return { kind: "transaction.commit", module, symbol: name };
@@ -577,7 +595,7 @@ function main() {
         }
         const database_query_inputs = node.arguments && node.arguments.length ? directValueIDsForExpression(node.arguments[0]) : [];
         const database_query_resolution = queryArgument && ts.isStringLiteralLike(queryArgument) ? "literal" : database_query_inputs.length ? "dynamic" : "unknown";
-        return { kind: operation, module, symbol: name, database_table, database_table_resolution, database_query_inputs, database_query_resolution };
+        return { kind: operation, module, symbol: name, database_table, database_table_resolution, database_query_inputs, database_query_resolution, ...databaseTimeout };
       }
       if (baseModule === "@prisma/client") {
         if (/^(findUnique|findFirst|findMany|count|aggregate|groupBy)$/.test(name)) return { kind: "database.read", module, symbol: name };

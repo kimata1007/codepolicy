@@ -510,6 +510,7 @@ func Timed(ctx context.Context, client *http.Client) error {
 	if err != nil { return err }
 	return resp.Body.Close()
 }
+
 func Untimed(client *http.Client) error {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.example.test", nil)
 	if err != nil { return err }
@@ -573,6 +574,78 @@ func Dynamic(ctx context.Context, client *http.Client, timeout time.Duration) er
 	for name := range want {
 		if !found[name] {
 			t.Errorf("no network.request fact found for %s", name)
+		}
+	}
+}
+
+func TestBuildLinksDatabaseOperationsToPropagatedContextTimeouts(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/dbtime\n\ngo 1.27.4\n")
+	write(t, root, "main.go", `package app
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+func Fixed(ctx context.Context, db *sql.DB) {
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _ = db.QueryContext(queryCtx, "SELECT 1")
+}
+func Missing(db *sql.DB) { _, _ = db.Query("SELECT 1") }
+func Dynamic(ctx context.Context, db *sql.DB, timeout time.Duration) {
+	queryCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, _ = db.ExecContext(queryCtx, "UPDATE users SET name = 'x'")
+}
+func Injected(ctx context.Context, db *sql.DB) { _, _ = db.QueryContext(ctx, "SELECT 1") }
+`)
+	loaded, err := goloader.Load(goloader.Options{Root: root, GOOS: "linux", GOARCH: "amd64", GoVersion: "1.27.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := goanalyzer.Analyze(root, loaded.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(model.Metadata{}, loaded, analysis, goanalyzer.BuildCallGraph(analysis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]any{
+		"Fixed":    {"database_timeout_resolution": "exact", "database_timeout_ns": int64(5000000000)},
+		"Missing":  {"database_timeout_resolution": "absent"},
+		"Dynamic":  {"database_timeout_resolution": "unknown"},
+		"Injected": {"database_timeout_resolution": "unknown"},
+	}
+	found := map[string]bool{}
+	for _, fact := range got.Facts {
+		if fact.Kind != "database.read" && fact.Kind != "database.write" && fact.Kind != "database.query" {
+			continue
+		}
+		for _, edge := range got.Edges {
+			if edge.Kind != "contains" || edge.To != fact.Subject {
+				continue
+			}
+			caller, ok := got.Nodes[edge.From]
+			if !ok || caller.Kind != "function" {
+				continue
+			}
+			attributes, ok := want[caller.Name]
+			if !ok {
+				continue
+			}
+			for key, expected := range attributes {
+				if actual := fact.Attributes["codepolicy"][key]; actual != expected {
+					t.Fatalf("%s %s = %#v, want %#v", caller.Name, key, actual, expected)
+				}
+			}
+			found[caller.Name] = true
+		}
+	}
+	for name := range want {
+		if !found[name] {
+			t.Errorf("no database operation fact found for %s", name)
 		}
 	}
 }

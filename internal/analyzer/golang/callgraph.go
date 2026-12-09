@@ -30,43 +30,45 @@ type CallGraph struct {
 }
 
 type Call struct {
-	Caller                   string
-	Target                   string
-	Interface                string
-	Kind                     string
-	Resolution               string
-	File                     string
-	Line                     int
-	Column                   int
-	Destination              string
-	DestinationResolution    string
-	RequestMethod            string
-	RequestPath              string
-	RequestTimeoutNanos      int64
-	RequestTimeoutResolution string
-	RequestScheme            string
-	RequestSchemeResolution  string
-	RequestResolution        string
-	RouteMethod              string
-	RoutePath                string
-	RouteHandler             string
-	RouteResolution          string
-	RouteHandlerResolution   string
-	DurationNanos            int64
-	DurationResolution       string
-	ResponseStatus           int64
-	ResponseResolution       string
-	ResponseBodyResolution   string
-	RequestSchema            map[string]any
-	RequestSchemaResolution  string
-	ResponseSchema           map[string]any
-	ResponseSchemaResolution string
-	SSAOperationID           string
-	SSAReceiverValueID       string
-	SSAReceiverType          string
-	SemanticTarget           string
-	StringArgument           string
-	DatabaseQueryValueID     string
+	Caller                    string
+	Target                    string
+	Interface                 string
+	Kind                      string
+	Resolution                string
+	File                      string
+	Line                      int
+	Column                    int
+	Destination               string
+	DestinationResolution     string
+	RequestMethod             string
+	RequestPath               string
+	RequestTimeoutNanos       int64
+	RequestTimeoutResolution  string
+	DatabaseTimeoutNanos      int64
+	DatabaseTimeoutResolution string
+	RequestScheme             string
+	RequestSchemeResolution   string
+	RequestResolution         string
+	RouteMethod               string
+	RoutePath                 string
+	RouteHandler              string
+	RouteResolution           string
+	RouteHandlerResolution    string
+	DurationNanos             int64
+	DurationResolution        string
+	ResponseStatus            int64
+	ResponseResolution        string
+	ResponseBodyResolution    string
+	RequestSchema             map[string]any
+	RequestSchemaResolution   string
+	ResponseSchema            map[string]any
+	ResponseSchemaResolution  string
+	SSAOperationID            string
+	SSAReceiverValueID        string
+	SSAReceiverType           string
+	SemanticTarget            string
+	StringArgument            string
+	DatabaseQueryValueID      string
 }
 
 type requestTimeout struct {
@@ -160,6 +162,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 				}
 				asyncKinds := make(map[*ast.CallExpr]string)
 				timedOutContexts := make(map[types.Object]requestTimeout)
+				contextCancelFunctions := make(map[types.Object]bool)
 				requestTimeouts := make(map[types.Object]requestTimeout)
 				requestMetadata := make(map[types.Object]httpRequestMetadata)
 				ast.Inspect(function.Body, func(node ast.Node) bool {
@@ -182,6 +185,11 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 							if packagePath == "context" && (symbol == "WithTimeout" || symbol == "WithTimeoutCause") {
 								duration, resolution := resolveContextTimeout(pkg.typeInfo, call, target)
 								timedOutContexts[left] = requestTimeout{durationNanos: duration, resolution: resolution}
+								if index+1 < len(statement.Lhs) {
+									if cancel := objectForIdentifier(pkg.typeInfo, statement.Lhs[index+1]); cancel != nil {
+										contextCancelFunctions[cancel] = true
+									}
+								}
 							}
 							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequestWithContext" && len(call.Args) > 0 {
 								requestTimeouts[left] = contextTimeoutForExpression(pkg.typeInfo, call.Args[0], timedOutContexts)
@@ -208,6 +216,11 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 							if packagePath == "context" && (symbol == "WithTimeout" || symbol == "WithTimeoutCause") {
 								duration, resolution := resolveContextTimeout(pkg.typeInfo, call, target)
 								timedOutContexts[left] = requestTimeout{durationNanos: duration, resolution: resolution}
+								if index+1 < len(statement.Names) {
+									if cancel := objectForIdentifier(pkg.typeInfo, statement.Names[index+1]); cancel != nil {
+										contextCancelFunctions[cancel] = true
+									}
+								}
 							}
 							if strings.HasPrefix(packagePath, "net/http") && symbol == "NewRequestWithContext" && len(call.Args) > 0 {
 								requestTimeouts[left] = contextTimeoutForExpression(pkg.typeInfo, call.Args[0], timedOutContexts)
@@ -261,6 +274,8 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 						item.Target = qualifiedObjectName(object)
 						item.Interface = interfaceName(pkg.typeInfo.Selections[selection].Recv())
 						result.Coverage = "partial"
+					} else if variable, ok := object.(*types.Var); ok && contextCancelFunctions[variable] {
+						item.Target, item.Resolution = "context.CancelFunc", "external"
 					} else if target := functionIDs[object]; target != "" {
 						item.Target, item.Resolution = target, "exact"
 					} else if function, ok := object.(*types.Func); ok {
@@ -297,6 +312,10 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					if timeout := resolveHTTPTimeout(pkg.typeInfo, call, item.Target, timedOutContexts, requestTimeouts); timeout.resolution != "" {
 						item.RequestTimeoutNanos = timeout.durationNanos
 						item.RequestTimeoutResolution = timeout.resolution
+					}
+					if timeout := resolveDatabaseTimeout(pkg.typeInfo, call, item.Target, timedOutContexts); timeout.resolution != "" {
+						item.DatabaseTimeoutNanos = timeout.durationNanos
+						item.DatabaseTimeoutResolution = timeout.resolution
 					}
 					if item.Target != "" {
 						item.ResponseStatus, item.ResponseResolution = resolveHTTPResponseStatus(pkg.typeInfo, call, item.Target)
@@ -827,6 +846,25 @@ func resolveHTTPTimeout(info *types.Info, call *ast.CallExpr, target string, con
 	default:
 		return requestTimeout{}
 	}
+}
+
+func resolveDatabaseTimeout(info *types.Info, call *ast.CallExpr, target string, contexts map[types.Object]requestTimeout) requestTimeout {
+	packagePath, symbol := splitQualifiedTarget(target)
+	if !(strings.HasPrefix(packagePath, "database/sql") || strings.HasPrefix(packagePath, "github.com/jmoiron/sqlx")) {
+		return requestTimeout{}
+	}
+	if !(strings.HasPrefix(symbol, "Query") || strings.HasPrefix(symbol, "QueryRow") || strings.HasPrefix(symbol, "Exec") || symbol == "Get" || symbol == "Select" || symbol == "NamedExec") {
+		return requestTimeout{}
+	}
+	contextMethod := symbol == "QueryContext" || symbol == "QueryRowContext" || symbol == "ExecContext" ||
+		symbol == "GetContext" || symbol == "SelectContext" || symbol == "NamedExecContext"
+	if !contextMethod {
+		return requestTimeout{resolution: "absent"}
+	}
+	if len(call.Args) == 0 {
+		return requestTimeout{resolution: "unknown"}
+	}
+	return contextTimeoutForExpression(info, call.Args[0], contexts)
 }
 
 func resolveHTTPResponseStatus(info *types.Info, call *ast.CallExpr, target string) (int64, string) {

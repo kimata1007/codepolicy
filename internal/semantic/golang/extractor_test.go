@@ -22,11 +22,12 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 		{Caller: "cache-write-method", Target: "github.com/redis/go-redis/v9.(*Client).Set", Resolution: "external", File: "cache_method.go", Line: 10, Column: 9},
 		{Caller: "release", Target: "database/sql.Close", Kind: "defer", Resolution: "external", File: "db.go", Line: 24, Column: 4},
 		{Caller: "timeout", Target: "context.WithTimeout", Resolution: "external", File: "http.go", Line: 30, Column: 18, DurationNanos: 3000000000, DurationResolution: "exact"},
+		{Caller: "timeout-cancel", Target: "context.CancelFunc", Resolution: "external", File: "http.go", Line: 31, Column: 9},
 	}
 	got := Extract(calls)
-	want := map[string]int{"database.read": 2, "database.write": 2, "network.request": 1, "log.write": 1, "process.exec": 1, "cache.read": 1, "cache.write": 3, "resource.release": 1, "resource.acquire": 2, "reliability.timeout": 1}
-	if len(got) != 15 {
-		t.Fatalf("Extract() returned %#v, want 15 operations", got)
+	want := map[string]int{"database.read": 2, "database.write": 2, "network.request": 1, "log.write": 1, "process.exec": 1, "cache.read": 1, "cache.write": 3, "resource.release": 1, "resource.acquire": 2, "reliability.timeout": 1, "reliability.timeout.cancel": 1}
+	if len(got) != 16 {
+		t.Fatalf("Extract() returned %#v, want 16 operations", got)
 	}
 	for index, operation := range got {
 		if want[operation.Kind] == 0 {
@@ -48,6 +49,20 @@ func TestExtractRecognizesResolvedStandardLibraryOperations(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("Extract() missed operation kinds: %#v", want)
 	}
+}
+
+func TestExtractPreservesDatabaseTimeoutMetadata(t *testing.T) {
+	got := Extract([]goanalyzer.Call{{
+		Caller: "load", Target: "database/sql.QueryContext", Resolution: "external",
+		File: "db.go", Line: 12, Column: 20, DatabaseTimeoutNanos: 2500000000,
+		DatabaseTimeoutResolution: "exact",
+	}})
+	for _, operation := range got {
+		if operation.Kind == "database.read" && operation.DatabaseTimeoutNanos == 2500000000 && operation.DatabaseTimeoutResolution == "exact" {
+			return
+		}
+	}
+	t.Fatalf("Extract() database timeout = %#v", got)
 }
 
 func TestDatabaseTableExtractsOnlySupportedLiteralStatements(t *testing.T) {

@@ -11,35 +11,37 @@ import (
 // Operation describes a recognized side-effecting library call. Target retains
 // the resolved symbol for evidence and policy-specific interpretation.
 type Operation struct {
-	Kind                     string
-	CallKind                 string
-	Caller                   string
-	Target                   string
-	Resolution               string
-	File                     string
-	Line                     int
-	Column                   int
-	Package                  string
-	Symbol                   string
-	Destination              string
-	DestinationResolution    string
-	RequestMethod            string
-	RequestPath              string
-	RequestTimeoutNanos      int64
-	RequestTimeoutResolution string
-	RequestScheme            string
-	RequestSchemeResolution  string
-	RequestResolution        string
-	DurationNanos            int64
-	DurationResolution       string
-	SSAOperationID           string
-	SSAReceiverValueID       string
-	SSAReceiverType          string
-	LockMode                 string
-	DatabaseTable            string
-	DatabaseTableResolution  string
-	DatabaseQueryValueID     string
-	DatabaseQueryResolution  string
+	Kind                      string
+	CallKind                  string
+	Caller                    string
+	Target                    string
+	Resolution                string
+	File                      string
+	Line                      int
+	Column                    int
+	Package                   string
+	Symbol                    string
+	Destination               string
+	DestinationResolution     string
+	RequestMethod             string
+	RequestPath               string
+	RequestTimeoutNanos       int64
+	RequestTimeoutResolution  string
+	DatabaseTimeoutNanos      int64
+	DatabaseTimeoutResolution string
+	RequestScheme             string
+	RequestSchemeResolution   string
+	RequestResolution         string
+	DurationNanos             int64
+	DurationResolution        string
+	SSAOperationID            string
+	SSAReceiverValueID        string
+	SSAReceiverType           string
+	LockMode                  string
+	DatabaseTable             string
+	DatabaseTableResolution   string
+	DatabaseQueryValueID      string
+	DatabaseQueryResolution   string
 }
 
 // Extract recognizes a conservative set of standard-library operations. It
@@ -93,6 +95,7 @@ func Extract(calls []goanalyzer.Call) []Operation {
 				RequestMethod: call.RequestMethod, RequestPath: call.RequestPath, RequestScheme: call.RequestScheme,
 				RequestSchemeResolution: call.RequestSchemeResolution, RequestResolution: call.RequestResolution,
 				RequestTimeoutNanos: call.RequestTimeoutNanos, RequestTimeoutResolution: call.RequestTimeoutResolution,
+				DatabaseTimeoutNanos: call.DatabaseTimeoutNanos, DatabaseTimeoutResolution: call.DatabaseTimeoutResolution,
 				DurationNanos: call.DurationNanos, DurationResolution: call.DurationResolution,
 				SSAOperationID: call.SSAOperationID, SSAReceiverValueID: call.SSAReceiverValueID, SSAReceiverType: call.SSAReceiverType,
 				LockMode:      lockMode(packagePath, symbol),
@@ -232,6 +235,13 @@ func isAEADSealCall(call goanalyzer.Call, packagePath, symbol string) bool {
 
 func classify(packagePath, symbol string) string {
 	switch packagePath {
+	case "context":
+		if symbol == "CancelFunc" {
+			return "reliability.timeout.cancel"
+		}
+		if symbol == "WithTimeout" || symbol == "WithTimeoutCause" {
+			return "reliability.timeout"
+		}
 	case "crypto/cipher", "crypto/aes":
 		if symbol == "Seal" {
 			return "data.encrypt"
@@ -325,10 +335,6 @@ func classify(packagePath, symbol string) string {
 	case "os/exec":
 		if symbol == "Command" || symbol == "CommandContext" {
 			return "process.exec"
-		}
-	case "context":
-		if symbol == "WithTimeout" || symbol == "WithTimeoutCause" {
-			return "reliability.timeout"
 		}
 	case "sync":
 		switch symbol {

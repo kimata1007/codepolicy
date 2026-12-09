@@ -13,3 +13,11 @@ otherwise known.
 This policy checks statically recognized source patterns. It does not prove
 that a timeout is respected by remote services or by libraries outside the
 supported analyzer catalog.
+
+`REL-02` requires positive timeouts for database reads, writes, and unresolved
+database queries. The Go analyzer recognizes `database/sql` and sqlx context
+methods when the context is a statically known `context.WithTimeout`; plain
+methods without context fail, while caller-supplied or dynamic contexts remain
+UNKNOWN. The TypeScript analyzer recognizes numeric `query_timeout`,
+`statement_timeout`, or `timeout` options on supported database query calls.
+Unsupported clients and dynamic option objects remain UNKNOWN.
