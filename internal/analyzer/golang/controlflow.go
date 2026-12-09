@@ -1012,6 +1012,47 @@ func appendSSADominatorEdges(result *ControlFlowGraph, calls CallGraph) {
 				}
 			}
 		}
+		// Calls are represented by their call-site block in the expanded CFG.
+		// Emit dominance edges for calls only from branch successors that
+		// dominate the call's own block, avoiding self-dominance edges from
+		// same-block instructions.
+		for targetIndex, block := range blocks {
+			if !reachable[targetIndex] {
+				continue
+			}
+			for _, instruction := range block.Instructions {
+				if instruction.Kind != "Call" {
+					continue
+				}
+				for candidateIndex := range candidateBlocks {
+					if !dominators[targetIndex][candidateIndex] {
+						continue
+					}
+					candidate := blocks[candidateIndex]
+					firstIndex := -1
+					if len(candidate.Instructions) > 0 {
+						firstIndex = candidate.Instructions[0].Index
+					}
+					if candidateIndex == targetIndex && instruction.Index <= firstIndex {
+						continue
+					}
+					result.Edges = append(result.Edges, ControlFlowEdge{
+						From: fmt.Sprintf("%s#ssa:%d:%d", function.ID, candidateIndex, firstIndex),
+						To:   fmt.Sprintf("%s#ssa:%d:%d", function.ID, targetIndex, instruction.Index),
+						Kind: "dominates",
+					})
+					created++
+					if created > maxControlFlowDominanceEdges {
+						result.Coverage = "partial"
+						result.Diagnostics = append(result.Diagnostics, Diagnostic{
+							Code:    "control_flow_dominance_limit",
+							Message: "the control-flow dominance relation exceeded its resource limit",
+						})
+						return
+					}
+				}
+			}
+		}
 	}
 }
 

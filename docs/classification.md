@@ -153,6 +153,8 @@ For DOM-08, classify high-impact business methods with `critical_business_operat
 
 For OBS-01, classify sensitive read methods with `sensitive_data_access: "true"` and set `audit_methods` to comma-separated exact method names. Recognized database, file, and cache reads must be dominated by a successful audit branch. Go supports error-nil guards and TypeScript supports direct boolean guards; unsupported guard forms and missing control-flow locations return UNKNOWN.
 
+For OBS-03, classify methods that require error-path logging with `error_logging_required: "true"`. The Go slice checks statically resolved calls returning `error` and requires a recognized `log` or `log/slog` operation on the non-nil error branch. The TypeScript slice checks `Promise.catch` calls with a directly visible callback and requires a recognized log operation inside that callback. Missing logging fails; unresolved calls or handlers and unsupported control-flow shapes return UNKNOWN. Logging inside indirect helper functions is not inferred.
+
 For DOM-09, classify each governed domain type with `domain_object_type: "true"` and set `domain_object_factory_methods` to a comma-separated list of exact, package-qualified Go function names (for example, `example.com/app.NewRefund`). The Go slice records named-struct composite literals, `new(T)`, conversions, and calls returning the classified type. Direct constructions must occur inside a listed factory; calls returning the type must target a listed factory. Unresolved type or call identity and missing factory configuration return UNKNOWN.
 
 

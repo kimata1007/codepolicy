@@ -179,6 +179,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if call.ErrorHandlingResolution != "" {
 			callAttributes["error_handling_resolution"] = call.ErrorHandlingResolution
 		}
+		if call.ErrorHandlerFunction != "" {
+			if handlerFunction := symbols[call.ErrorHandlerFunction]; handlerFunction != "" {
+				callAttributes["error_handler_function"] = handlerFunction
+			}
+		}
 		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": callAttributes})
 	}
 	for _, construction := range analysis.ObjectConstructions {

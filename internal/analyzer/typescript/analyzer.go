@@ -103,6 +103,7 @@ type Call struct {
 	ResultStatus            string `json:"result_status"`
 	RetryLoopResolution     string `json:"retry_loop_resolution,omitempty"`
 	ErrorHandlingResolution string `json:"error_handling_resolution,omitempty"`
+	ErrorHandlerFunction    string `json:"error_handler_function,omitempty"`
 	Resolution              string `json:"resolution"`
 	File                    string `json:"file"`
 	Line                    int    `json:"line"`

@@ -1243,6 +1243,7 @@ func Serve() error {
 	update(value)
 	return nil
 }
+
 func load() (string, error) { return "", nil }
 func update(string) {}
 `)
@@ -1288,6 +1289,40 @@ func update(string) {}
 	if controlFlowReachable(graph.Edges, errorReturn, protectedCall) {
 		t.Fatal("the non-nil error return path can reach the protected update call")
 	}
+}
+
+func TestBuildControlFlowDominatesErrorBranchLoggingCall(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "app.go", `package app
+import ("errors"; "log")
+type Store struct{}
+func (s *Store) Save() error { return errors.New("failed") }
+func (s *Store) Work() error { if err := s.Save(); err != nil { log.Print(err); return err }; return nil }
+`)
+	analysis, err := Analyze(root, []golang.Package{{ImportPath: "example.com/app", Name: "app", Files: []string{"app.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := BuildControlFlow(analysis, BuildCallGraph(analysis))
+	blocks := make(map[string]ControlFlowBlock, len(graph.Blocks))
+	for _, block := range graph.Blocks {
+		blocks[block.ID] = block
+	}
+	var failureSuccessor string
+	for _, edge := range graph.Edges {
+		if edge.Kind == "branch.true" && edge.Condition == "error_non_nil" {
+			failureSuccessor = edge.To
+		}
+	}
+	if failureSuccessor == "" {
+		t.Fatal("missing non-nil error branch")
+	}
+	for _, edge := range graph.Edges {
+		if edge.Kind == "dominates" && edge.From == failureSuccessor && blocks[edge.To].Kind == "ssa.Call" {
+			return
+		}
+	}
+	t.Fatalf("error failure branch does not dominate its logging call: %#v", graph.Edges)
 }
 
 func TestBuildControlFlowKeepsLeafReturnsAtTheirCallSites(t *testing.T) {
