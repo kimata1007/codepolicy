@@ -56,7 +56,7 @@ func TestOBS03FromTypeScriptSource(t *testing.T) {
 	}
 	policy := loadObservabilityPolicy(t, "OBS-03")
 	for _, test := range []struct{ name, source, want string }{
-		{"logs in the promise catch callback", `export class Worker { async run():Promise<Response> { return fetch("https://example.test").catch((error:unknown) => { console.error(error); throw error; }); } }`, evaluator.StatusPass},
+		{"logs in the promise catch callback", `export class Worker { async run():Promise<Response> { return fetch("https://example.test").catch((error:unknown) => { console.error(error); return new Response(); }); } }`, evaluator.StatusPass},
 		{"promise catch callback without a log fails", `export class Worker { async run():Promise<Response> { return fetch("https://example.test").catch((_error:unknown) => new Response()); } }`, evaluator.StatusFail},
 		{"external error handler is unknown", `declare const handler:(error:unknown) => Response; export class Worker { async run():Promise<Response> { return fetch("https://example.test").catch(handler); } }`, evaluator.StatusUnknown},
 	} {
