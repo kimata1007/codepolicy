@@ -1,0 +1,11 @@
+id: OBS-03
+title: Require logging on classified error paths
+query: data.codepolicy.observability.obs03.result
+model_version: "0.1"
+requires:
+  - feature: call_graph
+    scope: repository
+    coverage: complete
+  - feature: control_flow
+    scope: repository
+    coverage: complete

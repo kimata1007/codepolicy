@@ -15,6 +15,15 @@ listed boolean check's successful branch to dominate the write. Missing audit
 calls fail, while unrecognized guard semantics or indirect state changes are
 UNKNOWN.
 
+`OBS-03` requires methods classified with `error_logging_required: "true"` to
+log on each recognized error failure path. The Go slice handles statically
+resolved calls returning `error`, checks the non-nil error branch, and
+recognizes standard `log` and `log/slog` operations. The TypeScript slice
+handles `Promise.catch` with a directly visible function or arrow callback and
+recognizes supported logging operations in that callback. A missing log fails;
+unresolved calls, handlers, and unsupported error-control-flow shapes are
+UNKNOWN. The policy does not infer logging performed by indirect helpers.
+
 `OBS-06` restricts recognized logging calls in a classified function to its
 `structured_logger_modules` allowlist. Go recognizes standard `log` and
 `log/slog` calls. TypeScript recognizes global `console` and selected

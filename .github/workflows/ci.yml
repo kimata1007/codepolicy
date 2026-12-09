@@ -99,6 +99,12 @@ jobs:
     with:
       test-pattern: 'TestDOM.*TypeScript'
 
+  typescript-policy-observability:
+    name: TypeScript observability policies
+    uses: ./.github/workflows/typescript-policy-tests.yml
+    with:
+      test-pattern: 'TestOBS.*TypeScript'
+
   typescript-policy-architecture:
     name: TypeScript architecture policies
     uses: ./.github/workflows/typescript-policy-tests.yml

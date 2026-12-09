@@ -1089,6 +1089,13 @@ function main() {
         if (parent && ts.isExpressionStatement(parent)) return "ignored";
         return "unknown";
       };
+      const errorHandlerFunctionForCall = (node) => {
+        const parent = node.parent;
+        if (!(parent && ts.isPropertyAccessExpression(parent) && parent.name.text === "catch" && ts.isCallExpression(parent.parent))) return "";
+        const handler = parent.parent.arguments && parent.parent.arguments[0];
+        if (!handler || !(ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))) return "";
+        return functionIDsByNode.get(handler) || "";
+      };
       const walk = (node) => {
         if (node !== body && isFunctionNode(node)) return;
         const retryLoopNode = ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node) || ts.isWhileStatement(node) || ts.isDoStatement(node);
@@ -1111,7 +1118,7 @@ function main() {
             } catch (_) {}
           }
           const guard = validationGuard(node, signature);
-          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, retry_loop_resolution: retryLoopResolutionForCall(signature), error_handling_resolution: errorHandlingResolutionForCall(node, signature), resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, retry_loop_resolution: retryLoopResolutionForCall(signature), error_handling_resolution: errorHandlingResolutionForCall(node, signature), error_handler_function: errorHandlerFunctionForCall(node), resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
           const objectType = objectTypeForConstruction(node);
