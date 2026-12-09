@@ -973,8 +973,80 @@ function main() {
           file: fn.file, line: position.line + 1, column: position.character + 1,
         });
       };
+      const activeRetryLoops = [];
+      const subtreeHas = (root, predicate) => {
+        let found = false;
+        const visit = (current) => {
+          if (!current || found || current !== root && isFunctionNode(current)) return;
+          if (predicate(current)) {
+            found = true;
+            return;
+          }
+          ts.forEachChild(current, visit);
+        };
+        visit(root);
+        return found;
+      };
+      const isRetryErrorCondition = (expression) => subtreeHas(expression, (current) =>
+        ts.isIdentifier(current) && (current.text === "err" || current.text === "error"));
+      const isNilSuccessCondition = (expression) => {
+        if (!ts.isBinaryExpression(expression) || ![ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken].includes(expression.operatorToken.kind)) return false;
+        const isError = (value) => ts.isIdentifier(value) && (value.text === "err" || value.text === "error");
+        const isNil = (value) => value.kind === ts.SyntaxKind.NullKeyword || ts.isIdentifier(value) && value.text === "undefined";
+        return isError(expression.left) && isNil(expression.right) || isNil(expression.left) && isError(expression.right);
+      };
+      const hasFiniteForLoopBound = (loop) => {
+        if (!ts.isForStatement(loop) || !loop.initializer || !loop.condition || !loop.incrementor || !ts.isVariableDeclarationList(loop.initializer) || loop.initializer.declarations.length !== 1) return false;
+        const declaration = loop.initializer.declarations[0];
+        if (!ts.isIdentifier(declaration.name) || !declaration.initializer || !ts.isNumericLiteral(declaration.initializer)) return false;
+        if (!ts.isBinaryExpression(loop.condition) || ![ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken].includes(loop.condition.operatorToken.kind)) return false;
+        if (!ts.isIdentifier(loop.condition.left) || loop.condition.left.text !== declaration.name.text || !ts.isNumericLiteral(loop.condition.right)) return false;
+        return ts.isPostfixUnaryExpression(loop.incrementor) && loop.incrementor.operator === ts.SyntaxKind.PlusPlusToken && ts.isIdentifier(loop.incrementor.operand) && loop.incrementor.operand.text === declaration.name.text;
+      };
+      const hasFiniteRetryGuard = (loop) => subtreeHas(loop.statement, (current) => {
+        if (!ts.isIfStatement(current) || !subtreeHas(current.thenStatement, (node) => ts.isBreakStatement(node) || ts.isReturnStatement(node))) return false;
+        let counter = "";
+        let literal = false;
+        subtreeHas(current.expression, (node) => {
+          if (ts.isIdentifier(node) && /(attempt|retry|count)/i.test(node.text)) counter = node.text;
+          if (ts.isNumericLiteral(node)) literal = true;
+          return counter !== "" && literal;
+        });
+        const updated = counter && subtreeHas(loop.statement, (node) =>
+          ts.isPostfixUnaryExpression(node) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator) && ts.isIdentifier(node.operand) && node.operand.text === counter ||
+          ts.isPrefixUnaryExpression(node) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator) && ts.isIdentifier(node.operand) && node.operand.text === counter ||
+          ts.isBinaryExpression(node) && [ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken].includes(node.operatorToken.kind) && ts.isIdentifier(node.left) && node.left.text === counter);
+        return counter !== "" && literal && updated;
+      });
+      const retryLoopResolutionForLoop = (loop) => {
+        const retryPattern = subtreeHas(loop.statement, (current) => {
+          if (ts.isCatchClause(current)) return subtreeHas(current.block, (branch) => ts.isContinueStatement(branch));
+          if (!ts.isIfStatement(current) || !isRetryErrorCondition(current.expression)) return false;
+          return subtreeHas(current.thenStatement, (branch) => ts.isContinueStatement(branch)) ||
+            isNilSuccessCondition(current.expression) && subtreeHas(current.thenStatement, (branch) => ts.isReturnStatement(branch) || ts.isBreakStatement(branch)) ||
+            current.elseStatement && subtreeHas(current.elseStatement, (branch) => ts.isContinueStatement(branch));
+        });
+        if (!retryPattern) return "";
+        if (hasFiniteForLoopBound(loop) || hasFiniteRetryGuard(loop)) return "bounded";
+        if (ts.isForStatement(loop) && !loop.condition || ts.isWhileStatement(loop) && loop.expression.kind === ts.SyntaxKind.TrueKeyword) return "unbounded";
+        return "unknown";
+      };
+      const retryLoopResolutionForCall = (signature) => {
+        if (!signature) return "";
+        try {
+          if (!checker.getAwaitedType(signature.getReturnType())) return "";
+        } catch (_) {
+          return "";
+        }
+        for (let index = activeRetryLoops.length - 1; index >= 0; index--) {
+          if (activeRetryLoops[index].resolution) return activeRetryLoops[index].resolution;
+        }
+        return "";
+      };
       const walk = (node) => {
         if (node !== body && isFunctionNode(node)) return;
+        const retryLoopNode = ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node) || ts.isWhileStatement(node) || ts.isDoStatement(node);
+        if (retryLoopNode) activeRetryLoops.push({ node, resolution: retryLoopResolutionForLoop(node) });
         if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
           const target = resolveCall(node);
           const position = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart(node.getSourceFile()));
@@ -993,7 +1065,7 @@ function main() {
             } catch (_) {}
           }
           const guard = validationGuard(node, signature);
-          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
+          const call = { caller: fn.id, target: target.target, kind: callKind, ...dispatch, control_flow_block: controlBlockForNode(node), ...guard, result_status: resultStatus, retry_loop_resolution: retryLoopResolutionForCall(signature), resolution: target.resolution, file: fn.file, line: position.line + 1, column: position.character + 1 };
           calls.push(call);
           callTargetsByNode.set(node, target);
           const objectType = objectTypeForConstruction(node);
@@ -1174,6 +1246,7 @@ function main() {
         }
         if (ts.isReturnStatement(node) && node.expression) connectExpression(node.expression, returnID, "return");
         ts.forEachChild(node, walk);
+        if (retryLoopNode) activeRetryLoops.pop();
       };
       if (ts.isBlock(body)) walk(body);
       else {

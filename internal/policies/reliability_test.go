@@ -579,6 +579,127 @@ func TestREL06FromTypeScriptSource(t *testing.T) {
 	}
 }
 
+func TestREL06FromHandwrittenGoRetryLoop(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-06")
+	for _, test := range []struct {
+		name, condition, want string
+	}{
+		{"infinite retry loop", "", evaluator.StatusFail},
+		{"retry loop has finite attempt count", "attempt < 3", evaluator.StatusPass},
+		{"retry loop bound is dynamic", "attempt < maxAttempts", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+			loop := "for {"
+			if test.condition != "" {
+				loop = "for attempt := 0; " + test.condition + "; attempt++ {"
+			}
+			writeReferenceSource(t, root, "internal/client/client.go", `package client
+import "net/http"
+func Fetch() (*http.Response, error) {
+	var response *http.Response
+	var err error
+	`+loop+`
+		response, err = http.Get("https://api.example.test")
+		if err == nil { return response, nil }
+	}
+	return response, err
+}`)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-06 from handwritten Go loop = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-06 Go loop non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL06FromHandwrittenTypeScriptRetryLoop(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-06")
+	for _, test := range []struct {
+		name, header, want string
+	}{
+		{"infinite retry loop", "while (true)", evaluator.StatusFail},
+		{"retry loop has finite attempt count", "for (let attempt = 0; attempt < 3; attempt++)", evaluator.StatusPass},
+		{"retry loop bound is dynamic", "for (let attempt = 0; attempt < maxAttempts; attempt++)", evaluator.StatusUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+			writeReferenceSource(t, root, "src/client.ts", `export async function Fetch(maxAttempts = 3): Promise<Response> {
+			`+test.header+` {
+				try { return await fetch('https://api.example.test'); }
+				catch (error) { continue; }
+			}
+			throw new Error('retry limit reached');
+		}`)
+			result := evaluateArchitectureSource(t, policy, root, nil)
+			if result.Status != test.want {
+				t.Fatalf("REL-06 from handwritten TypeScript loop = %s, want %s; result: %#v", result.Status, test.want, result)
+			}
+			if result.Status != evaluator.StatusPass && (len(result.Violations)+len(result.Unknowns) == 0 || len(append(result.Violations, result.Unknowns...)[0].Evidence) == 0) {
+				t.Fatalf("REL-06 TypeScript loop non-pass result lacks source evidence: %#v", result)
+			}
+		})
+	}
+}
+
+func TestREL06FromGoDatabaseRetryLoop(t *testing.T) {
+	policy := loadReliabilityPolicy(t, "REL-06")
+	root := t.TempDir()
+	writeReferenceSource(t, root, "go.mod", "module example.test/app\n\ngo 1.27.4\n")
+	writeReferenceSource(t, root, "internal/store/store.go", `package store
+import "database/sql"
+func Save(db *sql.DB) error {
+	for {
+		_, err := db.Exec("UPDATE orders SET status = 'done'")
+		if err == nil { return nil }
+	}
+}`)
+	result := evaluateArchitectureSource(t, policy, root, nil)
+	if result.Status != evaluator.StatusFail {
+		t.Fatalf("REL-06 from Go database retry loop = %s, want FAIL; result: %#v", result.Status, result)
+	}
+	if len(result.Violations) == 0 || len(result.Violations[0].Evidence) == 0 {
+		t.Fatalf("REL-06 Go database retry loop finding lacks source evidence: %#v", result)
+	}
+}
+
+func TestREL06FromTypeScriptDatabaseRetryLoop(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	if err := exec.Command("node", "-e", "require.resolve('typescript')").Run(); err != nil {
+		t.Skip("TypeScript compiler API is not installed")
+	}
+	policy := loadReliabilityPolicy(t, "REL-06")
+	root := t.TempDir()
+	writeReferenceSource(t, root, "tsconfig.json", `{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true},"include":["src/**/*.ts"]}`)
+	writeReferenceSource(t, root, "src/pg.d.ts", `declare module 'pg' { export interface Client { query(sql: string): Promise<unknown>; } }`)
+	writeReferenceSource(t, root, "src/store.ts", `import type { Client } from 'pg'; export async function Save(db: Client): Promise<void> {
+	while (true) {
+		try { await db.query('UPDATE orders SET status = done'); return; }
+		catch (error) { continue; }
+	}
+}`)
+	result := evaluateArchitectureSource(t, policy, root, nil)
+	if result.Status != evaluator.StatusFail {
+		t.Fatalf("REL-06 from TypeScript database retry loop = %s, want FAIL; result: %#v", result.Status, result)
+	}
+	if len(result.Violations) == 0 || len(result.Violations[0].Evidence) == 0 {
+		t.Fatalf("REL-06 TypeScript database retry loop finding lacks source evidence: %#v", result)
+	}
+}
+
 func loadReliabilityPolicy(t *testing.T, id string) manifest.Policy {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)

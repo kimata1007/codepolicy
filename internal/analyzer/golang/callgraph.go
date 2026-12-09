@@ -50,6 +50,7 @@ type Call struct {
 	RetryCallback                    string
 	RetryCallbackResolution          string
 	RetryLimitResolution             string
+	RetryLoopResolution              string
 	CircuitBreakerCallback           string
 	CircuitBreakerCallbackResolution string
 	RequestScheme                    string
@@ -168,6 +169,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					continue
 				}
 				asyncKinds := make(map[*ast.CallExpr]string)
+				retryLoops := retryLoopResolutions(function.Body, pkg)
 				timedOutContexts := make(map[types.Object]requestTimeout)
 				cancellationContexts := make(map[types.Object]string)
 				contextCancelFunctions := make(map[types.Object]bool)
@@ -289,6 +291,7 @@ func BuildCallGraph(analysis Analysis) CallGraph {
 					}
 					position := pkg.fileSet.Position(call.Lparen)
 					item := Call{Caller: caller, Kind: "direct", Resolution: "unresolved", File: relativePathFromPackage(pkg, position.Filename), Line: position.Line, Column: position.Column}
+					item.RetryLoopResolution = retryLoops[call]
 					if len(call.Args) > 0 {
 						item.StringArgument = constantStringArgument(pkg.typeInfo, call.Args[0])
 					}
@@ -518,6 +521,251 @@ func resolveRetryLimit(info *types.Info, call *ast.CallExpr, target string) stri
 		}
 	}
 	return "bounded"
+}
+
+func retryLoopResolutions(function *ast.BlockStmt, pkg Package) map[*ast.CallExpr]string {
+	resolutions := make(map[*ast.CallExpr]string)
+	if function == nil || pkg.typeInfo == nil {
+		return resolutions
+	}
+	var loops []*ast.ForStmt
+	ast.Inspect(function, func(node ast.Node) bool {
+		if node != function {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return false
+			}
+		}
+		if loop, ok := node.(*ast.ForStmt); ok {
+			loops = append(loops, loop)
+		}
+		return true
+	})
+	loopSizes := make(map[*ast.CallExpr]int)
+	for _, loop := range loops {
+		if !hasRetryErrorBranch(loop.Body) {
+			continue
+		}
+		resolution := "unknown"
+		if hasFiniteForClause(loop) || hasFiniteRetryGuard(loop.Body) {
+			resolution = "bounded"
+		} else if loop.Cond == nil {
+			resolution = "unbounded"
+		}
+		ast.Inspect(loop.Body, func(node ast.Node) bool {
+			if node != loop.Body {
+				if _, ok := node.(*ast.FuncLit); ok {
+					return false
+				}
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok || !callReturnsError(pkg.typeInfo, call) {
+				return true
+			}
+			size := int(loop.End() - loop.Pos())
+			if previous := loopSizes[call]; previous == 0 || size < previous {
+				loopSizes[call] = size
+				resolutions[call] = resolution
+			}
+			return true
+		})
+	}
+	return resolutions
+}
+
+func callReturnsError(info *types.Info, call *ast.CallExpr) bool {
+	if info == nil || call == nil {
+		return false
+	}
+	result := info.Types[call].Type
+	if result == nil {
+		return false
+	}
+	errorType := types.Universe.Lookup("error").Type()
+	if tuple, ok := result.(*types.Tuple); ok {
+		for index := 0; index < tuple.Len(); index++ {
+			if types.AssignableTo(tuple.At(index).Type(), errorType) {
+				return true
+			}
+		}
+		return false
+	}
+	return types.AssignableTo(result, errorType)
+}
+
+func hasRetryErrorBranch(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		statement, ok := node.(*ast.IfStmt)
+		if !ok || !conditionUsesError(statement.Cond) {
+			return true
+		}
+		if containsContinue(statement.Body) || isNilSuccessCondition(statement.Cond) && (containsReturn(statement.Body) || containsBreak(statement.Body)) {
+			found = true
+			return false
+		}
+		if statement.Else != nil && containsContinue(statement.Else) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func conditionUsesError(expression ast.Expr) bool {
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		identifier, ok := node.(*ast.Ident)
+		if ok && (identifier.Name == "err" || identifier.Name == "error") {
+			found = true
+			return false
+		}
+		return !found
+	})
+	return found
+}
+
+func isNilSuccessCondition(expression ast.Expr) bool {
+	binary, ok := expression.(*ast.BinaryExpr)
+	if !ok || binary.Op != token.EQL {
+		return false
+	}
+	left, leftOK := binary.X.(*ast.Ident)
+	right, rightOK := binary.Y.(*ast.Ident)
+	return leftOK && (left.Name == "err" || left.Name == "error") && rightOK && right.Name == "nil" ||
+		rightOK && (right.Name == "err" || right.Name == "error") && leftOK && left.Name == "nil"
+}
+
+func hasFiniteForClause(loop *ast.ForStmt) bool {
+	if loop == nil || loop.Init == nil || loop.Cond == nil || loop.Post == nil {
+		return false
+	}
+	assignment, ok := loop.Init.(*ast.AssignStmt)
+	if !ok || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
+		return false
+	}
+	index, ok := assignment.Lhs[0].(*ast.Ident)
+	if !ok {
+		return false
+	}
+	initial, ok := assignment.Rhs[0].(*ast.BasicLit)
+	if !ok || initial.Kind != token.INT {
+		return false
+	}
+	condition, ok := loop.Cond.(*ast.BinaryExpr)
+	if !ok || condition.Op != token.LSS && condition.Op != token.LEQ {
+		return false
+	}
+	conditionIndex, ok := condition.X.(*ast.Ident)
+	if !ok || conditionIndex.Name != index.Name {
+		return false
+	}
+	limit, ok := condition.Y.(*ast.BasicLit)
+	if !ok || limit.Kind != token.INT {
+		return false
+	}
+	switch post := loop.Post.(type) {
+	case *ast.IncDecStmt:
+		postIndex, ok := post.X.(*ast.Ident)
+		return ok && post.Tok == token.INC && postIndex.Name == index.Name
+	case *ast.AssignStmt:
+		if len(post.Lhs) == 1 && len(post.Rhs) == 1 {
+			left, leftOK := post.Lhs[0].(*ast.Ident)
+			right, rightOK := post.Rhs[0].(*ast.BinaryExpr)
+			if leftOK && rightOK && left.Name == index.Name && right.Op == token.ADD {
+				rightIndex, indexOK := right.X.(*ast.Ident)
+				step, stepOK := right.Y.(*ast.BasicLit)
+				return indexOK && stepOK && step.Kind == token.INT && rightIndex.Name == index.Name
+			}
+		}
+	}
+	return false
+}
+
+func hasFiniteRetryGuard(body *ast.BlockStmt) bool {
+	finite := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		statement, ok := node.(*ast.IfStmt)
+		if !ok || !containsBreak(statement.Body) && !containsReturn(statement.Body) {
+			return true
+		}
+		var counterName string
+		var hasLiteral bool
+		ast.Inspect(statement.Cond, func(conditionNode ast.Node) bool {
+			switch value := conditionNode.(type) {
+			case *ast.Ident:
+				if strings.Contains(strings.ToLower(value.Name), "attempt") || strings.Contains(strings.ToLower(value.Name), "retry") {
+					counterName = value.Name
+				}
+			case *ast.BasicLit:
+				if value.Kind == token.INT {
+					hasLiteral = true
+				}
+			}
+			return true
+		})
+		if counterName != "" && hasLiteral && loopCounterIsUpdated(body, counterName) {
+			finite = true
+			return false
+		}
+		return true
+	})
+	return finite
+}
+
+func loopCounterIsUpdated(body *ast.BlockStmt, counter string) bool {
+	updated := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch statement := node.(type) {
+		case *ast.IncDecStmt:
+			identifier, ok := statement.X.(*ast.Ident)
+			if ok && identifier.Name == counter && (statement.Tok == token.INC || statement.Tok == token.DEC) {
+				updated = true
+			}
+		case *ast.AssignStmt:
+			if len(statement.Lhs) == 1 {
+				identifier, ok := statement.Lhs[0].(*ast.Ident)
+				if ok && identifier.Name == counter && (statement.Tok == token.ADD_ASSIGN || statement.Tok == token.SUB_ASSIGN) {
+					updated = true
+				}
+			}
+		}
+		return !updated
+	})
+	return updated
+}
+
+func containsContinue(node ast.Node) bool {
+	return containsBranch(node, token.CONTINUE)
+}
+
+func containsBreak(node ast.Node) bool {
+	return containsBranch(node, token.BREAK)
+}
+
+func containsBranch(node ast.Node, keyword token.Token) bool {
+	found := false
+	ast.Inspect(node, func(current ast.Node) bool {
+		branch, ok := current.(*ast.BranchStmt)
+		if ok && branch.Tok == keyword {
+			found = true
+			return false
+		}
+		return !found
+	})
+	return found
+}
+
+func containsReturn(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(current ast.Node) bool {
+		if _, ok := current.(*ast.ReturnStmt); ok {
+			found = true
+			return false
+		}
+		return !found
+	})
+	return found
 }
 
 func resolveCircuitBreakerCallback(info *types.Info, call *ast.CallExpr, target string, functionIDs map[types.Object]string, pkg Package) (string, string) {

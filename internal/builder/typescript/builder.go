@@ -161,7 +161,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 		if call.Resolution == "possible" {
 			certainty = "possible"
 		}
-		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": {"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}})
+		callAttributes := map[string]any{"call_kind": call.Kind, "dispatch_kind": call.DispatchKind, "interface_name": call.Interface, "resolution": call.Resolution, "control_flow_block": call.ControlFlowBlock, "guard_resolution": call.GuardResolution, "guard_success_branch": call.GuardSuccessBranch, "result_status": call.ResultStatus}
+		if call.RetryLoopResolution != "" {
+			callAttributes["retry_loop_resolution"] = call.RetryLoopResolution
+		}
+		addEdge("calls", caller, target, certainty, fmt.Sprintf("%s:%d:%d:%s", call.File, call.Line, call.Column, call.Kind), []string{evidence}, map[string]map[string]any{"typescript": callAttributes})
 	}
 	for _, construction := range analysis.ObjectConstructions {
 		caller := symbols[construction.Caller]
