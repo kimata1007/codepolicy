@@ -31,3 +31,14 @@ supported HTTP request options and database query options. Contextless calls
 fail; unresolved sources and dynamic options are UNKNOWN. This is a bounded
 source-to-call analysis: context values returned by arbitrary helpers and
 cross-function aliases remain UNKNOWN.
+
+`REL-04` requires a retry boundary for HTTP requests explicitly classified with
+`retry_required: "true"`. Go recognizes direct request calls inside callbacks
+passed to `retry-go` (`Do`/`DoWithData`), `cenkalti/backoff` v4 (`Retry`/
+`RetryNotify`), or `cenkalti/backoff` v5 (`Retry`). TypeScript recognizes direct request calls inside callbacks
+passed to `p-retry` or `async-retry`. A request outside a supported callback
+fails; an unresolved callback or request produces UNKNOWN. The policy does not
+infer which hosts or operations require retry: repository owners select those
+request operation nodes through project classifications. This slice verifies
+the static retry boundary, not retry counts, backoff configuration, or runtime
+success behavior.

@@ -47,6 +47,25 @@ does not imply that an analyzer-derived fact exists; policies must still check
 the relevant feature coverage and diagnostics before treating missing facts as
 absence.
 
+For REL-04, mark each external HTTP request that must be retried by selecting
+its `network.request` operation and setting `retry_required: "true"`:
+
+```json
+{
+  "version": "1",
+  "classifications": [
+    {
+      "selector": {"kind": "operation", "name": "network.request", "path": "src/payment-client.ts"},
+      "values": {"retry_required": "true"}
+    }
+  ]
+}
+```
+
+The selector must identify exactly one request. REL-04 recognizes Go
+`retry-go`/`backoff` callbacks and TypeScript `p-retry`/`async-retry` callbacks;
+an unresolved callback produces UNKNOWN.
+
 For an HTTP request whose destination component is known by the repository
 owner, classify that request operation with `destination_component`. Classify
 the local route handler with the same `component` value. The classifier can

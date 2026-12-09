@@ -182,6 +182,8 @@ type SemanticOperation struct {
 	RequestTimeoutNanos          int64          `json:"request_timeout_ns"`
 	RequestTimeoutResolution     string         `json:"request_timeout_resolution"`
 	CancellationResolution       string         `json:"cancellation_resolution"`
+	RetryCallback                string         `json:"retry_callback,omitempty"`
+	RetryCallbackResolution      string         `json:"retry_callback_resolution,omitempty"`
 	Handler                      string         `json:"handler"`
 	RequestSchema                map[string]any `json:"request_schema"`
 	RequestSchemaResolution      string         `json:"request_schema_resolution"`
