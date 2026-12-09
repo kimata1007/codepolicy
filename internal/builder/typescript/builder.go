@@ -497,6 +497,11 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 				attributes["path"] = operation.ResourcePath
 			}
 		}
+		if operation.Kind == "resource.acquire" {
+			attributes["resource_handle_resolution"] = operation.ResourceHandleResolution
+			attributes["resource_release_observed"] = operation.ResourceReleaseObserved
+			attributes["resource_release_guarantee"] = operation.ResourceReleaseGuarantee
+		}
 		operationNode := addNode("operation", operation.Kind, "typescript", operation.Kind+":"+site, location, map[string]map[string]any{
 			"codepolicy": attributes,
 			"typescript": {"caller": operation.Caller, "resolution": operation.Resolution},
@@ -708,7 +713,7 @@ func Build(metadata model.Metadata, repository loader.Result, analysis analyzer.
 	if resourceCount > 0 {
 		resourceStatus = "partial"
 	}
-	addCoverage("resource_state", resourceStatus, "resource_state_partial", "selected resource acquisitions are extracted, but aliasing and all-path release are not analyzed", resourceCount)
+	addCoverage("resource_state", resourceStatus, "resource_state_partial", "selected direct resource handles are paired within one function; aliases and cross-function ownership remain unresolved", countUnresolvedResourceReleases(analysis.SemanticOperations))
 	reliabilityStatus := "unsupported"
 	reliabilityCount := countSemanticKinds(analysis.SemanticOperations, "reliability.timeout")
 	if reliabilityCount > 0 {
@@ -783,6 +788,16 @@ func countUnresolvedTransactionHandles(operations []analyzer.SemanticOperation) 
 		}
 	}
 	return unresolved
+}
+
+func countUnresolvedResourceReleases(operations []analyzer.SemanticOperation) int {
+	count := 0
+	for _, operation := range operations {
+		if operation.Kind == "resource.acquire" && operation.ResourceReleaseGuarantee != "all_exit_paths" {
+			count++
+		}
+	}
+	return count
 }
 
 func countNetworkRequestsWithoutDestination(operations []analyzer.SemanticOperation) int {

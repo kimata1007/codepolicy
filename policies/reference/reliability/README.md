@@ -77,3 +77,11 @@ calls, plus TypeScript `process.exit`/`process.abort` when the receiver resolves
 to Node.js `process`. Calls in recognized test files are excluded. A dynamic
 TypeScript receiver or a possible Go process-termination interface call is
 UNKNOWN because its behavior cannot be confirmed statically.
+
+`REL-09` requires recognized resource handles to be released on every exit
+path. Go uses the existing SSA alias and control-flow analysis for files,
+network handles, and selected database resources. TypeScript recognizes direct
+`node:fs` stream and file-handle variables released with `close()` or
+`destroy()` in the same function. A visible release that is bypassed on some
+exit path fails; unresolved ownership, aliases, and cross-function handoff are
+UNKNOWN.

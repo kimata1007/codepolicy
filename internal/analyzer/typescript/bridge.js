@@ -637,6 +637,7 @@ function main() {
       if (["axios", "got", "undici"].includes(baseModule) && ["request", "get", "post", "put", "patch", "delete", "head"].includes(name.toLowerCase())) return { kind: "network.request", module, symbol: name, ...requestMetadata() };
       if (["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(module)) {
         if (/^(open|openSync|createReadStream|createWriteStream)$/.test(name)) return { kind: "resource.acquire", module, symbol: name, ...resourceMetadata() };
+        if (/^(close|destroy)$/.test(name)) return { kind: "resource.release", module, symbol: name };
         if (/^(readFile|readFileSync|readdir|readdirSync|stat|statSync)$/.test(name)) return { kind: "file.read", module, symbol: name, ...resourceMetadata() };
         if (/^(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream)$/.test(name)) return { kind: "file.write", module, symbol: name, ...resourceMetadata() };
         if (/^(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)$/.test(name)) return { kind: "file.delete", module, symbol: name, ...resourceMetadata() };
@@ -1182,10 +1183,28 @@ function main() {
                 lock_mode: operation.lock_mode || "",
                 lock_callback: operation.lock_callback || "",
                 lock_callback_resolution: operation.lock_callback_resolution || "",
+                resource_handle: "",
+                resource_handle_resolution: "",
+                resource_release_observed: false,
+                resource_release_guarantee: "",
                 file: fn.file,
                 line: position.line + 1,
                 column: position.character + 1,
               };
+              if (operation.kind === "resource.acquire") {
+                let assigned = node.parent;
+                while (assigned && (ts.isAwaitExpression(assigned) || ts.isParenthesizedExpression(assigned))) assigned = assigned.parent;
+                if (assigned && ts.isVariableDeclaration(assigned) && ts.isIdentifier(assigned.name)) {
+                  const assignedSymbol = unwrapSymbol(checker.getSymbolAtLocation(assigned.name));
+                  semanticOperation.resource_handle = assignedSymbol ? valuesBySymbol.get(assignedSymbol) || "" : "";
+                  semanticOperation.resource_handle_resolution = semanticOperation.resource_handle ? "exact" : "unknown";
+                } else {
+                  semanticOperation.resource_handle_resolution = "unknown";
+                }
+              } else if (operation.kind === "resource.release" && ts.isPropertyAccessExpression(node.expression)) {
+                semanticOperation.resource_handle = valueIDForExpression(node.expression.expression);
+                semanticOperation.resource_handle_resolution = semanticOperation.resource_handle ? "exact" : "unknown";
+              }
               semanticOperations.push(semanticOperation);
               semanticOperationNodes.set(semanticOperation, node);
               if (operation.kind === "database.query") addDiagnostic("semantic_database_query_effect_unknown", "semantic_operations", fn.file, position.line + 1);
@@ -1405,6 +1424,19 @@ function main() {
     const first = controlFlowEdges.filter((edge) => edge.from === start && edge.kind !== "dominates").map((edge) => edge.to);
     return first.length > 0 && first.every(visit);
   };
+  for (const acquire of semanticOperations.filter((operation) => operation.kind === "resource.acquire")) {
+    const releases = semanticOperations.filter((operation) => operation.kind === "resource.release" &&
+      operation.caller === acquire.caller && operation.resource_handle_resolution === "exact" &&
+      operation.resource_handle === acquire.resource_handle);
+    acquire.resource_release_observed = releases.length > 0;
+    if (acquire.resource_handle_resolution !== "exact" || releases.length === 0 || controlFlowPartial) {
+      acquire.resource_release_guarantee = "unknown";
+      continue;
+    }
+    const releaseBlocks = new Set(releases.map((release) => release.control_flow_block).filter(Boolean));
+    acquire.resource_release_guarantee = allPathsReachOutcome(acquire.control_flow_block, releaseBlocks, acquire.caller)
+      ? "all_exit_paths" : "incomplete";
+  }
   const containsNode = (root, target) => {
     if (!root || !target) return false;
     if (root === target) return true;
