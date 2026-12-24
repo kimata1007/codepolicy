@@ -3,7 +3,7 @@ module github.com/kimata1007/codepolicy
 go 1.27.4
 
 require (
-	github.com/open-policy-agent/opa v1.23.0
+	github.com/open-policy-agent/opa v1.23.3
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.51.0
